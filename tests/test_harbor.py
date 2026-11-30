@@ -899,6 +899,36 @@ def test_a_recorded_pi_session_reads_as_its_trajectory_and_last_word(tmp_path):
     assert run_error(predicted, trial / "agent") is None
 
 
+def test_hermes_sends_openrouter_its_own_model_id(monkeypatch, tmp_path):
+    # Harbor 0.24's own `run`, its commands recorded: an `openrouter/` id reaches Hermes without the prefix, in the flag and
+    # the config alike; a native id goes as Harbor writes it. It patches Harbor's internals (`_exec`): a Harbor bump may break it.
+    import asyncio
+    import types
+
+    from harbor.models.agent.context import AgentContext
+    from openarena.harbor_hermes import Hermes
+
+    sent = []
+
+    async def record(self, environment, command, **kwargs):
+        sent.append(command)
+        return types.SimpleNamespace(stdout="", stderr="", return_code=0)
+
+    monkeypatch.setattr(Hermes, "_exec", record)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_TOKEN", raising=False)
+    asyncio.run(Hermes(logs_dir=tmp_path, model_name="openrouter/anthropic/claude-haiku-4.5").run("hi", None, AgentContext()))
+    every = chr(10).join(sent)
+    assert "--model anthropic/claude-haiku-4.5" in every and "model: anthropic/claude-haiku-4.5" in every
+    assert "openrouter/anthropic" not in every and "--provider" not in every
+    # A native id with its key: Harbor's own routing, untouched.
+    sent.clear()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    asyncio.run(Hermes(logs_dir=tmp_path, model_name="anthropic/claude-haiku-4.5").run("hi", None, AgentContext()))
+    assert "--model claude-haiku-4.5" in chr(10).join(sent) and "--provider anthropic" in chr(10).join(sent)
+
+
 def test_hermes_already_in_the_image_is_linked_not_installed(monkeypatch, tmp_path):
     # It patches Harbor's internals (`_exec`, `ensure_system_dependencies`): a Harbor bump may break it.
     import asyncio
