@@ -799,6 +799,11 @@ def test_goose_swe_agent_and_cline_take_the_arenas_ids_and_tasks(monkeypatch, tm
         assert yaml.safe_load(recipe.read_text())["prompt"] == instruction
     assert agent_problem("goose", model, public) is None
     assert "calls only anthropic, databricks" in agent_problem("goose", "fireworks_ai/accounts/fireworks/models/qwen3", public)
+    # Harbor 0.27 names Google's models `gemini`, and hands them to Goose as its `google`.
+    assert agent_problem("goose", "gemini/gemini-2.5-flash", public) is None
+    monkeypatch.setenv("GEMINI_API_KEY", "gm-test")
+    asyncio.run(Goose(logs_dir=tmp_path, model_name="gemini/gemini-2.5-flash").run("hi", None, AgentContext()))
+    assert ran[-1][1]["GOOSE_PROVIDER"] == "google"
 
     # Cline: the arena's `provider/model` goes as Cline's `provider:model-id`, and the agent keeps the arena's id.
     cline = ClineCli(logs_dir=tmp_path, model_name=model)
