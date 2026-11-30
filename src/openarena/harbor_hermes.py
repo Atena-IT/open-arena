@@ -124,8 +124,10 @@ class Hermes(HarborHermes):
     # session's totals, on its record (`input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `output_tokens`,
     # `actual_cost_usd`, `estimated_cost_usd`). So every trial read 0 tokens and no cost. Harbor's numbers stand when it
     # found any. Input counts the cache, as Harbor's does (`n_cache_tokens` the reads). The cost is Hermes's own, actual
-    # else its estimate, when every session has one above 0; else the tokens at the arena's price, as SWE-agent's. Nothing
-    # reported stays None. shortcut: a Harbor resume of the same session counts its earlier turns again; the arena runs none.
+    # else its estimate, when every session has one above 0; else the tokens at the arena's price, as SWE-agent's: only
+    # the fresh input and the output, since that price has no cache rates and the cache at the full input rate would
+    # overcharge (the cache is left out: a floor). Nothing reported stays None.
+    # shortcut: a Harbor resume of the same session counts its earlier turns again; the arena runs none.
     def populate_context_post_run(self, context) -> None:
         super().populate_context_post_run(context)
         records = sessions(Path(self.logs_dir) / "hermes-session.jsonl")
@@ -137,7 +139,7 @@ class Hermes(HarborHermes):
         context.n_output_tokens = context.n_output_tokens or (int(out) if out is not None else None)
         if not context.cost_usd:
             own = [_count(r.get("actual_cost_usd")) or _count(r.get("estimated_cost_usd")) for r in records]
-            context.cost_usd = sum(own) if own and all(own) else _priced(self.model_name, context.n_input_tokens, context.n_output_tokens)
+            context.cost_usd = sum(own) if own and all(own) else _priced(self.model_name, int(fresh) if fresh is not None else None, context.n_output_tokens)
 
     async def install(self, environment) -> None:
         await self.ensure_system_dependencies(environment, ("curl", "git", "ripgrep", "xz"))

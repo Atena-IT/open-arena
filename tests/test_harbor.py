@@ -1167,9 +1167,9 @@ def test_hermes_counts_the_usage_its_session_records(monkeypatch, tmp_path):
     # Two sessions in the export: both counted. A provider's actual cost wins over the estimate.
     assert read(HERMES_SESSION, {**HERMES_SESSION, "actual_cost_usd": 0.02})[::2] == (2 * 20065, 2 * 467)
     assert read({**HERMES_SESSION, "actual_cost_usd": 0.02})[3] == 0.02
-    # No price Hermes knew (0 or none): its tokens at the arena's price, as SWE-agent's.
+    # No price Hermes knew (0 or none): its fresh input and output at the arena's price, the cache left out.
     cost = read({**HERMES_SESSION, "estimated_cost_usd": 0, "cost_status": "unknown"})[3]
-    assert cost == pytest.approx(20065e-06 + 467 * 5e-06)
+    assert cost == pytest.approx(15e-06 + 467 * 5e-06)
     monkeypatch.setattr(prices, "model_price", lambda model: None)
     harbor_agents._PRICES.clear()
     assert read({**HERMES_SESSION, "estimated_cost_usd": None})[3] is None
