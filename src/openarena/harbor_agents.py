@@ -18,8 +18,9 @@ from harbor.agents.installed.hermes import _NATIVE_PROVIDERS as HERMES_NATIVE
 from harbor.agents.installed.hermes import _OPENAI_COMPATIBLE_PROVIDERS as HERMES_COMPATIBLE
 from harbor.agents.installed.swe_agent import SweAgent as HarborSweAgent
 
-# The providers Harbor 0.27 hands to Goose without a `model_api` option the arena does not pass.
-GOOSE_PROVIDERS = frozenset({"anthropic", "databricks", "google", "openai", "openrouter", "tetrate"})
+# The providers Harbor 0.27 hands to Goose without a `model_api` option the arena does not pass, as Harbor names them
+# (`gemini`, which it passes to Goose as `google`).
+GOOSE_PROVIDERS = frozenset({"anthropic", "databricks", "gemini", "openai", "openrouter", "tetrate"})
 # The providers each agent can call, as Harbor names them: Cline's are those whose key Harbor 0.27 hands it.
 # Hermes's are its own providers, OpenRouter, and those Harbor reaches through their OpenAI-compatible endpoint: Harbor 0.27
 # refuses any other (before 0.25 it sent them to OpenRouter whole).
