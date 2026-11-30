@@ -582,7 +582,8 @@ def trace_output(summary: dict[str, Any], secrets: list[str]) -> None:
         if own_outputs not in (processors := get_config().span_processors):
             mlflow.tracing.configure(span_processors=[*processors, own_outputs])
         mlflow_parent.set_attribute(OWN_OUTPUT, summary)
-    if call_id := _CURRENT_CALL_ID.get():
+    # Only for a call the OtelHook traces, which takes it back at the call's end: else it would stay for good.
+    if (call_id := _CURRENT_CALL_ID.get()) in otel._SPANS:
         otel.OWN_OUTPUTS[call_id] = summary
 
 

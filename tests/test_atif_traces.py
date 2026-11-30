@@ -420,3 +420,15 @@ def test_the_calls_own_span_shows_a_masked_summary_not_the_whole_trajectory(harb
     # Nothing of the trajectory, so nothing of what it printed, in any span.
     assert SECRET not in json.dumps([s.to_dict() for s in mlflow_spans], default=str)
     assert SECRET not in json.dumps([dict(s.attributes) for s in otel_spans], default=str)
+
+
+def test_a_summary_is_kept_only_for_a_call_the_otel_hook_traces():
+    from synalinks.src.modules.module import _CURRENT_CALL_ID
+
+    token = _CURRENT_CALL_ID.set("untraced-call")
+    try:
+        atif.trace_output({"answer": "Done."}, [])
+    finally:
+        _CURRENT_CALL_ID.reset(token)
+    # No destination, no OtelHook span: nothing would ever take it back.
+    assert "untraced-call" not in otel.OWN_OUTPUTS
