@@ -10,7 +10,6 @@ from types import SimpleNamespace
 
 import mlflow
 import pytest
-import synalinks
 from harbor.models.trajectories.trajectory import Trajectory
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from synalinks.src.backend import JsonDataModel
@@ -305,10 +304,10 @@ def harbor_call(monkeypatch, tmp_path):
         exporter = InMemorySpanExporter()
         monkeypatch.setattr(otel, "_exporter", lambda destination: exporter)
         monkeypatch.setattr(otel, "_providers", {})
-        mlflow.set_tracking_uri(f"sqlite:///{(tmp_path / 'm.db').as_posix()}")
-        synalinks.enable_observability(
-            tracking_uri=mlflow.get_tracking_uri(), experiment_name="atif"
-        )
+        monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{(tmp_path / 'm.db').as_posix()}")
+        from openarena.programs.observability import enable_observability
+
+        assert enable_observability("atif")
         try:
             task = harbor_program.HarborTask(
                 model=MODEL,
@@ -410,3 +409,26 @@ def test_the_environments_variables_printed_by_the_agent_are_masked(harbor_call)
     assert token not in json.dumps(bash.outputs) and "/app/answer.txt" in json.dumps(bash.outputs)
     [obash] = _by_name(otel_spans, "execute_tool bash")
     assert token not in obash.attributes["gen_ai.tool.call.result"]
+
+
+def test_the_calls_own_span_shows_a_masked_summary_not_the_whole_trajectory(harbor_call):
+    _, mlflow_spans, otel_spans = harbor_call(_trajectory())
+    [call] = [s for s in mlflow_spans if s.parent_id is None]
+    assert call.outputs == {"answer": "Done.", "rewards": {"reward": 1.0}, "trial": call.outputs["trial"], "steps": 5}
+    [hooked] = [s for s in otel_spans if s.attributes.get("gen_ai.operation.name") == "invoke_workflow"]
+    assert json.loads(hooked.attributes["output.value"]) == call.outputs
+    # Nothing of the trajectory, so nothing of what it printed, in any span.
+    assert SECRET not in json.dumps([s.to_dict() for s in mlflow_spans], default=str)
+    assert SECRET not in json.dumps([dict(s.attributes) for s in otel_spans], default=str)
+
+
+def test_a_summary_is_kept_only_for_a_call_the_otel_hook_traces():
+    from synalinks.src.modules.module import _CURRENT_CALL_ID
+
+    token = _CURRENT_CALL_ID.set("untraced-call")
+    try:
+        atif.trace_output({"answer": "Done."}, [])
+    finally:
+        _CURRENT_CALL_ID.reset(token)
+    # No destination, no OtelHook span: nothing would ever take it back.
+    assert "untraced-call" not in otel.OWN_OUTPUTS

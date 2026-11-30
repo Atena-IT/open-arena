@@ -558,6 +558,41 @@ def _parents():
     ] if entry else None
 
 
+# The MLflow attribute a call's own traced output rides on, until `own_outputs` puts it in the span's outputs.
+OWN_OUTPUT = "arena.trace_output"
+
+
+def trace_output(summary: dict[str, Any], secrets: list[str]) -> None:
+    """Trace the current call's output as `summary` (masked, cut), not as the module's whole output.
+
+    A Harbor call's output is the whole trajectory, unmasked: the Monitor and the
+    OtelHook would export it as the call's output. MLflow takes this one through
+    the `own_outputs` span processor, the destinations through `hooks.otel.OWN_OUTPUTS`.
+    """
+    from synalinks.src.modules.module import _CURRENT_CALL_ID
+
+    clean = _Cleaner(secrets)
+    summary = {k: clean(v) if isinstance(v, str) else v for k, v in summary.items()}
+    mlflow_parent, _ = _parents()
+    if mlflow_parent is not None:
+        import mlflow
+        from mlflow.tracing.config import get_config
+
+        # Registered here, not once: MLflow drops its span processors whenever its tracking URI changes (the Monitor sets it).
+        if own_outputs not in (processors := get_config().span_processors):
+            mlflow.tracing.configure(span_processors=[*processors, own_outputs])
+        mlflow_parent.set_attribute(OWN_OUTPUT, summary)
+    # Only for a call the OtelHook traces, which takes it back at the call's end: else it would stay for good.
+    if (call_id := _CURRENT_CALL_ID.get()) in otel._SPANS:
+        otel.OWN_OUTPUTS[call_id] = summary
+
+
+def own_outputs(span) -> None:
+    """MLflow span processor: a span that carries its own traced output exports that one (`trace_output`)."""
+    if (own := span.get_attribute(OWN_OUTPUT)) is not None:
+        span.set_outputs(own)
+
+
 def trace_trial(agent_dir: Path, result, **kwargs) -> None:
     """Write the trajectory a trial left in `agent_dir` under the current module call's spans; nothing without one.
 
