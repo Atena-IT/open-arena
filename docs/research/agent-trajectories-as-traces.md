@@ -1,6 +1,8 @@
 # Agent trajectories as standard traces
 
-Status: design proposal, 2026-11-30. Nothing is built. Linear: ABC-48 (trace destinations).
+Status: design approved by Gabriele on 2026-11-30, with the decisions recorded at the end. Nothing is
+built yet: the implementation starts after open-arena#172 (Harbor 0.27) is merged. Linear: ABC-48
+(trace destinations).
 
 ## The problem
 
@@ -157,7 +159,7 @@ HarborTask call (exists: MLflow Monitor span / OtelHook span)
 
 | ATIF | Span | Attributes |
 |---|---|---|
-| the trajectory (trial) | `invoke_agent {agent.name}`, CLIENT (the agent runs out of process, in the sandbox) | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name` (= `agent.name`, low cardinality), `gen_ai.agent.version` (= `agent.version`), `gen_ai.agent.id` (= `trajectory_id` when set), `gen_ai.conversation.id` (= `session_id`), `gen_ai.request.model` (= `agent.model_name`), `gen_ai.provider.name`, usage and cost from `final_metrics`; arena: `arena.harbor.trial`, `arena.harbor.task`, `arena.harbor.environment`, `arena.reward.<name>` per verifier score, `arena.atif.schema_version` |
+| the trajectory (trial) | `invoke_agent {agent.name}`, CLIENT (the agent runs out of process, in the sandbox) | `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name` (= `agent.name`, low cardinality), `gen_ai.agent.version` (= `agent.version`), `gen_ai.agent.id` (= `trajectory_id` when set), `gen_ai.conversation.id` (= `session_id`), `gen_ai.request.model` (= `agent.model_name`), `gen_ai.provider.name`; usage and cost only when no step has metrics (see "Missing metrics"), else the totals as `arena.trial.*` only; arena: `arena.harbor.trial`, `arena.harbor.task`, `arena.harbor.environment`, `arena.reward.<name>` per verifier score, `arena.atif.schema_version` |
 | `source: agent` step with `llm_call_count` != 0 | `chat {model_name}` | model and provider from `step.model_name` (else `agent.model_name`); `gen_ai.usage.input_tokens` = `prompt_tokens`, `output_tokens` = `completion_tokens`, `cache_read.input_tokens` = `cached_tokens`; cost from `cost_usd`; content: output message = `message` + a `reasoning` part (`reasoning_content`) + a `tool_call` part per call; input = what is new since the previous agent step (the user and system steps between, and the previous step's observations), never the whole history again; `arena.atif.llm_call_count` when > 1 (one span stands for several calls) |
 | `source: agent` step with `llm_call_count == 0` | no `chat` span | its tool calls only (ATIF 1.7: deterministic dispatch) |
 | `tool_calls[i]` | `execute_tool {function_name}` | `gen_ai.tool.name`, `gen_ai.tool.call.id` (= `tool_call_id`), `gen_ai.tool.type=function`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result` = the observation result whose `source_call_id` is that id |
@@ -175,12 +177,20 @@ Spans get `arena.atif.timing=approximate`. A step with no timestamp takes the pr
 an agent records measured request times (Harbor's plugin reads `api_request_times_msec`; which agents
 write it and where is to check), the `chat` span takes them instead.
 
-Missing metrics. Nothing is made up. A step with no `metrics` gets no usage attributes and no cost;
-the trial span carries Harbor's own totals (`agent_result.n_input_tokens`, `n_output_tokens`,
-`cost_usd`, the numbers the ledger already books) so a run's total stays right even when the steps
-say nothing. Hermes records no per-step metrics today (the hermes-usage session is on it): its trials
-show steps without tokens, and the right total on the trial span. Cost per destination, all from the
-same ATIF `cost_usd`, only when present:
+Missing metrics, and no cost counted twice. Nothing is made up: a step with no `metrics` gets no
+usage attributes and no cost. MLflow sums the cost of every span of a trace and Datadog sums its llm
+spans, so a cost may sit on one level only:
+
+- **Steps have metrics**: usage and cost on the `chat` spans only. The trial's totals (Harbor's
+  `agent_result.n_input_tokens`, `n_output_tokens`, `cost_usd`, and `final_metrics`) go on the trial
+  span as informational `arena.trial.input_tokens`, `arena.trial.output_tokens`,
+  `arena.trial.cost_usd`, never as `gen_ai.usage.*`, `mlflow.llm.cost` or `gen_ai.usage.cost.amount`.
+- **No step has metrics** (Hermes today; the hermes-usage session is on it): the trial span carries
+  Harbor's totals as usage and cost, the attributes each destination sums.
+
+Either way the sum of a trace's costs equals the trial's cost; a test checks both cases. Cost per
+destination, all from the same ATIF `cost_usd` (or Harbor's total in the second case), only when
+present:
 
 | Destination | Attribute | Without it |
 |---|---|---|
@@ -194,7 +204,8 @@ Content size and secrets.
 - Every content attribute is cut to a budget (proposed 16 KiB, with a `...[cut N bytes]` tail): a
   `cat` of a large file is otherwise megabytes per span, against Datadog's 15 MiB per request and
   MLflow's database. The trial folder keeps the whole trajectory.
-- Secrets: a trajectory holds whatever the agent printed, `env` included. Before export, every value
+- Secrets (mandatory, with no switch to turn it off): a trajectory holds whatever the agent printed,
+  `env` included. Before export, every value
   the run handed the sandbox as a secret (the provider key, `agent_env`, the environment's secret
   variables) is replaced by `***` wherever it appears, an exact-string replacement on the strings
   being exported, not a pattern over whole lines (lesson of atena-arena #446, where a redaction
@@ -256,12 +267,19 @@ a download, or pushes it with the organisation's HF token. Harbor does the work;
 folder, the filter (passed or failed rows), and the same secret redaction as section 2. Not part of
 this design; one Linear point under the Harbor topic.
 
-## Open questions for review
+## Decisions (Gabriele, 2026-11-30)
 
-1. Keep Phoenix's per-step `iteration N` grouping span (closer to Phoenix, but untyped for Datadog,
-   LangSmith and MLflow), or the flat semconv tree above with `arena.atif.step_id`?
-2. OpenInference attributes beside GenAI ones now, or with a Phoenix destination later?
-3. Content budget per attribute (16 KiB proposed) and whether `ARENA_TRACE_CONTENT` should default
-   to off for trajectories, which carry command output, unlike prompts.
-4. Upstream: offer Harbor's `harbor-atif2otel` GenAI attributes and random ids, or keep the
-   converter in the engine?
+1. Flat tree as above, no `iteration N` span; `arena.atif.step_id` on every span.
+2. No OpenInference attributes now; they come with a Phoenix destination.
+3. 16 KiB per content attribute. Secret masking by exact value is mandatory and cannot be turned off.
+   `ARENA_TRACE_CONTENT` stays as it is today.
+4. The converter stays in the engine. A contribution to Harbor's `harbor-atif2otel` is for later, his call.
+5. No cost counted twice: trial totals as usage and cost only when no step has metrics, else as
+   `arena.trial.*` (see "Missing metrics").
+
+## Implementation (after open-arena#172)
+
+One engine PR from a fresh `main`: the pure converter, the two writers, the hook on `HarborTask`.
+Tests: span trees and their parents in both writers; trace cost equal to the trial's cost with and
+without step metrics; secrets masked; content cut at the budget; a failed trial that left a
+trajectory still traced, with an error status.
