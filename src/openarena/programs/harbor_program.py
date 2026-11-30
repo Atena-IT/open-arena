@@ -796,7 +796,7 @@ class HarborTask(Module):
             **({"rewards": predicted["rewards"]} if predicted.get("rewards") else {}),
             "seconds": round(time.monotonic() - began, 1), **({"error": said} if said else {}), **_usage(result),
         })
-        self._trace(space / "trials" / name, result, line, rewards=predicted.get("rewards"), answer=predicted.get("answer"))
+        self._trace(space / "trials" / name, result, {**line, "steps": len(predicted.get("steps") or [])}, rewards=predicted.get("rewards"), answer=predicted.get("answer"))
         return JsonDataModel(json=predicted, schema=OUTPUT_SCHEMA, name=self.name)
 
     def _trace(self, trial_dir: Path, result, line: dict[str, Any], rewards: dict[str, float] | None = None, **kwargs) -> None:
@@ -809,7 +809,11 @@ class HarborTask(Module):
             **({"arena.harbor.environment": self.spec["environment"]} if self.spec.get("environment") else {}),
             **{f"arena.reward.{k}": v for k, v in (rewards or {}).items()},
         }
-        atif.trace_trial(trial_dir / "agent", result, secrets=atif.secrets_of(self.spec.get("agent_env"), (self.spec.get("environment_entry") or {}).get("env")), attributes=attributes, **kwargs)
+        secrets = atif.secrets_of(self.spec.get("agent_env"), (self.spec.get("environment_entry") or {}).get("env"))
+        atif.trace_trial(trial_dir / "agent", result, secrets=secrets, attributes=attributes, **kwargs)
+        if (answer := kwargs.get("answer")) is not None:
+            # The call's own output is the whole trajectory: its spans show what the row came to, the steps are the trial's spans.
+            atif.trace_output({"answer": answer, "rewards": rewards, "trial": line["trial"], "steps": line.get("steps")}, secrets)
 
     def get_config(self):
         return {

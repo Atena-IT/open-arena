@@ -276,6 +276,8 @@ def use_tracing(config: TraceConfig, *, run: str | None = None):
 
 # Open spans by call id, off the hook: synalinks deepcopies tracked state that reaches hooks.
 _SPANS: dict[str, tuple] = {}
+# What a call asked to be traced as its output instead of its whole output, by call id (`hooks.atif.trace_output`).
+OWN_OUTPUTS: dict[str, object] = {}
 _warned = False
 
 
@@ -559,11 +561,14 @@ class OtelHook(synalinks.hooks.Hook):
                 span.set_status(Status(StatusCode.ERROR, str(error)))
                 # synalinks hands a hook the message, not the exception's class.
                 span.set_attribute("error.type", "_OTHER")
+            elif content and (own := OWN_OUTPUTS.get(call_id)) is not None:
+                span.set_attribute("output.value", json.dumps(own, default=str))
             elif content:
                 span.set_attributes(_content_at_end(op, outputs, usage))
         except Exception as e:  # noqa: BLE001
             _warn_once("ending a span", e)
         finally:
+            OWN_OUTPUTS.pop(call_id, None)
             span.end()
             otel_context.detach(token)
 
