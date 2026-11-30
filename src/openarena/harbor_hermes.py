@@ -76,6 +76,16 @@ class Hermes(HarborHermes):
     # The installer took 10 to 11 min on one local core with 1 GiB, and more than Harbor's 1200 s on a 1 vCPU E2B sandbox.
     DEFAULT_SETUP_TIMEOUT_SEC = 1800.0
 
+    # Harbor 0.24 hands Hermes an OpenRouter model whole, `openrouter/anthropic/claude-haiku-4.5`, in its `--model` flag and
+    # its config.yaml; OpenRouter knows it as `anthropic/claude-haiku-4.5` and refused the whole id (HTTP 400, staging trial
+    # 2026-11-30). The prefix goes, the route stays OpenRouter's: Hermes sends a `vendor/model` with no `--provider` there.
+    async def exec_as_agent(self, environment, command: str, *args, **kwargs):
+        model = self.model_name or ""
+        if model.startswith("openrouter/"):
+            # Wherever the id stands: in the flag (inside shlex's quotes) and in the config, however PyYAML writes it.
+            command = command.replace(model, model.removeprefix("openrouter/"))
+        return await super().exec_as_agent(environment, command, *args, **kwargs)
+
     def get_version_command(self) -> str | None:
         return f'export PATH="$HOME/.local/bin:$PATH" HERMES_HOME={HOME}; hermes --version'
 
