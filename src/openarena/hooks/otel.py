@@ -30,6 +30,7 @@ import contextvars
 import json
 import logging
 import os
+import random
 import re
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -42,6 +43,7 @@ from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExport
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
+from opentelemetry.sdk.trace.id_generator import IdGenerator
 from opentelemetry.trace import SpanKind, Status, StatusCode
 from synalinks.src import tree
 from synalinks.src.backend import any_symbolic_data_models
@@ -207,12 +209,29 @@ def _exporter(destination: Destination) -> SpanExporter:
     )
 
 
+class _SystemIds(IdGenerator):
+    """Ids from the OS, never the global `random` that `import synalinks` and `set_seed` reset (ABC-129)."""
+
+    _random = random.SystemRandom()
+
+    def generate_span_id(self) -> int:
+        while not (span_id := self._random.getrandbits(64)):
+            pass
+        return span_id
+
+    def generate_trace_id(self) -> int:
+        while not (trace_id := self._random.getrandbits(128)):
+            pass
+        return trace_id
+
+
 def provider_for(config: TraceConfig) -> TracerProvider:
     """The provider sending to `config`'s destinations, built once per destination list."""
     key = (config.destinations, config.service)
     if (provider := _providers.get(key)) is None:
         provider = TracerProvider(
-            resource=Resource.create({"service.name": config.service})
+            resource=Resource.create({"service.name": config.service}),
+            id_generator=_SystemIds(),
         )
         for destination in config.destinations:
             provider.add_span_processor(BatchSpanProcessor(_exporter(destination)))
