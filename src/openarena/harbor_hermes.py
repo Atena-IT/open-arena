@@ -10,14 +10,17 @@ option skips. So Hermes is installed from a pinned release on the sandbox's disk
 hermes command, not the installer's exit code, says whether it works. An image that already holds the release asked
 for in /opt/hermes, owned by the trial's user (`[ -O ]`: the platform's `hermes` template, as root), skips the install:
 the trial links /tmp/hermes to it. `run_trial` runs this class for `hermes`. It also reads the usage Hermes records
-on its session, which Harbor 0.24 reads as 0 tokens and no cost. Remove it once Harbor's own Hermes installs and counts it.
+in its database, which Harbor reads as 0 tokens and no cost: the run's, its subagents' and its auxiliary calls'.
+Remove it once Harbor's own Hermes installs and counts it.
 """
 
 import asyncio
 import json
 import re
 import shlex
+import sqlite3
 import time
+from contextlib import closing, suppress
 from pathlib import Path
 
 from harbor.agents.installed.hermes import Hermes as HarborHermes
@@ -44,6 +47,13 @@ INSTALL_SH = f"https://raw.githubusercontent.com/NousResearch/hermes-agent/{RELE
 LOG_DIR = "/logs/agent"
 # The one rule for where the log is, in every command: under `LOG_DIR` when it can be written there, else the home.
 LOG = f'log={LOG_DIR}/hermes-install.log; {{ mkdir -p {LOG_DIR} && touch "$log"; }} 2>/dev/null || log="$HOME/.hermes-install.log"'
+# Hermes's database, copied into the logs after the run with its write-ahead log (Harbor downloads that folder). It holds
+# the usage the session export Harbor reads leaves out: the sessions of the subagents `delegate_task` starts, and the
+# auxiliary calls (context compression, titles, vision), kept on their own table.
+STATE = "hermes-state"
+COPY_STATE = f"mkdir -p {LOG_DIR}/{STATE} && cp {HOME}/state.db* {LOG_DIR}/{STATE}/"
+USAGE = "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, estimated_cost_usd, actual_cost_usd"
+SPENT = " + ".join(f"COALESCE({c}, 0)" for c in USAGE.split(", ")[:4]) + " > 0"
 # The installer, the script that runs it detached, its process and, once it ends, its exit code: removed once read.
 INSTALLER, RUNNER = '"$HOME/.hermes-installer.sh"', '"$HOME/.hermes-install-runner.sh"'
 PID, RC = '"$HOME/.hermes-install.pid"', '"$HOME/.hermes-install.rc"'
@@ -93,6 +103,23 @@ def sessions(path: Path) -> list[dict]:
     return found
 
 
+def usage(folder: Path) -> list[dict]:
+    """The usage rows of Hermes's database as the run copied it into `folder`: every session's (the run's, its subagents',
+    those compression started) and every auxiliary call's (a `task` set: the rows without one repeat a session's own
+    calls). A row with no tokens, a session that made no call, is left out. No copy, or one that cannot be read: nothing."""
+    path = folder / "state.db"
+    if not path.is_file():  # connecting would create it
+        return []
+    try:
+        with closing(sqlite3.connect(path)) as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute(f"SELECT {USAGE} FROM sessions WHERE {SPENT}").fetchall()
+            rows += db.execute(f"SELECT {USAGE} FROM session_model_usage WHERE task != '' AND {SPENT}").fetchall()
+    except sqlite3.Error:
+        return []
+    return [dict(row) for row in rows]
+
+
 def total(records: list[dict], key: str) -> float | None:
     """`key` summed over the records that say it as a usage number, or None when none does."""
     values = [v for r in records if (v := _count(r.get(key))) is not None]
@@ -110,17 +137,28 @@ class Hermes(HarborHermes):
         # `--version` goes on with the install directory, Python and SDK versions: the first line names the release.
         return stdout.strip().splitlines()[0] if stdout.strip() else ""
 
-    # Harbor 0.24 sums a `usage` on each message of Hermes's session export, and Hermes writes none there: only the
+    async def run(self, instruction, environment, context) -> None:
+        try:
+            await super().run(instruction, environment, context)
+        finally:
+            with suppress(Exception):  # as Harbor's own export: a copy that fails leaves the export's usage
+                await self.exec_as_agent(environment, command=COPY_STATE, timeout_sec=30)
+
+    # Harbor sums a `usage` on each message of Hermes's session export, and Hermes writes none there: only the
     # session's totals, on its record (`input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `output_tokens`,
     # `actual_cost_usd`, `estimated_cost_usd`). So every trial read 0 tokens and no cost. Harbor's numbers stand when it
-    # found any. Input counts the cache, as Harbor's does (`n_cache_tokens` the reads). The cost is Hermes's own, actual
-    # else its estimate, when every session has one above 0; else the tokens at the arena's price, as SWE-agent's: only
-    # the fresh input and the output, since that price has no cache rates and the cache at the full input rate would
-    # overcharge (the cache is left out: a floor). Nothing reported stays None.
-    # shortcut: a Harbor resume of the same session counts its earlier turns again; the arena runs none.
+    # found any. The rows are read from Hermes's database when the run copied it, with the subagents and auxiliary calls
+    # the export leaves out; else from the export, the run's own sessions. Input counts the cache, as Harbor's does
+    # (`n_cache_tokens` the reads). The cost is Hermes's own, actual else its estimate, when every row has one above 0;
+    # else the tokens at the arena's price, as SWE-agent's: only the fresh input and the output, since that price has no
+    # cache rates and the cache at the full input rate would overcharge (the cache is left out: a floor). So an auxiliary
+    # call Hermes could not price sends the whole cost to the arena's price for the trial's model. Nothing reported stays None.
+    # shortcut: every session in the database counts, so a Harbor resume of the same session counts its earlier turns
+    # again and an image whose Hermes already holds sessions counts theirs too; the arena runs no resume. Check an image's
+    # `state.db` before it holds sessions of its own.
     def populate_context_post_run(self, context) -> None:
         super().populate_context_post_run(context)
-        records = sessions(Path(self.logs_dir) / "hermes-session.jsonl")
+        records = usage(Path(self.logs_dir) / STATE) or sessions(Path(self.logs_dir) / "hermes-session.jsonl")
         fresh, read, written, out = (total(records, k) for k in ("input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens"))
         if not context.n_input_tokens:  # Harbor's 0 is "found none": what the session says, else unknown
             context.n_input_tokens = int(fresh + (read or 0) + (written or 0)) if fresh is not None else None
