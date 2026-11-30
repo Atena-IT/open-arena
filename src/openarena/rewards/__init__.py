@@ -84,6 +84,8 @@ _REWARD_TYPES = {
 # engine's defaults for all of these.
 HIDDEN_KWARGS = {
     "name",
+    # what the reward says of itself: its docstring's first line, which a catalog shows as is
+    "description",
     "in_mask",
     "out_mask",
     "in_mask_pattern",

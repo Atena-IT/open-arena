@@ -18,6 +18,7 @@ import pytest
 import synalinks
 from synalinks.src.backend import JsonDataModel
 from synalinks.src.backend import config as backend_config
+from synalinks.src.utils.python_utils import docstring_summary
 
 from openarena.rewards import (
     _REWARD_TYPES,
@@ -83,6 +84,19 @@ def test_an_entry_may_set_a_rewards_named_kwargs_less_the_hidden_ones_plus_the_m
     # A rubric judge may grade with a decision model; a judge that writes cannot.
     assert "decision_model" in accepted_kwargs("rubrics_as_judge") and "decision_model" in accepted_kwargs("faithfulness")
     assert "decision_model" not in accepted_kwargs("lm_as_judge") and "decision_model" not in accepted_kwargs("multi_judge_panel")
+
+
+@pytest.mark.parametrize("name", sorted(_REWARD_TYPES))
+def test_each_reward_says_in_one_line_what_it_is_for_and_no_entry_overrides_it(name):
+    # A front end shows `description` as the reward's summary: the docstring's first line, the framework's and ours alike.
+    line = docstring_summary(_REWARD_TYPES[name])
+    assert line.endswith(".") and "\n" not in line and "`" not in line
+    assert "description" not in accepted_kwargs(name)
+
+
+def test_a_built_reward_carries_its_docstrings_first_line_as_description():
+    assert get("tool_calls_accuracy").description == docstring_summary(ToolCallsAccuracy)
+    assert get("exact_match").description == docstring_summary(synalinks.rewards.ExactMatch)
 
 
 def test_get_builds_a_reward_from_a_name_or_a_mapping_and_names_the_known_ones_on_a_miss():
