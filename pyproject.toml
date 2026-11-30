@@ -60,7 +60,7 @@ testpaths = ["tests"]
 
 
 # Synalinks comes from Atena-IT's fork (github.com/Atena-IT/synalinks), pinned to a
-# commit of its main branch: 1cde5cb is synalinks 0.11.6. Bump the commit to take a
+# commit of its main branch: 63a35f3 is synalinks 0.11.6 with a seed that leaves a refused write out of the branch base. Bump the commit to take a
 # new framework; a fix lands on the fork first and goes upstream from there.
 [tool.uv.sources]
-synalinks = { url = "https://github.com/Atena-IT/synalinks/archive/1cde5cba9b04d8642593a77f29a3c58b79f2d357.tar.gz" }
+synalinks = { url = "https://github.com/Atena-IT/synalinks/archive/63a35f39d29ef33c4042e2618ed9b63207a242ab.tar.gz" }
