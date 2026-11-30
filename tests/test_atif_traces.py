@@ -255,6 +255,15 @@ def test_secrets_of_reads_secret_names_in_the_agent_env_the_environment_and_the_
     assert "abc" not in found and "/app/answer.txt" not in found  # a path under an ordinary name stays readable
 
 
+def test_secrets_of_masks_a_urls_password_and_connection_strings(monkeypatch):
+    found = atif.secrets_of(
+        {"DATABASE_URL": "postgres://arena:s3cr3t-pa55word@db:5432/arena", "SENTRY_DSN": "https://abcdef0123456789@o1.ingest.sentry.io/1"},
+        {"OPENAI_BASE_URL": "https://api.example.com/v1"},
+    )
+    assert "s3cr3t-pa55word" in found and "https://abcdef0123456789@o1.ingest.sentry.io/1" in found
+    assert "https://api.example.com/v1" not in found  # a URL with no userinfo, under an ordinary name, stays readable
+
+
 # -- through a HarborTask call, with MLflow's Monitor and the destinations' hook on it -----------------------
 
 

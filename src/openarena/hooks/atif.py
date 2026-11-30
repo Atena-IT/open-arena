@@ -45,7 +45,9 @@ log = logging.getLogger("uvicorn.error")
 # Bytes per content attribute; the trial's folder keeps the whole trajectory.
 CONTENT_BUDGET = 16 * 1024
 # Environment variables whose values are secrets, by name; shorter values are left alone (they would mask ordinary words).
-_SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL", re.I)
+_SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASS|CREDENTIAL|AUTH|DSN", re.I)
+# The password of a URL's userinfo (`postgres://user:password@host/db`), under whatever name the URL is.
+_URL_PASSWORD = re.compile(r"[a-z][a-z0-9+.-]*://[^/:@\s]*:([^@\s]+)@", re.I)
 _SECRET_MIN = 8
 MASK = "***"
 
@@ -70,10 +72,16 @@ class SpanSpec:
 
 
 def secrets_of(*variables: dict[str, str] | None) -> list[str]:
-    """The values to mask, longest first: those of `variables` (the agent's `agent_env`, the environment's `env`) and of
-    the deployment's environment whose name says secret (`_SECRET_NAME`); a path or an id under another name stays."""
+    """The values to mask, longest first, from `variables` (the agent's `agent_env`, the environment's `env`) and the
+    deployment's environment: a value whose name says secret (`_SECRET_NAME`), and the password of any URL's userinfo.
+
+    A path or an id under an ordinary name stays readable. Left visible: a secret under an ordinary name that is not
+    a URL's password, and a value shorter than `_SECRET_MIN`.
+    """
     named = [os.environ, *(v or {} for v in variables)]
-    values = {v for env in named for k, v in env.items() if isinstance(v, str) and _SECRET_NAME.search(k)}
+    pairs = [(k, v) for env in named for k, v in env.items() if isinstance(v, str)]
+    values = {v for k, v in pairs if _SECRET_NAME.search(k)}
+    values |= {m for _, v in pairs for m in _URL_PASSWORD.findall(v)}
     return sorted((v for v in values if len(v) >= _SECRET_MIN), key=len, reverse=True)
 
 
