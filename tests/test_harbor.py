@@ -751,6 +751,8 @@ def test_harbor_agents_are_for_harbor_0_27():
     # On a bump, check each fix again against the new Harbor, then move this pin:
     # - openarena.harbor_agents.SweAgent: Harbor 0.27 neither commits a task folder for SWE-agent (harbor-framework/harbor#3713),
     #   nor reads more than one trajectory, SWE-agent's version (`pip show swe-agent`) or its `info.model_stats` usage;
+    # - openarena.harbor_agents.OpenCode: Harbor 0.27 runs `opencode run ... | tee` under pipefail and fails a finished run
+    #   on OpenCode's exit 1;
     # - openarena.harbor_hermes.Hermes: Harbor 0.27 installs Hermes from `main` and checks it with `hermes version`, gone;
     # - openarena.harbor_versions: Harbor 0.27 reads the version after an install only when none was pinned
     #   (`BaseInstalledAgent.setup`); drop the module once it reads a pinned install too.
@@ -878,7 +880,7 @@ def test_goose_swe_agent_and_cline_take_the_arenas_ids_and_tasks(monkeypatch, tm
     monkeypatch.setattr(Trial, "create", staticmethod(create))
     monkeypatch.setattr(harbor_program, "sandbox", lambda name=None: "docker")
     (tmp_path / "task").mkdir()
-    for agent, cls in (("goose", Goose), ("swe-agent", harbor_agents.SweAgent), ("cline-cli", ClineCli)):
+    for agent, cls in (("goose", Goose), ("swe-agent", harbor_agents.SweAgent), ("cline-cli", ClineCli), ("opencode", harbor_agents.OpenCode)):
         asyncio.run(harbor_program.run_trial(tmp_path / "task", tmp_path / "trials", "t", agent, model))
         # The engine's class, under the one that writes down the version it ran.
         assert issubclass(AgentFactory.get_agent_class_from_config(seen["config"].agent), cls) and cls.name() == agent
@@ -1900,6 +1902,63 @@ def test_a_failed_commands_error_keeps_the_end_of_its_output_not_the_command(tmp
 
     error = ClaudeCode(logs_dir=tmp_path)._classify_exec_error("agent run", SimpleNamespace(return_code=2, stdout=None, stderr=cause))
     assert str(error) == f"Command failed (exit 2): agent run\nstdout: None\nstderr: {cause}"
+
+
+# Cut from a staging trial's stream (OpenCode 1.19.6, Harbor 0.27, 2026-11-30, rv-h9-agents/1): its first and last
+# events, the run having finished (`reason: stop`) before OpenCode exited 1.
+OPENCODE_STREAM = [
+    {"type": "step_start", "timestamp": 1796055512655, "sessionID": "ses_dd2bfd293ffeAMwmONQ2gRKgws", "part": {"id": "prt_22d403645001XBZZehnr1fe411", "messageID": "msg_22d403140001877QyxgvptiCVf", "sessionID": "ses_dd2bfd293ffeAMwmONQ2gRKgws", "snapshot": "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "type": "step-start"}},
+    {"type": "text", "timestamp": 1796055514207, "sessionID": "ses_dd2bfd293ffeAMwmONQ2gRKgws", "part": {"id": "prt_22d403c10001NdSYlgghy2zCY7", "messageID": "msg_22d4037f2001jg0Qb3kSM0K3r3", "sessionID": "ses_dd2bfd293ffeAMwmONQ2gRKgws", "type": "text", "text": 'Done. The file `/app/hello.txt` now contains "Hello, world!".', "time": {"start": 1796055514128, "end": 1796055514207}}},
+    {"type": "step_finish", "timestamp": 1796055514367, "sessionID": "ses_dd2bfd293ffeAMwmONQ2gRKgws", "part": {"id": "prt_22d403c6d001wyVhUJHg72BDcO", "reason": "stop", "snapshot": "9cd5d7534ab825c0f54fafaa28d2e80ed1501cab", "messageID": "msg_22d4037f2001jg0Qb3kSM0K3r3", "sessionID": "ses_dd2bfd293ffeAMwmONQ2gRKgws", "type": "step-finish", "tokens": {"total": 8048, "input": 5, "output": 22, "reasoning": 0, "cache": {"write": 91, "read": 7930}}, "cost": 0.00102175}},
+]
+
+
+def test_opencode_that_exits_1_after_a_finished_run_answers_and_any_other_exit_fails_readably(monkeypatch, tmp_path):
+    # Harbor 0.27's own OpenCode `run`, its commands answered by a stand-in sandbox: OpenCode's run command exits 1 with the
+    # stream on its stdout, as `tee` copies it. It patches nothing of Harbor's; a Harbor bump may change the command.
+    import asyncio
+    from types import SimpleNamespace
+
+    from harbor.agents.installed.base import NonZeroAgentExitCodeError
+    from harbor.models.agent.context import AgentContext
+    from openarena import harbor_agents
+    from openarena.programs.harbor_program import failure
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+
+    class Sandbox:
+        def __init__(self, events, code=1, stderr=None):
+            self.stdout, self.code, self.stderr, self.ran = "\n".join(json.dumps(e) for e in events) + "\n", code, stderr, []
+
+        async def exec(self, command, **kwargs):
+            self.ran.append(command)
+            if " run --format=json " in command:
+                return SimpleNamespace(return_code=self.code, stdout=self.stdout, stderr=self.stderr)
+            return SimpleNamespace(return_code=0, stdout="", stderr=None)
+
+    def run(sandbox):
+        agent = harbor_agents.OpenCode(logs_dir=tmp_path, model_name="openrouter/anthropic/claude-haiku-4.5")
+        return asyncio.run(agent.run("Write hello.", sandbox, AgentContext()))
+
+    # Finished, then exit 1: the run stands.
+    done = Sandbox(OPENCODE_STREAM)
+    run(done)
+    assert any(" run --format=json " in c for c in done.ran)
+
+    # Cut off mid-step (no `step_finish`), then exit 1: still an error, said from the stream, not as raw JSON.
+    with pytest.raises(NonZeroAgentExitCodeError) as cut:
+        run(Sandbox(OPENCODE_STREAM[:2]))
+    said = failure(SimpleNamespace(exception_info=SimpleNamespace(exception_type="NonZeroAgentExitCodeError", exception_message=str(cut.value))))
+    assert said.startswith("NonZeroAgentExitCodeError: exit 1: stdout: last event text; last text: Done.") and '{"type"' not in said
+    # An error event is named by its message, and a finished stream that still holds one is an error.
+    error = {"type": "error", "timestamp": 1796055514400, "sessionID": "ses_dd2bfd293ffeAMwmONQ2gRKgws", "error": {"name": "APIError", "data": {"message": "Insufficient credits"}}}
+    with pytest.raises(NonZeroAgentExitCodeError) as failed:
+        run(Sandbox([*OPENCODE_STREAM, error]))
+    said = failure(SimpleNamespace(exception_info=SimpleNamespace(exception_type="NonZeroAgentExitCodeError", exception_message=str(failed.value))))
+    assert said == "NonZeroAgentExitCodeError: exit 1: stdout: error event: Insufficient credits"
+    # Only exit 1 after a finished stream is taken as done: another exit code (a kill, 137) stays an error.
+    with pytest.raises(NonZeroAgentExitCodeError, match="exit 137"):
+        run(Sandbox(OPENCODE_STREAM, code=137))
 
 
 def test_what_the_framework_is_told_about_a_model_is_never_passed_to_a_harbor_agent():

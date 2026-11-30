@@ -433,7 +433,9 @@ How to choose:
 `gemini-cli`, `goose`, `opencode`, `mini-swe-agent`, `cursor-cli`, `hermes`,
 `pi` and `cline-cli` need a `provider/model` id. `swe-agent` runs as Harbor's
 SWE-agent on the task's folder, made a git repository with its files
-committed when it is not one. An agent in the sandbox installs itself
+committed when it is not one. `opencode` runs as Harbor's OpenCode, except
+that its exit code 1 after a run that finished is not an error. An agent in
+the sandbox installs itself
 there before its first step, in each sandbox (Hermes takes several
 minutes); Hermes reads its key from the arena's own environment, and
 runs as Harbor's Hermes with one fix: it installs a pinned release

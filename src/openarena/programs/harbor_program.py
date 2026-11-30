@@ -382,7 +382,12 @@ def failure(result) -> str | None:
     # Harbor 0.27: `Command failed (exit N): <command>` then `stdout: ...` and `stderr: ...`, an empty one `None`. Greedy,
     # so a multi-line command holding a `stdout: ` line stays in the command; a stdout holding one loses its head, not the tail.
     if failed := re.match(r"Command failed \(exit (-?\d+)\): .*\n(?=stdout: .*\nstderr: )", message, flags=re.S):
-        output = " ".join(re.sub(r"(?m)^(stdout|stderr): None$", "", message[failed.end() :]).split())
+        rest = message[failed.end() :]
+        stdout, _, stderr = rest.removeprefix("stdout: ").partition("\nstderr: ")
+        # An agent's JSON event stream (OpenCode's) says what happened in its last events, not in raw JSON.
+        if said := stream_said(stdout):
+            rest = f"stdout: {said}\nstderr: {stderr}"
+        output = " ".join(re.sub(r"(?m)^(stdout|stderr): None$", "", rest).split())
         output = output if len(output) <= MAX_OUTPUT else "…" + output[-(MAX_OUTPUT - 1) :]
         said = f"exit {failed[1]}" + (f": {output}" if output else "")
     else:
@@ -391,6 +396,27 @@ def failure(result) -> str | None:
         said = " ".join(said.split())
         said = said if len(said) <= MAX_REASON else said[: MAX_REASON - 1] + "…"
     return f"{info.exception_type}" + (f": {said}" if said else "")
+
+
+def stream_said(output: str) -> str | None:
+    """What an agent's JSON event stream (OpenCode's `run --format=json`) last said, as one line: its last error event's
+    message, else its last event and its last text; None when no line of `output` is an event. Harbor cuts a long output
+    to its head and tail, so this reads the events still whole there."""
+    from openarena.harbor_agents import json_events
+
+    events = [e for e in json_events(output) if isinstance(e.get("type"), str)]
+    if not events:
+        return None
+    for event in reversed(events):
+        if event["type"] == "error":
+            error = event.get("error")
+            data = error.get("data") if isinstance(error, dict) else None
+            named = (data.get("message") if isinstance(data, dict) else None) or (error.get("name") if isinstance(error, dict) else None)
+            return f"error event: {named or error}"
+    parts = [e["part"] for e in events if isinstance(e.get("part"), dict)]
+    reason = events[-1]["part"].get("reason") if isinstance(events[-1].get("part"), dict) else None
+    text = next((p["text"] for p in reversed(parts) if p.get("type") == "text" and isinstance(p.get("text"), str)), None)
+    return f"last event {events[-1]['type']}" + (f" ({reason})" if isinstance(reason, str) else "") + (f"; last text: {text}" if text else "")
 
 
 def last_output(logs: Path) -> str | None:
@@ -592,6 +618,7 @@ def agent_class_problem(agent: str) -> str | None:
 OWN_AGENTS = {
     "hermes": "openarena.harbor_hermes:Hermes",
     "swe-agent": "openarena.harbor_agents:SweAgent",
+    "opencode": "openarena.harbor_agents:OpenCode",
 }
 
 

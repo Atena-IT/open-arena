@@ -1,10 +1,11 @@
 # License Apache 2.0: (c) 2026 Atena-Reply
 
-"""Harbor 0.27's SWE-agent, fixed for the arena's tasks, and the providers Harbor hands Goose and Cline.
+"""Harbor 0.27's SWE-agent and OpenCode, fixed for the arena's tasks, and the providers Harbor hands Goose and Cline.
 
 Harbor 0.27 runs SWE-agent on the task's working directory as a repository it resets, which an arena task's folder
 rarely is; it reads one trajectory file at most, asks `pip show swe-agent` for the version and leaves SWE-agent 1.x's
-usage unread. `run_trial` runs this class instead of Harbor's (`OWN_AGENTS`). `test_harbor_agents_are_for_harbor_0_27`
+usage unread. It fails an OpenCode run that finished, on the exit code OpenCode gives it. `run_trial` runs these classes
+instead of Harbor's (`OWN_AGENTS`). `test_harbor_agents_are_for_harbor_0_27`
 fails on any other Harbor, so a bump has to check each fix again.
 """
 
@@ -13,9 +14,11 @@ import math
 import re
 from pathlib import Path
 
+from harbor.agents.installed.base import NonZeroAgentExitCodeError
 from harbor.agents.installed.cline.cline import ClineCli as HarborCline
 from harbor.agents.installed.hermes import _NATIVE_PROVIDERS as HERMES_NATIVE
 from harbor.agents.installed.hermes import _OPENAI_COMPATIBLE_PROVIDERS as HERMES_COMPATIBLE
+from harbor.agents.installed.opencode import OpenCode as HarborOpenCode
 from harbor.agents.installed.swe_agent import SweAgent as HarborSweAgent
 
 # The providers Harbor 0.27 hands to Goose without a `model_api` option the arena does not pass, as Harbor names them
@@ -93,6 +96,50 @@ def _priced(model: str | None, tokens_in: int | None, tokens_out: int | None) ->
 
 # A version SWE-agent's package says (`1.1.0`): anything else its command printed (a traceback) is no version.
 VERSION = re.compile(r"^\d+(\.\d+)+\S*$")
+
+
+def json_events(output: str | None) -> list[dict]:
+    """The JSON objects of an agent's line-by-line event stream (OpenCode's `run --format=json`), read as Harbor's
+    `OpenCode._parse_stdout` reads its log: one per line, a line that is not one skipped."""
+    events = []
+    for line in (output or "").splitlines():
+        try:
+            event = json.loads(line.strip())
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def finished(events: list[dict]) -> bool:
+    """Whether an OpenCode stream ended as a finished run: no `error` event, the last a `step_finish` with reason `stop`."""
+    last = events[-1] if events else {}
+    part = last.get("part") if isinstance(last.get("part"), dict) else {}
+    return last.get("type") == "step_finish" and part.get("reason") == "stop" and not any(e.get("type") == "error" for e in events)
+
+
+class OpenCode(HarborOpenCode):
+    # Harbor 0.27 runs every command under pipefail (harbor-framework/harbor#4277), so `opencode run ... | tee` fails on
+    # OpenCode's own exit code, which `tee` hid before; OpenCode 1.19.6 exits 1 after a run that finished. Exit 1 is taken for
+    # the success it is when the run's stream (the command's stdout, which `tee` copies whole) ended finished; any other exit
+    # code, and any other error Harbor names from the output, stays the error it was.
+    def _classify_exec_error(self, command, result):
+        error = super()._classify_exec_error(command, result)
+        error.result = result  # read by `_exec`, which raises the error and has no other way to the output
+        return error
+
+    async def _exec(self, environment, command, *args, **kwargs):
+        try:
+            return await super()._exec(environment, command, *args, **kwargs)
+        except NonZeroAgentExitCodeError as error:
+            result = getattr(error, "result", None)
+            if type(error) is not NonZeroAgentExitCodeError or " run --format=json " not in command or result is None:
+                raise
+            if result.return_code != 1 or not finished(json_events(result.stdout)):
+                raise
+            self.logger.warning(f"OpenCode exited {result.return_code} after a finished run: taken as done")
+            return result
 
 
 class SweAgent(HarborSweAgent):
