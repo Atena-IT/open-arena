@@ -1127,6 +1127,61 @@ def test_swe_agent_counts_its_usage_and_reads_its_version(monkeypatch, tmp_path)
     assert read({"model_stats": {"instance_cost": 0, "tokens_sent": 10, "tokens_received": 2}}) == (10, 2, None)
 
 
+# Recorded by Hermes v0.23.4 on staging (2026-11-30, trial rv-h8-hermes/2, claude-haiku-4.5 on one GSM8K row): its
+# `hermes sessions export` record, the long fields (system prompt, tool list, timings) and the script's body left out.
+HERMES_SESSION = {
+    'id': 'local-b9d10988b6990e397d5f7c07acb27be6441d4cb6e9f369aa205ac48ef78b3bcc', 'source': 'oneshot', 'model': 'anthropic/claude-haiku-4.5',
+    'end_reason': 'cli_close', 'message_count': 4, 'tool_call_count': 1, 'api_call_count': 2,
+    'input_tokens': 15, 'output_tokens': 467, 'cache_read_tokens': 9744, 'cache_write_tokens': 10306, 'reasoning_tokens': 160,
+    'billing_provider': 'openrouter', 'estimated_cost_usd': 0.0162069, 'actual_cost_usd': None, 'cost_status': 'estimated',
+    'cost_source': 'provider_models_api',
+    'messages': [
+        {'id': 1, 'role': 'user', 'content': 'Solve the math problem. [...] write your final answer, and nothing else, to the file /app/answer.txt.\n', 'tool_calls': None, 'finish_reason': None},
+        {'id': 2, 'role': 'assistant', 'content': '', 'tool_calls': [{'id': 'toolu_bdrk_01MQP245grZaaahtxDsZ8994', 'type': 'function', 'function': {'name': 'terminal', 'arguments': '{"command": "python3 << EOF\\n[...]\\nEOF\\n"}'}}], 'finish_reason': 'tool_calls'},
+        {'id': 3, 'role': 'tool', 'content': '{"output": "[...] Answer written to /app/answer.txt: 18", "exit_code": 0, "error": null}', 'tool_call_id': 'toolu_bdrk_01MQP245grZaaahtxDsZ8994', 'tool_name': 'terminal'},
+        {'id': 4, 'role': 'assistant', 'content': '18', 'tool_calls': None, 'finish_reason': 'stop'},
+    ],
+}
+
+
+def test_hermes_counts_the_usage_its_session_records(monkeypatch, tmp_path):
+    # Harbor 0.24 read 0 tokens and no cost off this trial: Hermes keeps its usage on the session, not on each message.
+    from harbor.models.agent.context import AgentContext
+    from openarena import harbor_agents
+    from openarena.harbor_hermes import Hermes
+    from openarena.lookups import prices
+
+    agent = Hermes(logs_dir=tmp_path, model_name="openrouter/anthropic/claude-haiku-4.5")
+    monkeypatch.setattr(prices, "model_price", lambda model: prices.Price(1e-06, 5e-06, "openrouter"))
+    harbor_agents._PRICES.clear()
+
+    def read(*records) -> tuple:
+        (tmp_path / "hermes-session.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+        context = AgentContext()
+        agent.populate_context_post_run(context)
+        return context.n_input_tokens, context.n_cache_tokens, context.n_output_tokens, context.cost_usd
+
+    # Input with the cache read and written, as Harbor counts it; Hermes's own estimate, which is Haiku 4.5's list price.
+    assert read(HERMES_SESSION) == (15 + 9744 + 10306, 9744, 467, 0.0162069)
+    assert (tmp_path / "trajectory.json").exists()  # Harbor's trajectory is still written
+    # Two sessions in the export: both counted. A provider's actual cost wins over the estimate.
+    assert read(HERMES_SESSION, {**HERMES_SESSION, "actual_cost_usd": 0.02})[::2] == (2 * 20065, 2 * 467)
+    assert read({**HERMES_SESSION, "actual_cost_usd": 0.02})[3] == 0.02
+    # No price Hermes knew (0 or none): its tokens at the arena's price, as SWE-agent's.
+    cost = read({**HERMES_SESSION, "estimated_cost_usd": 0, "cost_status": "unknown"})[3]
+    assert cost == pytest.approx(20065e-06 + 467 * 5e-06)
+    monkeypatch.setattr(prices, "model_price", lambda model: None)
+    harbor_agents._PRICES.clear()
+    assert read({**HERMES_SESSION, "estimated_cost_usd": None})[3] is None
+    # Nothing recorded stays unknown, never made up: no usage fields, numbers that are not numbers, no export at all.
+    assert read({"id": "s", "messages": []}) == (None, None, None, None)
+    assert read({**HERMES_SESSION, "input_tokens": "many", "output_tokens": -1, "estimated_cost_usd": None})[::2] == (None, None)
+    (tmp_path / "hermes-session.jsonl").unlink()
+    context = AgentContext()
+    agent.populate_context_post_run(context)
+    assert (context.n_input_tokens, context.n_output_tokens, context.cost_usd) == (None, None, None)
+
+
 def test_a_pi_run_that_ended_on_an_error_did_not_answer_whatever_its_exit_code(tmp_path):
     from types import SimpleNamespace
 

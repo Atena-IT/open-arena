@@ -9,17 +9,21 @@ installer itself exits 1: its web UI build runs out of memory, a product `hermes
 option skips. So Hermes is installed from a pinned release on the sandbox's disk, `/tmp/hermes` links to it, and the
 hermes command, not the installer's exit code, says whether it works. An image that already holds the release asked
 for in /opt/hermes, owned by the trial's user (`[ -O ]`: the platform's `hermes` template, as root), skips the install:
-the trial links /tmp/hermes to it. `run_trial` runs this class for `hermes`. Remove it once Harbor's own Hermes installs.
+the trial links /tmp/hermes to it. `run_trial` runs this class for `hermes`. It also reads the usage Hermes records
+on its session, which Harbor 0.24 reads as 0 tokens and no cost. Remove it once Harbor's own Hermes installs and counts it.
 """
 
 import asyncio
+import json
 import re
 import shlex
 import time
+from pathlib import Path
 
 from harbor.agents.installed.hermes import Hermes as HarborHermes
 
 from openarena.config.entries import AGENT_VERSIONS
+from openarena.harbor_agents import _count, _priced
 
 HOME = "/tmp/hermes"  # the root Harbor's run exports: here a link to the install on the sandbox's disk
 # E2B's /tmp is small: a 1 GiB sandbox ran out of space there cloning Hermes. The 3 GB install goes on the disk.
@@ -72,6 +76,29 @@ def asked(stdout: str | None) -> str | None:
     return last if last.isdigit() or last in ("running", "gone") else None
 
 
+def sessions(path: Path) -> list[dict]:
+    """The session records of Hermes's export (`hermes sessions export`, one JSON object a line), or none: no file, unreadable."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return []
+    found = []
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            found.append(record)
+    return found
+
+
+def total(records: list[dict], key: str) -> float | None:
+    """`key` summed over the records that say it as a usage number, or None when none does."""
+    values = [v for r in records if (v := _count(r.get(key))) is not None]
+    return sum(values) if values else None
+
+
 class Hermes(HarborHermes):
     # The installer took 10 to 11 min on one local core with 1 GiB, and more than Harbor's 1200 s on a 1 vCPU E2B sandbox.
     DEFAULT_SETUP_TIMEOUT_SEC = 1800.0
@@ -92,6 +119,25 @@ class Hermes(HarborHermes):
     def parse_version(self, stdout: str) -> str:
         # `--version` goes on with the install directory, Python and SDK versions: the first line names the release.
         return stdout.strip().splitlines()[0] if stdout.strip() else ""
+
+    # Harbor 0.24 sums a `usage` on each message of Hermes's session export, and Hermes writes none there: only the
+    # session's totals, on its record (`input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `output_tokens`,
+    # `actual_cost_usd`, `estimated_cost_usd`). So every trial read 0 tokens and no cost. Harbor's numbers stand when it
+    # found any. Input counts the cache, as Harbor's does (`n_cache_tokens` the reads). The cost is Hermes's own, actual
+    # else its estimate, when every session has one above 0; else the tokens at the arena's price, as SWE-agent's. Nothing
+    # reported stays None. shortcut: a Harbor resume of the same session counts its earlier turns again; the arena runs none.
+    def populate_context_post_run(self, context) -> None:
+        super().populate_context_post_run(context)
+        records = sessions(Path(self.logs_dir) / "hermes-session.jsonl")
+        fresh, read, written, out = (total(records, k) for k in ("input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens"))
+        if not context.n_input_tokens:  # Harbor's 0 is "found none": what the session says, else unknown
+            context.n_input_tokens = int(fresh + (read or 0) + (written or 0)) if fresh is not None else None
+            if fresh is not None and read is not None:
+                context.n_cache_tokens = int(read)
+        context.n_output_tokens = context.n_output_tokens or (int(out) if out is not None else None)
+        if not context.cost_usd:
+            own = [_count(r.get("actual_cost_usd")) or _count(r.get("estimated_cost_usd")) for r in records]
+            context.cost_usd = sum(own) if own and all(own) else _priced(self.model_name, context.n_input_tokens, context.n_output_tokens)
 
     async def install(self, environment) -> None:
         await self.ensure_system_dependencies(environment, ("curl", "git", "ripgrep", "xz"))
