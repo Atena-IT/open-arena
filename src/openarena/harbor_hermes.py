@@ -108,10 +108,9 @@ def usage(folder: Path) -> list[dict]:
     those compression started) and every auxiliary call's (a `task` set: the rows without one repeat a session's own
     calls). A row with no tokens, a session that made no call, is left out. No copy, or one that cannot be read: nothing."""
     path = folder / "state.db"
-    if not path.is_file():  # connecting would create it
-        return []
     try:
-        with closing(sqlite3.connect(path)) as db:
+        # Read only: the trial's copy is left as copied, never checkpointed (a WAL-mode file still gets its -shm beside it).
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             db.row_factory = sqlite3.Row
             rows = db.execute(f"SELECT {USAGE} FROM sessions WHERE {SPENT}").fetchall()
             rows += db.execute(f"SELECT {USAGE} FROM session_model_usage WHERE task != '' AND {SPENT}").fetchall()
