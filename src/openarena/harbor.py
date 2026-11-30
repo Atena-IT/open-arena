@@ -395,9 +395,9 @@ def agent_info(agent: str) -> dict[str, Any] | None:
 
 
 def model_provider(model_id: str) -> str | None:
-    """The provider of a litellm id as Harbor names it (`gemini` is `google`), or None when litellm cannot route it."""
+    """The provider of a litellm id as Harbor names it (`google` is `gemini`), or None when litellm cannot route it."""
     import litellm
-    from harbor.agents.model_connection import _PROVIDER_ALIASES
+    from harbor.agents.agent_auth_resolution import _PROVIDER_ALIASES
 
     try:
         provider = litellm.get_llm_provider(model_id)[1]
@@ -447,19 +447,19 @@ def _provider_problem(agent: str, model_id: str, provider: str | None) -> str | 
 def pi_problem(model_id: str) -> str | None:
     """Why pi cannot call `model_id` (a `provider/model` id), as one sentence, or None.
 
-    Harbor hands pi the id's provider, as Harbor names it (`gemini` is
-    `google`), and pi refuses one it does not know. A provider whose base URL
+    Harbor hands pi the id's provider, as Harbor names it (`google` is
+    `gemini`), and pi refuses one it does not know. A provider whose base URL
     is set in the environment is a custom endpoint, which Harbor runs only
     with a `model_api` option the arena does not pass.
     """
-    from harbor.agents.model_connection import _PROVIDER_ALIASES, PROVIDERS
+    from harbor.agents.agent_auth_resolution import _PROVIDER_ALIASES, PROVIDERS
 
     prefix = model_id.split("/", 1)[0]
     provider = _PROVIDER_ALIASES.get(prefix, prefix)
     if provider not in PI_PROVIDERS:
         return f"Harbor agent 'pi' knows no provider {provider!r}; it calls only its own, such as openai, anthropic, google or openrouter, under its own names (fireworks, not fireworks_ai)"
     access = PROVIDERS.get(provider)
-    urls = access.base_url_envs if access else (f"{provider.upper().replace('-', '_')}_BASE_URL",)
+    urls = access.base_url_candidate_names if access else (f"{provider.upper().replace('-', '_')}_BASE_URL",)
     # As Harbor reads it: the first of these that is set, even blank, and a blank one is no endpoint.
     if (custom := next((env for env in urls if env in os.environ), None)) and os.environ[custom]:
         return f"Harbor agent 'pi' would call the custom endpoint {custom} sets, which needs a `model_api` option the arena does not pass; unset {custom} or use another agent"
