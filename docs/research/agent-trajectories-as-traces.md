@@ -235,12 +235,14 @@ HarborTask.call
   the run's experiment id, per run). Written through the client they join the live trace, land in the
   run's experiment, and are exported with it. MLflow as an OTLP destination stays possible later
   (spec 2026-11-02, option D) if the Monitor is ever retired.
-- **Attaching to the wrapper.** Both parents exist only during the `HarborTask` call: OtelHook's span
-  is the current OpenTelemetry context inside `call`; the Monitor's span is in synalinks'
-  `_GLOBAL_SPANS_REGISTRY` by the call id, which `call` does not see. So the writers run in one small
-  hook on the `HarborTask` module (`on_call_end(call_id, outputs)`, `outputs` being the trajectory),
-  added by `hooks.otel.attach`, before the Monitor and the OtelHook end their spans. Hook order is
-  the risky part and gets its own test (a fake trajectory, both span trees checked for parent ids).
+- **Attaching to the wrapper.** Both parents exist only during the `HarborTask` call, and both are
+  found by the call's own id, which synalinks keeps in a context variable for the running call
+  (`_CURRENT_CALL_ID`): the Monitor's span in `_GLOBAL_SPANS_REGISTRY`, the OtelHook's in
+  `hooks.otel._SPANS`. So the writers run inside `HarborTask.call` itself, after the trial (and after
+  its scoring), where the trial's result, folder and secrets are at hand; no extra hook, so no hook
+  order to get right. (Built that way, 2026-11-30: a hook's `on_call_end` would have run after the
+  Monitor had already ended and dropped its span.) A test runs a row through a real call with both
+  tracers on and checks the parents in both trees.
 - **One trace per row stays one trace.** The spans take the trial span's trace id and fresh span ids
   from the provider's generator (after Atena-IT/synalinks#13 truly random). No id derived from the
   trajectory (Harbor's converter hashes `session_id`, so a re-run of the same trial would reuse every
@@ -279,7 +281,7 @@ this design; one Linear point under the Harbor topic.
 
 ## Implementation (after open-arena#172)
 
-One engine PR from a fresh `main`: the pure converter, the two writers, the hook on `HarborTask`.
+One engine PR from a fresh `main`: the pure converter and the two writers (`hooks/atif.py`), called from `HarborTask.call`.
 Tests: span trees and their parents in both writers; trace cost equal to the trial's cost with and
 without step metrics; secrets masked; content cut at the budget; a failed trial that left a
 trajectory still traced, with an error status.
