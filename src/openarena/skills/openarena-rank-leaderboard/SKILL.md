@@ -40,7 +40,7 @@ Any other key is an error. `group_shares` / `dataset_shares` weigh datasets
 
 - **Metric names** are the run's own: `reward`, plus only the columns listed
   under the evaluation's or the dataset's `metrics:` (`cost`, `reward_cost`,
-  `embedding_cost`, `input_tokens`, `output_tokens`, `total_tokens`,
+  `embedding_cost`, `reward_embedding_cost`, `input_tokens`, `output_tokens`, `total_tokens`,
   `avg_latency`, a metric's `alias`), plus `eol_days`. Cost, tokens and
   latency exist only when listed there. The exact list of a run is
   `meta.metrics` in its `result.json`.

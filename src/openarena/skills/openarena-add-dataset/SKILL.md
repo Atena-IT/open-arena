@@ -296,7 +296,7 @@ datasets:
 
 Cost, tokens and latency are **not** kept unless listed here (or under the
 evaluation's `metrics`): `cost`, `reward_cost`, `embedding_cost`,
-`input_tokens`, `output_tokens`, `total_tokens`, `avg_latency`. Without
+`reward_embedding_cost`, `input_tokens`, `output_tokens`, `total_tokens`, `avg_latency`. Without
 `direction:`, a cost, tokens or latency measurement is better lower (`min`)
 and anything else higher (`max`); write `direction:` only to override that.
 See [Running evaluations](https://atena-it.github.io/open-arena/guides/evaluations/).

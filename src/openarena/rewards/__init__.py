@@ -10,10 +10,11 @@ single `_REWARD_TYPES` map keyed by the reward's snake_case class name. The
 rubrics, agent, recursive and deep judges that used to live here ship with
 the framework since 0.10. `get(spec)` instantiates a
 reward from either a string name (`"exact_match"`) or a YAML-shaped dict;
-string `language_model:` / `embedding_model:` values flow straight into
-the reward constructor — the framework resolves them via
-`language_models.get` / `embedding_models.get` — and a `{model, ...params}`
-mapping (a models.yaml entry with params) is built into that model first.
+string `language_model:` values flow straight into the reward constructor
+— the framework resolves them via `language_models.get` — an
+`embedding_model:` is built by `get` itself, so the program's metrics count
+its calls, and a `{model, ...params}` mapping (a models.yaml entry with
+params) is built into that model first.
 """
 
 import inspect
@@ -236,8 +237,9 @@ def _model(value, kind: str):
 def build_models(kwargs: dict) -> dict:
     """A reward's or a metric's kwargs, each model given as `{model, ...params}` built with its params.
 
-    A model named by its bare id is left to the framework, which builds it
-    with no params of its own.
+    A model named by its bare id is left as it is: the framework builds a
+    language model with no params of its own, and `get` builds a reward's
+    embedding model.
     """
     out = dict(kwargs)
     for key, kind in _MODEL_KWARGS.items():
@@ -262,9 +264,10 @@ def get(spec, **kwargs):
           ...
         ```
         Every key besides `name` is forwarded as a kwarg to the reward
-        constructor. String `language_model:` / `embedding_model:` values
-        pass through verbatim — the framework resolves them into concrete
-        `LanguageModel` / `EmbeddingModel` instances on demand. A model
+        constructor. String `language_model:` values pass through verbatim:
+        the framework resolves them into a `LanguageModel` on demand. An
+        `embedding_model:` is built here, by its id or as the default, so the
+        program's metrics count its calls (`reward_embedding_cost`). A model
         given as a mapping, `{model: openai/gpt-4o, temperature: 0.0}`
         (what `Config` resolves a models.yaml entry with params to), is
         built here with those params. An `answer_fields:` list scopes the
@@ -289,5 +292,10 @@ def get(spec, **kwargs):
         known = ", ".join(sorted(_REWARD_TYPES))
         raise KeyError(f"Unknown reward {name!r}. Known: {known}")
     fields = kwargs.pop(ANSWER_FIELDS, None)
-    reward = cls(**build_models(kwargs))
+    kwargs = build_models(kwargs)
+    if needs(cls) == "embedding_model":
+        # Named by its id, or left to the default, the framework would build the model anew on every call, out of
+        # the program's reach: its calls would count nowhere. Built once here, they count as `reward_embedding_cost`.
+        kwargs["embedding_model"] = synalinks.embedding_models.get(kwargs.get("embedding_model"))
+    reward = cls(**kwargs)
     return AnswerFields(reward, fields) if fields else reward

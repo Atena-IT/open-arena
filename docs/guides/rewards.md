@@ -249,7 +249,9 @@ sentences). **Not when**: correctness hinges on a detail. "The meeting is on
 Monday" and "The meeting is not on Monday" embed close together.
 
 !!! note
-    Every row embeds both sides; the cost is counted as `embedding_cost`.
+    Every row embeds both sides; the cost is counted as `reward_embedding_cost`,
+    apart from a retrieval dataset's `embedding_cost`. List it under `metrics:`
+    to keep it.
     Another embedding model gives other scores, so keep it fixed across the
     runs you compare.
 

@@ -17,6 +17,7 @@ os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 import pytest
 import synalinks
 from synalinks.src.backend import JsonDataModel
+from synalinks.src.backend import config as backend_config
 
 from openarena.rewards import (
     _REWARD_TYPES,
@@ -112,6 +113,16 @@ def test_a_model_given_with_params_is_built_with_them_and_a_bare_id_left_to_the_
     decided = build_models({"decision_model": {"model": "typesafe/jev-latest"}})["decision_model"]
     assert isinstance(decided, synalinks.DecisionModel) and decided.model == "typesafe/jev-latest"
     assert build_models({"decision_model": "typesafe/jev-latest"})["decision_model"] == "typesafe/jev-latest"  # a bare id: the framework's
+
+
+def test_a_similarity_rewards_embedding_model_is_built_once_by_its_id_or_as_the_default(monkeypatch):
+    """Built by `get`, not by the framework on every call, so the program's metrics find it and count its calls."""
+    named = get({"name": "cosine_similarity", "embedding_model": "openai/text-embedding-3-small"})
+    assert isinstance(named.embedding_model, synalinks.EmbeddingModel) and named.embedding_model.model == "openai/text-embedding-3-small"
+    default = synalinks.EmbeddingModel(model="ollama/nomic-embed-text")
+    # Not `set_default_embedding_model`: it writes the framework's home config.
+    monkeypatch.setattr(backend_config, "_DEFAULT_EMBEDDING_MODEL", default)
+    assert get("cosine_similarity").embedding_model is default
 
 
 def test_a_rubric_judge_grades_with_a_decision_model_when_given_one():
