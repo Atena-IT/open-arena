@@ -1174,7 +1174,7 @@ HERMES_SESSION = {
 
 
 def test_hermes_counts_the_usage_its_session_records(monkeypatch, tmp_path):
-    # Harbor 0.24 read 0 tokens and no cost off this trial: Hermes keeps its usage on the session, not on each message.
+    # Harbor read 0 tokens and no cost off this trial: Hermes keeps its usage on the session, not on each message.
     from harbor.models.agent.context import AgentContext
     from openarena import harbor_agents
     from openarena.harbor_hermes import Hermes
@@ -1209,6 +1209,53 @@ def test_hermes_counts_the_usage_its_session_records(monkeypatch, tmp_path):
     context = AgentContext()
     agent.populate_context_post_run(context)
     assert (context.n_input_tokens, context.n_output_tokens, context.cost_usd) == (None, None, None)
+
+
+def test_hermes_counts_its_subagents_and_auxiliary_calls(monkeypatch, tmp_path):
+    # Hermes's database, as the run copies it: the session export leaves out a subagent's session and the auxiliary calls.
+    import asyncio
+    import sqlite3
+
+    from harbor.agents.installed.hermes import Hermes as HarborHermes
+    from harbor.models.agent.context import AgentContext
+    from openarena.harbor_hermes import COPY_STATE, STATE, USAGE, Hermes
+
+    (tmp_path / STATE).mkdir()
+    db = sqlite3.connect(tmp_path / STATE / "state.db")
+    db.execute(f"CREATE TABLE sessions (id, source, {USAGE})")
+    db.execute(f"CREATE TABLE session_model_usage (session_id, task, {USAGE})")
+    run = [HERMES_SESSION[k] for k in USAGE.split(", ")]
+    db.executemany("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+        ("run", "oneshot", *run),
+        ("child", "subagent", 100, 50, 0, 0, 0.0004, None),
+        ("placeholder", "unknown", 0, 0, 0, 0, 0, None),  # no call: left out, and its 0 cost with it
+    ])
+    db.executemany("INSERT INTO session_model_usage VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+        ("run", "", *run),  # the run's own calls again, per model: not counted twice
+        ("run", "compression", 1000, 200, 0, 0, 0.002, None),
+    ])
+    db.commit()
+    db.close()
+    agent = Hermes(logs_dir=tmp_path, model_name="openrouter/anthropic/claude-haiku-4.5")
+    context = AgentContext()
+    agent.populate_context_post_run(context)
+    assert (context.n_input_tokens, context.n_cache_tokens, context.n_output_tokens) == (20065 + 100 + 1000, 9744, 467 + 50 + 200)
+    assert context.cost_usd == pytest.approx(0.0162069 + 0.0004 + 0.002)
+
+    # The run copies the database after Hermes ends, even when the run failed.
+    commands = []
+
+    async def failed(*args):
+        raise RuntimeError("the run timed out")
+
+    async def record(self, environment, command, **kwargs):
+        commands.append(command)
+
+    monkeypatch.setattr(HarborHermes, "run", failed)
+    monkeypatch.setattr(Hermes, "exec_as_agent", record)
+    with pytest.raises(RuntimeError, match="timed out"):
+        asyncio.run(agent.run("solve it", None, AgentContext()))
+    assert commands == [COPY_STATE]
 
 
 def test_a_pi_run_that_ended_on_an_error_did_not_answer_whatever_its_exit_code(tmp_path):
