@@ -2,7 +2,7 @@
 
 """Harbor's installed agents, each writing down the version it runs once installed, pinned or not.
 
-Harbor 0.24 runs an agent's version command after its install only when no version was asked for: with a pin, the
+Harbor 0.27 runs an agent's version command after its install only when no version was asked for: with a pin, the
 trial's `agent_info.version` is the pin, whatever ran. Each class here runs that command after every install and writes
 what it says to `version.txt` in the agent's logs, which the trial's line reads (`version_line`). `run_trial` runs these
 classes for the built-in agents Harbor installs. Remove once Harbor checks a pinned install.
@@ -64,7 +64,7 @@ def _attr(agent: str) -> str:
 
 def _classes() -> dict[str, type]:
     """One class per built-in agent Harbor installs, named after it (`claude_code`), over the engine's own class where it
-    has one (`OWN_AGENTS`: Hermes, Goose, SWE-agent, Cline). An agent this Harbor does not ship is left out, said in the
+    has one (`OWN_AGENTS`: Hermes, SWE-agent). An agent this Harbor does not ship is left out, said in the
     log: it runs as Harbor names it, its version unread."""
     classes = {}
     for agent in HARBOR_AGENTS:

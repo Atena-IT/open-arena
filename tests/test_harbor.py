@@ -537,19 +537,22 @@ def test_an_agent_installs_the_arenas_pin_unless_its_dataset_asks(tmp_path):
     assert COMMIT == COMMITS[AGENT_VERSIONS["hermes"]]
 
 
-def test_hermes_is_an_agent_in_the_sandbox_on_any_provider():
+def test_hermes_is_an_agent_in_the_sandbox_on_its_providers():
     from openarena.config import HarborBlock
     from openarena.harbor import agent_problem, agents
 
     assert HarborBlock(agent="hermes").agent == "hermes"
-    assert next(a for a in agents() if a["name"] == "hermes") == {"name": "hermes", "runs": "sandbox", "provider": None, "params": [], "version": AGENT_VERSIONS["hermes"]}
+    assert next(a for a in agents() if a["name"] == "hermes") == {"name": "hermes", "runs": "sandbox", "provider": None, "params": ["reasoning_effort"], "version": AGENT_VERSIONS["hermes"]}
     public, offline = EnvironmentSpec(docker_image="x"), EnvironmentSpec(docker_image="x", network_mode="no-network")
     assert agent_problem("hermes", "openrouter/qwen/qwen3-vl-8b-instruct", public) is None
+    assert agent_problem("hermes", "deepseek/deepseek-chat", public) is None
+    # Harbor 0.27 refuses a provider Hermes neither serves itself nor reaches through an OpenAI-compatible endpoint.
+    assert "calls only anthropic" in agent_problem("hermes", "gemini/gemini-2.5-flash", public)
     assert "no-network" in agent_problem("hermes", "anthropic/claude-sonnet-4-5", offline)
-    assert "cannot reach 'ollama/qwen3'" in agent_problem("hermes", "ollama/qwen3", public)
+    assert "'ollama/qwen3' is a ollama model" in agent_problem("hermes", "ollama/qwen3", public)
     assert "names no provider" in agent_problem("hermes", "gpt-4o", public)
     assert "names no provider" in agent_problem("opencode", "gpt-4o", public)
-    # It takes none of the model's params: they are dropped, not passed.
+    # Of the model's params it takes only Harbor's shared reasoning_effort (0.26): the rest are dropped, not passed.
     assert agent_kwargs("hermes", {"temperature": 0.2, "max_tokens": 512}) == {}
 
 
@@ -744,22 +747,27 @@ def test_hermes_installs_where_the_trial_runs_it_and_lets_the_command_decide(
     assert issubclass(cls, Hermes) and cls.name() == "hermes"
 
 
-def test_harbor_agents_are_for_harbor_0_24():
-    # openarena.harbor_agents copies or patches Harbor 0.24's code; Harbor 0.25 carries the three fixes. On a bump,
-    # delete the module (and its `OWN_AGENTS` lines) or check each class against the new Harbor, then move this pin.
+def test_harbor_agents_are_for_harbor_0_27():
+    # On a bump, check each fix again against the new Harbor, then move this pin:
+    # - openarena.harbor_agents.SweAgent: Harbor 0.27 neither commits a task folder for SWE-agent (harbor-framework/harbor#3713),
+    #   nor reads more than one trajectory, SWE-agent's version (`pip show swe-agent`) or its `info.model_stats` usage;
+    # - openarena.harbor_hermes.Hermes: Harbor 0.27 installs Hermes from `main` and checks it with `hermes version`, gone;
+    # - openarena.harbor_versions: Harbor 0.27 reads the version after an install only when none was pinned
+    #   (`BaseInstalledAgent.setup`); drop the module once it reads a pinned install too.
     from importlib.metadata import version
 
-    # openarena.harbor_versions reads the version Harbor 0.24 reads only when nothing is pinned: on a bump, check
-    # whether Harbor now reads a pinned install itself (0.26's `is_requested_version_installed`) and drop the module.
-    assert version("harbor").startswith("0.24."), "Harbor moved: openarena.harbor_agents and harbor_versions were written for 0.24"
+    assert version("harbor").startswith("0.27."), "Harbor moved: openarena.harbor_agents, harbor_hermes and harbor_versions were checked against 0.27"
 
 
-def test_goose_swe_agent_and_cline_run_the_engines_fixes_of_harbor_0_24(monkeypatch, tmp_path):
-    # It patches Harbor's internals (`exec_as_agent`, `Trial.create`) and holds Harbor 0.24's command: a Harbor bump may break it.
+def test_goose_swe_agent_and_cline_take_the_arenas_ids_and_tasks(monkeypatch, tmp_path):
+    # Goose and Cline are Harbor's own since 0.25 (harbor-framework/harbor#3551, #3474), SWE-agent the engine's on Harbor
+    # 0.27's command. It patches Harbor's internals (`exec_as_agent`, `Trial.create`): a Harbor bump may break it.
     import asyncio
 
     from harbor.agents.factory import AgentFactory
     from harbor.agents.installed.base import BaseInstalledAgent
+    from harbor.agents.installed.cline.cline import ClineCli
+    from harbor.agents.installed.goose import Goose
     from harbor.models.agent.context import AgentContext
     from harbor.trial.trial import Trial
     from openarena import harbor_agents
@@ -776,20 +784,19 @@ def test_goose_swe_agent_and_cline_run_the_engines_fixes_of_harbor_0_24(monkeypa
     model, public = "openrouter/qwen/qwen3-coder:free", EnvironmentSpec(docker_image="x")
 
     # Goose: Harbor hands it openrouter, with its key; the check refuses a provider Harbor does not hand it.
-    asyncio.run(harbor_agents.Goose(logs_dir=tmp_path, model_name=model).run("hi", None, AgentContext()))
+    asyncio.run(Goose(logs_dir=tmp_path, model_name=model).run("hi", None, AgentContext()))
     command, env = ran[-1]
     assert "goose run --recipe" in command
     assert (env["GOOSE_PROVIDER"], env["GOOSE_MODEL"], env["OPENROUTER_API_KEY"]) == ("openrouter", "qwen/qwen3-coder:free", "sk-or-test")
-    assert "<< 'EOF'" not in ran[-2][0] and "<< 'HARBOR_RECIPE_" in ran[-2][0]  # the recipe's heredoc
     assert agent_problem("goose", model, public) is None
     assert "calls only anthropic, databricks" in agent_problem("goose", "fireworks_ai/accounts/fireworks/models/qwen3", public)
 
     # Cline: the arena's `provider/model` goes as Cline's `provider:model-id`, and the agent keeps the arena's id.
-    cline = harbor_agents.ClineCli(logs_dir=tmp_path, model_name=model)
+    cline = ClineCli(logs_dir=tmp_path, model_name=model)
     env = [step.env for step in cline.create_run_agent_commands("hi") if step.env][-1]
     assert (env["PROVIDER"], env["MODELID"], env["API_KEY"]) == ("openrouter", "qwen/qwen3-coder:free", "sk-or-test")
     assert cline.model_name == model
-    # An id Harbor 0.24 already takes (`provider:model-id`) goes as it is.
+    # Cline's own form (`provider:model-id`) goes as it is.
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     cline.model_name = "anthropic:claude-haiku-4-5"
     env = [step.env for step in cline.create_run_agent_commands("hi") if step.env][-1]
@@ -802,7 +809,7 @@ def test_goose_swe_agent_and_cline_run_the_engines_fixes_of_harbor_0_24(monkeypa
     asyncio.run(harbor_agents.SweAgent(logs_dir=tmp_path, model_name=model).run("hi", None, AgentContext()))
     command = next(c for c, _ in ran if "sweagent run" in c)
     assert command.startswith(harbor_agents.SWE_GIT_INIT) and harbor_agents.SWE_REPO in command and "'--env.repo.path=$(pwd)'" not in command
-    # A Harbor whose command no longer holds 0.24's argument fails loudly, not silently unfixed.
+    # A Harbor whose command names another repository fails loudly, not silently uncommitted.
     with pytest.raises(RuntimeError, match="repository argument"):
         asyncio.run(harbor_agents.SweAgent(logs_dir=tmp_path, model_name=model).exec_as_agent(None, "sweagent run --env.repo.path=."))
     if os.name == "posix" and shutil.which("bash") and shutil.which("git"):
@@ -852,7 +859,7 @@ def test_goose_swe_agent_and_cline_run_the_engines_fixes_of_harbor_0_24(monkeypa
     monkeypatch.setattr(Trial, "create", staticmethod(create))
     monkeypatch.setattr(harbor_program, "sandbox", lambda name=None: "docker")
     (tmp_path / "task").mkdir()
-    for agent, cls in (("goose", harbor_agents.Goose), ("swe-agent", harbor_agents.SweAgent), ("cline-cli", harbor_agents.ClineCli)):
+    for agent, cls in (("goose", Goose), ("swe-agent", harbor_agents.SweAgent), ("cline-cli", ClineCli)):
         asyncio.run(harbor_program.run_trial(tmp_path / "task", tmp_path / "trials", "t", agent, model))
         # The engine's class, under the one that writes down the version it ran.
         assert issubclass(AgentFactory.get_agent_class_from_config(seen["config"].agent), cls) and cls.name() == agent
@@ -900,8 +907,9 @@ def test_a_recorded_pi_session_reads_as_its_trajectory_and_last_word(tmp_path):
 
 
 def test_hermes_sends_openrouter_its_own_model_id(monkeypatch, tmp_path):
-    # Harbor 0.24's own `run`, its commands recorded: an `openrouter/` id reaches Hermes without the prefix, in the flag and
-    # the config alike; a native id goes as Harbor writes it. It patches Harbor's internals (`_exec`): a Harbor bump may break it.
+    # Harbor 0.27's own `run`, its commands recorded: an `openrouter/` id reaches Hermes as `--provider openrouter` and the
+    # model without the prefix, in the flag and the config alike (Hermes v0.23.4 passes a `vendor/model` to OpenRouter as it
+    # is); a native id goes as Harbor writes it. It patches Harbor's internals (`_exec`): a Harbor bump may break it.
     import asyncio
     import types
 
@@ -921,13 +929,13 @@ def test_hermes_sends_openrouter_its_own_model_id(monkeypatch, tmp_path):
     asyncio.run(Hermes(logs_dir=tmp_path, model_name="openrouter/anthropic/claude-haiku-4.5").run("hi", None, AgentContext()))
     every = chr(10).join(sent)
     assert "--model anthropic/claude-haiku-4.5" in every and "model: anthropic/claude-haiku-4.5" in every
-    assert "openrouter/anthropic" not in every and "--provider" not in every
+    assert "openrouter/anthropic" not in every and "--provider openrouter" in every
     # The route stays OpenRouter's even with the vendor's own key in the arena: the id names OpenRouter, Harbor routes it there.
     sent.clear()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     asyncio.run(Hermes(logs_dir=tmp_path, model_name="openrouter/anthropic/claude-haiku-4.5").run("hi", None, AgentContext()))
     every = chr(10).join(sent)
-    assert "--model anthropic/claude-haiku-4.5" in every and "--provider" not in every and "sk-ant-test" not in every
+    assert "--model anthropic/claude-haiku-4.5" in every and "--provider openrouter" in every and "sk-ant-test" not in every
     # An id PyYAML quotes in the config (it holds `: `): the prefix goes there too, not only from the flag.
     sent.clear()
     quoted = "openrouter/acme/model: free"
@@ -1283,8 +1291,10 @@ def test_pi_calls_only_the_providers_it_knows_and_takes_the_reasoning_effort(mon
     assert agent_kwargs("pi", {"reasoning_effort": "high", "temperature": 0.2}) == {"reasoning_effort": "high"}
     assert agent_kwargs("pi", {"reasoning_effort": "disable"}) == {"reasoning_effort": "off"}
     public = EnvironmentSpec(docker_image="x")
-    for model in ("openrouter/qwen/qwen3-vl-8b-instruct", "openai/gpt-4.1-mini", "gemini/gemini-2.5-flash", "together_ai/x/y"):
+    for model in ("openrouter/qwen/qwen3-vl-8b-instruct", "openai/gpt-4.1-mini", "together_ai/x/y"):
         assert agent_problem("pi", model, public) is None, model
+    # Harbor 0.27 names Google's models `gemini` (it named them `google` before 0.25), which pi does not know.
+    assert "knows no provider 'gemini'" in agent_problem("pi", "gemini/gemini-2.5-flash", public)
     assert "knows no provider 'nebius'" in agent_problem("pi", "nebius/meta-llama/x", public)
     assert "knows no provider 'fireworks_ai'" in agent_problem("pi", "fireworks_ai/accounts/x", public)
     assert "names no provider" in agent_problem("pi", "gpt-4o", public)
@@ -1386,7 +1396,9 @@ def test_a_provider_needs_the_sdk_of_its_base_class_too(monkeypatch, tmp_path):
     from openarena.harbor import sandbox_not_installed
 
     # A provider built on another's class, each module with its own SDK flag (as wandb on cwsandbox, before Harbor 0.24).
-    (tmp_path / "base_env.py").write_text("_HAS_BASE_SDK = False\nclass BaseEnv:\n    pass\n")
+    (tmp_path / "base_env.py").write_text(
+        "from harbor.environments.base import BaseEnvironment\n_HAS_BASE_SDK = False\nclass BaseEnv(BaseEnvironment):\n    pass\n"
+    )
     (tmp_path / "child_env.py").write_text("from base_env import BaseEnv\n_HAS_CHILD_SDK = True\nclass ChildEnv(BaseEnv):\n    pass\n")
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.setitem(factory._ENVIRONMENT_REGISTRY, EnvironmentType.MODAL, factory._EnvEntry("child_env", "ChildEnv", "modal"))
@@ -1404,7 +1416,7 @@ def test_every_harbor_provider_with_an_sdk_records_whether_it_imports():
     # A module found with no `_HAS_*` flag counts as installed: a Harbor that renames a flag must fail here, not
     # call that provider installed again. A provider with no extra needs no SDK; a module that imports its SDK as it
     # loads fails without it, and is skipped, or loads with it and is named here.
-    eager = {"islo", "tensorlake", "runta", "prime", "smol"}
+    eager = {"islo", "tensorlake", "runta", "prime", "smol", "sbx"}
     unflagged = []
     for kind, entry in _ENVIRONMENT_REGISTRY.items():
         if entry.pip_extra is None or kind.value in _LAZY_SDKS or kind.value in eager:

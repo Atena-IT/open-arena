@@ -18,7 +18,7 @@ dependencies = [
     "click>=8.5.0",
     "rich>=15.0.0",
     # 0.24: Hermes exports the session current Hermes writes, so it leaves a trajectory.
-    "harbor[e2b]>=0.24,<0.25",
+    "harbor[e2b]>=0.27,<0.28",
     # Spans to the trace destinations (hooks/otel.py).
     "opentelemetry-sdk>=1.30",
     "opentelemetry-exporter-otlp-proto-http>=1.30",

@@ -180,7 +180,7 @@ HARBOR_AGENTS = (
 # `latest`, asked for, installs the newest. terminus-2 runs in the arena; cursor-cli takes no version.
 AGENT_VERSIONS = {
     "claude-code": "2.1.326", "codex": "0.172.0", "gemini-cli": "0.71.1", "goose": "v1.61.1", "opencode": "1.19.6",
-    # openhands-ai 1.7.0 dropped `openhands.core.main`, which Harbor 0.24 runs.
+    # openhands-ai 1.7.0 dropped `openhands.core.main`, which Harbor 0.27 still runs.
     "openhands": "1.6.0", "mini-swe-agent": "2.4.6", "swe-agent": "v1.1.0", "cline-cli": "3.0.76",
     # Harbor's MCP adapter for pi takes pi 0.84.1 to 0.85.x only.
     "pi": "0.85.1", "hermes": "v0.23.4",
