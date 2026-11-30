@@ -1,0 +1,412 @@
+# License Apache 2.0: (c) 2026 Atena-Reply
+
+"""A Harbor trial's ATIF trajectory as GenAI spans (`hooks.atif`): the tree, the costs, the secrets, the cuts, the writers."""
+
+import asyncio
+import copy
+import json
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import mlflow
+import pytest
+import synalinks
+from harbor.models.trajectories.trajectory import Trajectory
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from synalinks.src.backend import JsonDataModel
+
+from openarena.hooks import atif, otel
+from openarena.hooks.otel import (
+    OtelHook,
+    TraceConfig,
+    langsmith,
+    provider_for,
+    use_tracing,
+)
+
+T0 = datetime(2026, 11, 30, 12, 0, 0, tzinfo=timezone.utc)
+SECRET = "sk-or-v1-0123456789abcdef"
+MODEL = "openrouter/qwen/qwen3.8-27b"
+
+
+def _at(seconds: float) -> str:
+    return (T0 + timedelta(seconds=seconds)).isoformat()
+
+
+def _trajectory(metrics: bool = True) -> dict:
+    """Terminus-like: a system prompt, the task, a shell call (long output), a delegation to a subagent, the answer."""
+
+    def m(prompt, completion, cost, cached=None):
+        return (
+            {
+                "metrics": {
+                    "prompt_tokens": prompt,
+                    "completion_tokens": completion,
+                    "cost_usd": cost,
+                    **({"cached_tokens": cached} if cached else {}),
+                }
+            }
+            if metrics
+            else {}
+        )
+
+    return {
+        "schema_version": "ATIF-v1.8",
+        "session_id": "s-1",
+        "trajectory_id": "root",
+        "agent": {"name": "terminus-2", "version": "2.0.0", "model_name": MODEL},
+        "steps": [
+            {
+                "step_id": 1,
+                "timestamp": _at(0),
+                "source": "system",
+                "message": "You are a careful engineer.",
+            },
+            {
+                "step_id": 2,
+                "timestamp": _at(1),
+                "source": "user",
+                "message": f"Fix the bug. The key is {SECRET}.",
+            },
+            {
+                "step_id": 3,
+                "timestamp": _at(5),
+                "source": "agent",
+                "model_name": MODEL,
+                "message": "Let me look.",
+                "reasoning_content": "Read the file first.",
+                "tool_calls": [
+                    {
+                        "tool_call_id": "c1",
+                        "function_name": "bash",
+                        "arguments": {"cmd": f"echo {SECRET}; cat big.log"},
+                    }
+                ],
+                "observation": {
+                    "results": [
+                        {"source_call_id": "c1", "content": SECRET + "x" * 40000}
+                    ]
+                },
+                **m(100, 20, 0.01, cached=10),
+            },
+            {
+                "step_id": 4,
+                "timestamp": _at(9),
+                "source": "agent",
+                "model_name": MODEL,
+                "message": "Delegating.",
+                "tool_calls": [
+                    {
+                        "tool_call_id": "c2",
+                        "function_name": "delegate",
+                        "arguments": {"goal": "find it"},
+                    }
+                ],
+                "observation": {
+                    "results": [
+                        {
+                            "source_call_id": "c2",
+                            "content": "found",
+                            "subagent_trajectory_ref": [{"trajectory_id": "sub"}],
+                        }
+                    ]
+                },
+                **m(200, 30, 0.02),
+            },
+            {
+                "step_id": 5,
+                "timestamp": _at(12),
+                "source": "agent",
+                "model_name": MODEL,
+                "message": "Done.",
+                **m(300, 5, 0.03),
+            },
+        ],
+        "subagent_trajectories": [
+            {
+                "schema_version": "ATIF-v1.8",
+                "session_id": "s-1",
+                "trajectory_id": "sub",
+                "agent": {"name": "explorer", "version": "1.0.0", "model_name": MODEL},
+                "steps": [
+                    {
+                        "step_id": 1,
+                        "timestamp": _at(6),
+                        "source": "user",
+                        "message": "find it",
+                    },
+                    {
+                        "step_id": 2,
+                        "timestamp": _at(8),
+                        "source": "agent",
+                        "model_name": MODEL,
+                        "message": "found",
+                        **m(50, 5, 0.004),
+                    },
+                ],
+            }
+        ],
+    }
+
+
+TOTALS = {"input_tokens": 650, "output_tokens": 60, "cost": 0.064}
+
+
+def _specs(metrics=True, **kwargs):
+    return atif.trajectory_spans(
+        Trajectory.model_validate(_trajectory(metrics)),
+        totals=TOTALS,
+        secrets=[SECRET],
+        **kwargs,
+    )
+
+
+def _cost(specs):
+    return round(sum((s.usage or {}).get("cost", 0) for s in specs), 9)
+
+
+def test_the_tree_is_the_trial_its_steps_calls_and_subagent():
+    specs = _specs()
+    shape = [(s.name, s.parent, s.attributes.get("arena.atif.step_id")) for s in specs]
+    assert shape == [
+        ("invoke_agent terminus-2", None, None),
+        (f"chat {MODEL}", 0, 3),
+        ("execute_tool bash", 0, 3),
+        (f"chat {MODEL}", 0, 4),
+        ("execute_tool delegate", 0, 4),
+        ("invoke_agent explorer", 4, None),  # under the call that ran it
+        (f"chat {MODEL}", 5, 2),
+        (f"chat {MODEL}", 0, 5),
+    ]
+    trial, first_chat, bash = specs[0], specs[1], specs[2]
+    assert (
+        trial.attributes["gen_ai.agent.version"] == "2.0.0"
+        and trial.attributes["gen_ai.conversation.id"] == "s-1"
+    )
+    # A chat runs from the step before to its own; a call has no length; the trial spans them all.
+    assert (first_chat.start_ns, first_chat.end_ns) == (
+        int((T0 + timedelta(seconds=1)).timestamp() * 1e9),
+        int((T0 + timedelta(seconds=5)).timestamp() * 1e9),
+    )
+    assert bash.start_ns == bash.end_ns == first_chat.end_ns
+    assert trial.start_ns <= min(s.start_ns for s in specs) and trial.end_ns >= max(
+        s.end_ns for s in specs
+    )
+    # What the model was told and said: the system prompt, the task; its reasoning, its text, the call it asked for.
+    assert [m["role"] for m in first_chat.inputs] == ["system", "user"]
+    assert [p["type"] for p in first_chat.outputs[0]["parts"]] == [
+        "reasoning",
+        "text",
+        "tool_call",
+    ]
+    # The next chat is told the call's result, masked, and cut once to its share of the budget.
+    [response] = specs[3].inputs[0]["parts"]
+    assert response["id"] == "c1" and response["response"].startswith(atif.MASK)
+    assert response["response"].endswith("bytes]") and response["response"].count("[cut ") == 1
+    assert first_chat.usage == {
+        "input_tokens": 100,
+        "output_tokens": 20,
+        "cache_read_input_tokens": 10,
+        "cost": 0.01,
+    }
+
+
+def test_the_cost_sits_on_one_level_and_adds_up_to_the_trial():
+    # Steps with metrics: the cost on the chats only; the trial's totals are informational.
+    specs = _specs()
+    assert _cost(specs) == TOTALS["cost"]
+    assert (
+        specs[0].usage is None
+        and specs[0].attributes["arena.trial.cost_usd"] == TOTALS["cost"]
+    )
+    # No step with metrics (Hermes): the trial span carries Harbor's totals, and nothing else a cost.
+    bare = _specs(metrics=False)
+    assert _cost(bare) == TOTALS["cost"]
+    assert bare[0].usage == TOTALS and all(s.usage is None for s in bare[1:])
+
+
+def test_secrets_are_masked_everywhere_and_content_is_cut():
+    specs = _specs(error=f"401 for key {SECRET}", answer="Done.")
+    dumped = json.dumps(
+        [[s.inputs, s.outputs, s.error, s.attributes] for s in specs], default=str
+    )
+    assert SECRET not in dumped and atif.MASK in dumped
+    bash = specs[2]
+    assert bash.outputs.startswith(atif.MASK) and bash.outputs.endswith("bytes]")
+    assert len(bash.outputs.encode()) < atif.CONTENT_BUDGET + 40
+
+
+def test_a_chat_attribute_stays_within_the_budget_however_many_results_it_carries():
+    raw = _trajectory()
+    step = raw["steps"][2]
+    step["tool_calls"] = [{"tool_call_id": f"c{n}", "function_name": "bash", "arguments": {"cmd": "cat"}} for n in range(5)]
+    step["observation"] = {"results": [{"source_call_id": f"c{n}", "content": "y" * 10000} for n in range(5)]}
+    specs = atif.trajectory_spans(Trajectory.model_validate(raw), totals=TOTALS)
+    [told] = [s for s in specs if s.op == "chat" and s.attributes["arena.atif.step_id"] == 4]
+    # Five results of 10 KB each are told to the next chat: together they are cut to the budget.
+    assert len(json.dumps(told.inputs).encode()) < atif.CONTENT_BUDGET + 2048
+
+
+def test_secrets_of_reads_secret_names_in_the_agent_env_the_environment_and_the_deployment(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", SECRET)
+    monkeypatch.setenv("SHORT_TOKEN", "abc")  # too short to mask safely
+    found = atif.secrets_of({"GITHUB_TOKEN": "ghp_aaaaaaaaaaaa", "ANSWER_FILE": "/app/answer.txt"}, {"DB_PASSWORD": "hunter2hunter2"})
+    assert {SECRET, "ghp_aaaaaaaaaaaa", "hunter2hunter2"} <= set(found)
+    assert "abc" not in found and "/app/answer.txt" not in found  # a path under an ordinary name stays readable
+
+
+def test_secrets_of_masks_a_urls_password_and_connection_strings(monkeypatch):
+    found = atif.secrets_of(
+        {"DATABASE_URL": "postgres://arena:s3cr3t-pa55word@db:5432/arena", "SENTRY_DSN": "https://abcdef0123456789@o1.ingest.sentry.io/1"},
+        {"OPENAI_BASE_URL": "https://api.example.com/v1"},
+    )
+    assert "s3cr3t-pa55word" in found and "https://abcdef0123456789@o1.ingest.sentry.io/1" in found
+    assert "https://api.example.com/v1" not in found  # a URL with no userinfo, under an ordinary name, stays readable
+
+
+# -- through a HarborTask call, with MLflow's Monitor and the destinations' hook on it -----------------------
+
+
+@pytest.fixture
+def harbor_call(monkeypatch, tmp_path):
+    """Run one HarborTask row whose faked trial leaves `trajectory`; the spans MLflow and the destinations got."""
+    from openarena.programs import harbor_program
+
+    def run(trajectory: dict, **spec):
+        monkeypatch.setenv("ARENA_HARBOR_SANDBOX", "docker")
+        monkeypatch.setenv("OPENROUTER_API_KEY", SECRET)
+        monkeypatch.setattr(harbor_program, "ready", lambda name: True)
+        source = tmp_path / "source"
+        (source / "environment").mkdir(parents=True, exist_ok=True)
+        (source / "task.toml").write_text(
+            '[environment]\ndocker_image = "python:3.12-slim"\n'
+        )
+        (source / "instruction.md").write_text("Fix the bug.\n")
+
+        async def fake_trial(task, trials, name, *args, **kwargs):
+            agent = trials / name / "agent"
+            agent.mkdir(parents=True)
+            (agent / "trajectory.json").write_text(json.dumps(trajectory))
+            return SimpleNamespace(
+                exception_info=None,
+                verifier_result=SimpleNamespace(rewards={"reward": 1.0}),
+                agent_result=SimpleNamespace(
+                    n_input_tokens=650,
+                    n_output_tokens=60,
+                    n_cache_tokens=10,
+                    cost_usd=0.064,
+                ),
+                agent_execution=SimpleNamespace(
+                    started_at=T0, finished_at=T0 + timedelta(seconds=13)
+                ),
+            )
+
+        monkeypatch.setattr(harbor_program, "run_trial", fake_trial)
+        exporter = InMemorySpanExporter()
+        monkeypatch.setattr(otel, "_exporter", lambda destination: exporter)
+        monkeypatch.setattr(otel, "_providers", {})
+        mlflow.set_tracking_uri(f"sqlite:///{(tmp_path / 'm.db').as_posix()}")
+        synalinks.enable_observability(
+            tracking_uri=mlflow.get_tracking_uri(), experiment_name="atif"
+        )
+        try:
+            task = harbor_program.HarborTask(
+                model=MODEL,
+                spec={"agent": "terminus-2", "dataset": "d", "tasks": True, **spec},
+                work_dir=str(tmp_path / "work"),
+            )
+            hook = OtelHook()
+            hook.set_module(task)
+            task.add_hook(hook)
+            config = TraceConfig(destinations=(langsmith("k"),))
+            row = JsonDataModel(
+                json={"question": "Fix it", "task": "bug", "path": str(source)},
+                schema={"type": "object", "properties": {}},
+            )
+
+            async def call():
+                with use_tracing(config, run="r1"):
+                    return await task(row)
+
+            answer = asyncio.run(call())
+            provider_for(config).force_flush()
+            mlflow.flush_trace_async_logging()
+        finally:
+            from openarena.programs.observability import _switch_off
+
+            _switch_off()
+        [found] = mlflow.search_traces(
+            locations=[mlflow.get_experiment_by_name("atif").experiment_id], return_type="list"
+        )
+        return answer, found.data.spans, exporter.get_finished_spans()
+
+    return run
+
+
+def _by_name(spans, name):
+    return [s for s in spans if s.name == name]
+
+
+def test_a_trial_is_traced_under_its_call_in_mlflow_and_the_destinations(harbor_call):
+    answer, mlflow_spans, otel_spans = harbor_call(_trajectory())
+    assert answer is not None
+    # MLflow: the trial is a child of the HarborTask call's span, the rest below it, all in one trace.
+    [call] = [s for s in mlflow_spans if s.parent_id is None]
+    [trial] = _by_name(mlflow_spans, "invoke_agent terminus-2")
+    assert trial.parent_id == call.span_id
+    assert len(_by_name(mlflow_spans, f"chat {MODEL}")) == 4
+    [sub] = _by_name(mlflow_spans, "invoke_agent explorer")
+    [delegate] = _by_name(mlflow_spans, "execute_tool delegate")
+    assert sub.parent_id == delegate.span_id
+    costs = [
+        (s.attributes.get("mlflow.llm.cost") or {}).get("total_cost", 0)
+        for s in mlflow_spans
+    ]
+    assert round(sum(costs), 9) == 0.064  # once, on the chats
+    assert trial.attributes["arena.reward.reward"] == 1.0
+    # Masked in every span this writes (the call's own span is the Monitor's, which records the module's output as it is).
+    assert SECRET not in json.dumps([s.to_dict() for s in mlflow_spans if s.parent_id], default=str)
+    # The destinations: the same tree under the OtelHook's span of the call.
+    [hooked] = [
+        s
+        for s in otel_spans
+        if s.attributes.get("gen_ai.operation.name") == "invoke_workflow"
+    ]
+    [otrial] = _by_name(otel_spans, "invoke_agent terminus-2")
+    assert (
+        otrial.parent.span_id == hooked.context.span_id
+        and otrial.context.trace_id == hooked.context.trace_id
+    )
+    assert {s.context.trace_id for s in otel_spans} == {hooked.context.trace_id}
+    assert (
+        round(
+            sum(s.attributes.get("gen_ai.usage.cost.amount", 0) for s in otel_spans), 9
+        )
+        == 0.064
+    )
+    assert otrial.attributes["langsmith.trace.session_name"] == "r1"
+
+
+def test_a_failed_trial_that_left_a_trajectory_is_traced_with_its_error(harbor_call):
+    failed = copy.deepcopy(_trajectory())
+    # Every model call failed and nothing answered: the row fails, and says why.
+    for step in failed["steps"]:
+        if step["source"] == "agent":
+            step |= {"message": "", "extra": {"stop_reason": "error"}}
+    answer, mlflow_spans, otel_spans = harbor_call(failed)
+    assert answer is None
+    [trial] = _by_name(mlflow_spans, "invoke_agent terminus-2")
+    assert trial.status.status_code == "ERROR"
+    [otrial] = _by_name(otel_spans, "invoke_agent terminus-2")
+    assert otrial.status.status_code.name == "ERROR"
+
+
+def test_the_environments_variables_printed_by_the_agent_are_masked(harbor_call):
+    token = "svc-0123456789abcdef"
+    printed = copy.deepcopy(_trajectory())
+    printed["steps"][2]["observation"]["results"][0]["content"] = f"SERVICE_TOKEN={token} ANSWER_FILE=/app/answer.txt"
+    _, mlflow_spans, otel_spans = harbor_call(printed, environment_entry={"env": {"SERVICE_TOKEN": token}}, agent_env={"ANSWER_FILE": "/app/answer.txt"})
+    [bash] = _by_name(mlflow_spans, "execute_tool bash")
+    assert token not in json.dumps(bash.outputs) and "/app/answer.txt" in json.dumps(bash.outputs)
+    [obash] = _by_name(otel_spans, "execute_tool bash")
+    assert token not in obash.attributes["gen_ai.tool.call.result"]

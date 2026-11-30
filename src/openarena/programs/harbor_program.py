@@ -781,6 +781,8 @@ class HarborTask(Module):
             self.rows_unanswered += 1
             self.first_failure = self.first_failure or str(e) or type(e).__name__
             self._record({**line, "status": "failed", "error": str(e), "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {})})
+            if result is not None:
+                self._trace(space / "trials" / name, result, line, error=str(e) or type(e).__name__)
             return None
         finally:
             shutil.rmtree(task, ignore_errors=True)
@@ -794,7 +796,20 @@ class HarborTask(Module):
             **({"rewards": predicted["rewards"]} if predicted.get("rewards") else {}),
             "seconds": round(time.monotonic() - began, 1), **({"error": said} if said else {}), **_usage(result),
         })
+        self._trace(space / "trials" / name, result, line, rewards=predicted.get("rewards"), answer=predicted.get("answer"))
         return JsonDataModel(json=predicted, schema=OUTPUT_SCHEMA, name=self.name)
+
+    def _trace(self, trial_dir: Path, result, line: dict[str, Any], rewards: dict[str, float] | None = None, **kwargs) -> None:
+        """The trial's trajectory as spans under this call's, in MLflow and the trace destinations (`hooks.atif`)."""
+        from openarena.hooks import atif
+
+        attributes = {
+            "arena.harbor.trial": line["trial"], "arena.harbor.dataset": line.get("dataset") or "",
+            **({"arena.harbor.task": line["task"]} if line.get("task") else {}),
+            **({"arena.harbor.environment": self.spec["environment"]} if self.spec.get("environment") else {}),
+            **{f"arena.reward.{k}": v for k, v in (rewards or {}).items()},
+        }
+        atif.trace_trial(trial_dir / "agent", result, secrets=atif.secrets_of(self.spec.get("agent_env"), (self.spec.get("environment_entry") or {}).get("env")), attributes=attributes, **kwargs)
 
     def get_config(self):
         return {
