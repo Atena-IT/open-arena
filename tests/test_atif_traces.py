@@ -247,11 +247,12 @@ def test_a_chat_attribute_stays_within_the_budget_however_many_results_it_carrie
     assert len(json.dumps(told.inputs).encode()) < atif.CONTENT_BUDGET + 2048
 
 
-def test_secrets_of_reads_the_agent_env_and_the_deployments_keys(monkeypatch):
+def test_secrets_of_reads_secret_names_in_the_agent_env_the_environment_and_the_deployment(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", SECRET)
     monkeypatch.setenv("SHORT_TOKEN", "abc")  # too short to mask safely
-    found = atif.secrets_of({"GITHUB_PAT": "ghp_aaaaaaaaaaaa"})
-    assert SECRET in found and "ghp_aaaaaaaaaaaa" in found and "abc" not in found
+    found = atif.secrets_of({"GITHUB_TOKEN": "ghp_aaaaaaaaaaaa", "ANSWER_FILE": "/app/answer.txt"}, {"DB_PASSWORD": "hunter2hunter2"})
+    assert {SECRET, "ghp_aaaaaaaaaaaa", "hunter2hunter2"} <= set(found)
+    assert "abc" not in found and "/app/answer.txt" not in found  # a path under an ordinary name stays readable
 
 
 # -- through a HarborTask call, with MLflow's Monitor and the destinations' hook on it -----------------------
@@ -262,7 +263,7 @@ def harbor_call(monkeypatch, tmp_path):
     """Run one HarborTask row whose faked trial leaves `trajectory`; the spans MLflow and the destinations got."""
     from openarena.programs import harbor_program
 
-    def run(trajectory: dict):
+    def run(trajectory: dict, **spec):
         monkeypatch.setenv("ARENA_HARBOR_SANDBOX", "docker")
         monkeypatch.setenv("OPENROUTER_API_KEY", SECRET)
         monkeypatch.setattr(harbor_program, "ready", lambda name: True)
@@ -302,7 +303,7 @@ def harbor_call(monkeypatch, tmp_path):
         try:
             task = harbor_program.HarborTask(
                 model=MODEL,
-                spec={"agent": "terminus-2", "dataset": "d", "tasks": True},
+                spec={"agent": "terminus-2", "dataset": "d", "tasks": True, **spec},
                 work_dir=str(tmp_path / "work"),
             )
             hook = OtelHook()
@@ -389,3 +390,14 @@ def test_a_failed_trial_that_left_a_trajectory_is_traced_with_its_error(harbor_c
     assert trial.status.status_code == "ERROR"
     [otrial] = _by_name(otel_spans, "invoke_agent terminus-2")
     assert otrial.status.status_code.name == "ERROR"
+
+
+def test_the_environments_variables_printed_by_the_agent_are_masked(harbor_call):
+    token = "svc-0123456789abcdef"
+    printed = copy.deepcopy(_trajectory())
+    printed["steps"][2]["observation"]["results"][0]["content"] = f"SERVICE_TOKEN={token} ANSWER_FILE=/app/answer.txt"
+    _, mlflow_spans, otel_spans = harbor_call(printed, environment_entry={"env": {"SERVICE_TOKEN": token}}, agent_env={"ANSWER_FILE": "/app/answer.txt"})
+    [bash] = _by_name(mlflow_spans, "execute_tool bash")
+    assert token not in json.dumps(bash.outputs) and "/app/answer.txt" in json.dumps(bash.outputs)
+    [obash] = _by_name(otel_spans, "execute_tool bash")
+    assert token not in obash.attributes["gen_ai.tool.call.result"]

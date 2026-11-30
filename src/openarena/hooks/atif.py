@@ -69,10 +69,11 @@ class SpanSpec:
     error: str | None = None
 
 
-def secrets_of(agent_env: dict[str, str] | None = None) -> list[str]:
-    """The values to mask: what the run handed the agent, and the deployment's keys the agent may read (longest first)."""
-    values = {v for v in (agent_env or {}).values() if isinstance(v, str)}
-    values |= {v for k, v in os.environ.items() if _SECRET_NAME.search(k)}
+def secrets_of(*variables: dict[str, str] | None) -> list[str]:
+    """The values to mask, longest first: those of `variables` (the agent's `agent_env`, the environment's `env`) and of
+    the deployment's environment whose name says secret (`_SECRET_NAME`); a path or an id under another name stays."""
+    named = [os.environ, *(v or {} for v in variables)]
+    values = {v for env in named for k, v in env.items() if isinstance(v, str) and _SECRET_NAME.search(k)}
     return sorted((v for v in values if len(v) >= _SECRET_MIN), key=len, reverse=True)
 
 
@@ -491,7 +492,11 @@ def write_otel(specs: list[SpanSpec], parent, active) -> None:
 
 
 def write_mlflow(specs: list[SpanSpec], parent) -> None:
-    """Write `specs` into the MLflow trace of `parent` (a live span), through MLflow's client."""
+    """Write `specs` into the MLflow trace of `parent` (a live span), through MLflow's client.
+
+    Content included whatever `ARENA_TRACE_CONTENT` says: the switch is the trace destinations', as for the Monitor's
+    spans of every other call. Secrets are masked and content cut all the same.
+    """
     import mlflow
 
     spans = []

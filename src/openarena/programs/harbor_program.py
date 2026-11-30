@@ -809,7 +809,7 @@ class HarborTask(Module):
             **({"arena.harbor.environment": self.spec["environment"]} if self.spec.get("environment") else {}),
             **{f"arena.reward.{k}": v for k, v in (rewards or {}).items()},
         }
-        atif.trace_trial(trial_dir / "agent", result, secrets=atif.secrets_of(self.spec.get("agent_env")), attributes=attributes, **kwargs)
+        atif.trace_trial(trial_dir / "agent", result, secrets=atif.secrets_of(self.spec.get("agent_env"), (self.spec.get("environment_entry") or {}).get("env")), attributes=attributes, **kwargs)
 
     def get_config(self):
         return {
