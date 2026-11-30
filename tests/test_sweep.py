@@ -215,6 +215,41 @@ def test_a_sweep_records_each_billed_call_for_its_entry(tmp_path, monkeypatch):
     )
 
 
+def test_a_similarity_rewards_embedding_spend_is_forwarded_with_every_batch(tmp_path, monkeypatch):
+    """The reward's embedding calls, priced by the provider, reach the run page as `reward_embedding_cost`:
+    per batch and at the cell's end, apart from a retrieval dataset's `embedding_cost`."""
+    price, embedded = 0.001, []  # a fake price per embedding call, in USD
+
+    class _Response(dict):
+        _hidden_params = {"response_cost": price}
+
+    async def aembedding(model, input, **kwargs):
+        embedded.append(model)
+        return _Response(data=[{"embedding": [1.0, float(len(t))]} for t in input], usage={"prompt_tokens": len(input)})
+
+    monkeypatch.setattr(litellm, "aembedding", aembedding)
+    _fake_model(monkeypatch, [])
+    path = _config(tmp_path, metrics=["reward_embedding_cost"])
+    config = yaml.safe_load(path.read_text())
+    config["models"]["vec"] = {"model": "openai/text-embedding-3-small", "type": "embedding"}
+    config["rewards"] = {"similar": {"type": "cosine_similarity", "config": {"embedding_model": "vec"}}}
+    config["datasets"]["qa"]["reward"] = "similar"
+    path.write_text(yaml.safe_dump(config))
+    events = []
+    result = asyncio.run(run_sweep(str(path), state_dir=tmp_path / "state", on_event=events.append))
+
+    batches = [e for e in events if e["event"] == "batch"]
+    assert batches and all(e["usage"]["reward_embedding_cost"] > 0 and "embedding_cost" not in e["usage"] for e in batches)
+    ends = {e["model"]: e["metrics"] for e in events if e["event"] == "cell_end"}
+    for model in ("right", "wrong"):
+        # Cumulative over the cell: its last batch says what the cell spent.
+        [*_, last] = [e for e in batches if e["model"] == model]
+        assert last["usage"]["reward_embedding_cost"] == pytest.approx(ends[model]["reward_embedding_cost"])
+    # Every call the reward made, at the provider's price, and nothing else.
+    assert sum(ends[m]["reward_embedding_cost"] for m in ends) == pytest.approx(price * len(embedded))
+    assert {r["metric"] for r in result["rows"]} == {"reward", "reward_embedding_cost"}
+
+
 def test_a_second_run_on_the_same_state_reads_the_scores_back_and_no_cache_runs_again(tmp_path, monkeypatch):
     calls, events = [], []
     _fake_model(monkeypatch, calls)

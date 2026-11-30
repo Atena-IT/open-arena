@@ -184,7 +184,8 @@ list are kept in `result.json`, so only those can be ranked on a leaderboard:
 |---|---|
 | `cost` | USD spent on calls to the model under test |
 | `reward_cost` | USD spent on judge calls while scoring |
-| `embedding_cost` | USD spent on embedding calls |
+| `embedding_cost` | USD spent on embedding calls by the model under test (retrieval datasets) |
+| `reward_embedding_cost` | USD spent on a reward's embedding calls while scoring (`cosine_similarity`) |
 | `input_tokens`, `output_tokens`, `total_tokens` | tokens consumed |
 | `avg_latency` | seconds per model call, on average |
 

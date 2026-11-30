@@ -60,7 +60,8 @@ you see `All retries failed for ...` warnings and a too-low reward.
 
 **`metrics`**: a bare name or `{class, alias, direction, objective, ...}`.
 `direction` is optional: unset, it is `min` for a cost, tokens or latency
-measurement (`cost`, `reward_cost`, `embedding_cost`, `input_tokens`,
+measurement (`cost`, `reward_cost`, `embedding_cost`,
+`reward_embedding_cost`, `input_tokens`,
 `output_tokens`, `total_tokens`, `avg_latency`), and any error-rate,
 failed-calls or elapsed-time measurement, and `max` for anything else;
 an explicit `direction:` wins. Only listed columns are kept

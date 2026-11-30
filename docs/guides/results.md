@@ -234,6 +234,7 @@ evaluations:
 | `program_calls`, `program_elapsed_time` | count, seconds | calls to the program under test, and the wall-clock time spent in them |
 | `reward_cost` | USD | what the reward's model calls spent: the judge, apart from the model under test |
 | `embedding_cost` | USD | the embedding model's spend, for retrieval datasets |
+| `reward_embedding_cost` | USD | what a reward's embedding calls spent (`cosine_similarity`), apart from the model under test |
 
 !!! note "Cost, tokens and latency rank lower first"
     Without `direction:`, a metric measuring what the calls spend (a name

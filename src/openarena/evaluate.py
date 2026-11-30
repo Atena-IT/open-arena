@@ -71,7 +71,8 @@ class SweepCancelled(keras_tuner.errors.FatalError):
 # What a cell has spent so far, forwarded with every batch so a run page can
 # show where the money goes while it goes: the cost metrics (USD, cumulative
 # over the cell, as the framework counts them) and the tokens behind them.
-USAGE_METRICS = ("cost", "reward_cost", "embedding_cost", "input_tokens", "output_tokens")
+# A reward's embedding calls (a similarity reward) are counted apart, as `reward_embedding_cost`.
+USAGE_METRICS = ("cost", "reward_cost", "embedding_cost", "reward_embedding_cost", "input_tokens", "output_tokens")
 
 
 def _usage(logs) -> dict[str, float]:
