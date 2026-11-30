@@ -82,9 +82,8 @@ class Hermes(HarborHermes):
     async def exec_as_agent(self, environment, command: str, *args, **kwargs):
         model = self.model_name or ""
         if model.startswith("openrouter/"):
-            bare = model.removeprefix("openrouter/")
-            command = command.replace(f"--model {shlex.quote(model)}", f"--model {shlex.quote(bare)}")
-            command = command.replace(f"model: {model}\n", f"model: {bare}\n")
+            # Wherever the id stands: in the flag (inside shlex's quotes) and in the config, however PyYAML writes it.
+            command = command.replace(model, model.removeprefix("openrouter/"))
         return await super().exec_as_agent(environment, command, *args, **kwargs)
 
     def get_version_command(self) -> str | None:

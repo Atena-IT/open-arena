@@ -928,6 +928,12 @@ def test_hermes_sends_openrouter_its_own_model_id(monkeypatch, tmp_path):
     asyncio.run(Hermes(logs_dir=tmp_path, model_name="openrouter/anthropic/claude-haiku-4.5").run("hi", None, AgentContext()))
     every = chr(10).join(sent)
     assert "--model anthropic/claude-haiku-4.5" in every and "--provider" not in every and "sk-ant-test" not in every
+    # An id PyYAML quotes in the config (it holds `: `): the prefix goes there too, not only from the flag.
+    sent.clear()
+    quoted = "openrouter/acme/model: free"
+    asyncio.run(Hermes(logs_dir=tmp_path, model_name=quoted).run("hi", None, AgentContext()))
+    every = chr(10).join(sent)
+    assert "openrouter/" not in every and "acme/model: free" in every
     # An OpenAI id with its key: native, as Harbor writes it.
     sent.clear()
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
