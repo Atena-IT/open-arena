@@ -68,7 +68,10 @@ def score(gold: list[tuple[str, str]], predicted: list[tuple[str, str]]) -> floa
 
 
 class ToolCallsAccuracy(Reward):
-    """How many of the gold tool calls the model made, with the right arguments and nothing extra."""
+    """Gold tool calls made with the right arguments, extras penalised; use for tool-calling agents.
+
+    How many of the gold tool calls the model made, with the right arguments and nothing extra.
+    """
 
     def __init__(self, name="tool_calls_accuracy", in_mask=None, out_mask=None, in_mask_pattern=None, out_mask_pattern=None):
         super().__init__(name=name)

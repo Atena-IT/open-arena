@@ -225,7 +225,9 @@ class MultiJudgePanelProgram(Program):
 
 
 class MultiJudgePanel(ProgramAsJudge):
-    """Judge panel: multiple small LMs vote, smart LM breaks ties.
+    """Small LMs vote, a smart LM breaks ties; use for open-ended answers, not ones a rule can check.
+
+    Judge panel: multiple small LMs vote, smart LM breaks ties.
 
     Each (y_true, y_pred) is scored in parallel by every model in
     `panel_language_models`. If the spread between the lowest and highest

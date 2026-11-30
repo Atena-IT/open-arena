@@ -28,7 +28,10 @@ def recall(gold, retrieved) -> float:
 
 
 class RetrievalRecall(Reward):
-    """Recall of the target's list fields in the prediction's."""
+    """Recall of the target's list items in the prediction; use for retrieval, not free text.
+
+    Recall of the target's list fields in the prediction's.
+    """
 
     def __init__(self, name="retrieval_recall", in_mask=None, out_mask=None, in_mask_pattern=None, out_mask_pattern=None):
         super().__init__(name=name)

@@ -30,7 +30,10 @@ log = logging.getLogger(__name__)
 
 
 class HarborVerifier(Reward):
-    """The verifier's score for the row: `rewards[key]` of the Harbor trajectory."""
+    """The Harbor task's own tests score the agent; use for Harbor tasks, not answers to compare.
+
+    The verifier's score for the row: `rewards[key]` of the Harbor trajectory.
+    """
 
     def __init__(self, key="reward", name="harbor_verifier", in_mask=None, out_mask=None, in_mask_pattern=None, out_mask_pattern=None):
         super().__init__(name=name)

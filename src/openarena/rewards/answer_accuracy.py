@@ -82,7 +82,9 @@ def scalar(result) -> float:
 
 
 class AnswerAccuracy(Reward):
-    """Grade each field of the answer with the deterministic metric that fits its type, and average.
+    """Each field scored by the metric its type fits, averaged; use for structured answers, no judge.
+
+    Grade each field of the answer with the deterministic metric that fits its type, and average.
 
     Args:
         schema: Optional. The `output_schema` (JSON Schema) each field is
