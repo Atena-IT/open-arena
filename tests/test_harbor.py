@@ -922,6 +922,17 @@ def test_hermes_sends_openrouter_its_own_model_id(monkeypatch, tmp_path):
     every = chr(10).join(sent)
     assert "--model anthropic/claude-haiku-4.5" in every and "model: anthropic/claude-haiku-4.5" in every
     assert "openrouter/anthropic" not in every and "--provider" not in every
+    # The route stays OpenRouter's even with the vendor's own key in the arena: the id names OpenRouter, Harbor routes it there.
+    sent.clear()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    asyncio.run(Hermes(logs_dir=tmp_path, model_name="openrouter/anthropic/claude-haiku-4.5").run("hi", None, AgentContext()))
+    every = chr(10).join(sent)
+    assert "--model anthropic/claude-haiku-4.5" in every and "--provider" not in every and "sk-ant-test" not in every
+    # An OpenAI id with its key: native, as Harbor writes it.
+    sent.clear()
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    asyncio.run(Hermes(logs_dir=tmp_path, model_name="openai/gpt-4.1-mini").run("hi", None, AgentContext()))
+    assert "--model gpt-4.1-mini" in chr(10).join(sent) and "--provider openai-api" in chr(10).join(sent)
     # A native id with its key: Harbor's own routing, untouched.
     sent.clear()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
