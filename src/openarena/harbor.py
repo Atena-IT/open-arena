@@ -431,7 +431,21 @@ def agent_problem(agent: str, model_id: str, environment: EnvironmentSpec | None
             return f"Harbor agent {agent!r} runs inside the sandbox and calls its model from there, which a no-network environment forbids"
         if (provider or "") in LOCAL_PROVIDERS or model_id.split("/", 1)[0] in LOCAL_PROVIDERS:
             return f"Harbor agent {agent!r} runs inside the sandbox, which cannot reach {model_id!r} on the arena's machine"
+    if agent == "swe-agent" and environment is not None and (user := dockerfile_user(environment.dockerfile)):
+        return f"Harbor agent 'swe-agent' runs only as root, and the environment's Dockerfile runs its commands as {user!r}"
     return pi_problem(model_id) if agent == "pi" else None
+
+
+def dockerfile_user(dockerfile: str | None) -> str | None:
+    """The user other than root a Dockerfile's final stage runs as (its last `USER` after its last `FROM`), or None.
+
+    Harbor runs a task's commands as that user (E2B since Harbor 0.26, Docker
+    always). A prebuilt `docker_image` is not read: its user is unknown here.
+    """
+    final = re.split(r"(?im)^\s*FROM\s", dockerfile or "")[-1]
+    users = re.findall(r"(?im)^\s*USER\s+(\S+)", final)
+    user = users[-1].split(":")[0] if users else None
+    return None if user in (None, "root", "0") else user
 
 
 def _provider_problem(agent: str, model_id: str, provider: str | None) -> str | None:
