@@ -788,6 +788,15 @@ def test_goose_swe_agent_and_cline_take_the_arenas_ids_and_tasks(monkeypatch, tm
     command, env = ran[-1]
     assert "goose run --recipe" in command
     assert (env["GOOSE_PROVIDER"], env["GOOSE_MODEL"], env["OPENROUTER_API_KEY"]) == ("openrouter", "qwen/qwen3-coder:free", "sk-or-test")
+    # Harbor writes the recipe through `<< 'EOF'`: an instruction holding that line (or Harbor's other delimiter) stays whole,
+    # since PyYAML indents a quoted scalar's continuation lines.
+    instruction = "first\nEOF\nINNEREOF\nlast"
+    asyncio.run(Goose(logs_dir=tmp_path, model_name=model).run(instruction, None, AgentContext()))
+    write = next(c for c, _ in reversed(ran) if "runtime-recipe.yaml << " in c)
+    if os.name == "posix" and shutil.which("bash"):
+        recipe = tmp_path / "recipe.yaml"
+        subprocess.run(["bash", "-c", write.replace("~/runtime-recipe.yaml", str(recipe))], check=True)
+        assert yaml.safe_load(recipe.read_text())["prompt"] == instruction
     assert agent_problem("goose", model, public) is None
     assert "calls only anthropic, databricks" in agent_problem("goose", "fireworks_ai/accounts/fireworks/models/qwen3", public)
 
@@ -809,6 +818,11 @@ def test_goose_swe_agent_and_cline_take_the_arenas_ids_and_tasks(monkeypatch, tm
     asyncio.run(harbor_agents.SweAgent(logs_dir=tmp_path, model_name=model).run("hi", None, AgentContext()))
     command = next(c for c, _ in ran if "sweagent run" in c)
     assert command.startswith(harbor_agents.SWE_GIT_INIT) and harbor_agents.SWE_REPO in command and "'--env.repo.path=$(pwd)'" not in command
+    # SWE-agent runs only as root: an environment whose Dockerfile ends as another user is refused at check time.
+    as_user = EnvironmentSpec(dockerfile="FROM python:3.12\nUSER root\nRUN true\nUSER app:app\n")
+    assert "runs only as root" in agent_problem("swe-agent", model, as_user)
+    for dockerfile in ("FROM python:3.12\nUSER 0\n", "FROM b AS build\nUSER app\nFROM python:3.12\nRUN true\n"):
+        assert agent_problem("swe-agent", model, EnvironmentSpec(dockerfile=dockerfile)) is None, dockerfile
     # A Harbor whose command names another repository fails loudly, not silently uncommitted.
     with pytest.raises(RuntimeError, match="repository argument"):
         asyncio.run(harbor_agents.SweAgent(logs_dir=tmp_path, model_name=model).exec_as_agent(None, "sweagent run --env.repo.path=."))
