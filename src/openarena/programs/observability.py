@@ -48,6 +48,9 @@ MLFLOW_DEFAULTS = {
     # No batching: a batched LanguageModel span outlives its trace and is
     # dropped, and with it the run's cost (module docstring).
     "MLFLOW_USE_BATCH_SPAN_PROCESSOR": "false",
+    # Trace and span ids from MLflow's own generator, not the global `random` that `import synalinks`
+    # and `set_seed` reset: else every process repeats the same ids and the server merges runs' traces (ABC-129).
+    "MLFLOW_TRACE_USE_ISOLATED_RANDOM_ID_GENERATOR": "true",
 }
 
 
