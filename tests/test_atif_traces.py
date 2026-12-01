@@ -4,12 +4,15 @@
 
 import asyncio
 import copy
+import itertools
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import mlflow
 import pytest
+import synalinks
 from harbor.models.trajectories.trajectory import Trajectory
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from synalinks.src.backend import JsonDataModel
@@ -255,7 +258,7 @@ def harbor_call(monkeypatch, tmp_path):
     """Run one HarborTask row whose faked trial leaves `trajectory`; the spans MLflow and the destinations got."""
     from openarena.programs import harbor_program
 
-    def run(trajectory: dict, **spec):
+    def run(trajectory: dict, program: bool = False, **spec):
         monkeypatch.setenv("ARENA_HARBOR_SANDBOX", "docker")
         monkeypatch.setenv("OPENROUTER_API_KEY", SECRET)
         monkeypatch.setattr(harbor_program, "ready", lambda name: True)
@@ -298,18 +301,28 @@ def harbor_call(monkeypatch, tmp_path):
                 spec={"agent": "terminus-2", "dataset": "d", "tasks": True, **spec},
                 work_dir=str(tmp_path / "work"),
             )
-            hook = OtelHook()
-            hook.set_module(task)
-            task.add_hook(hook)
             config = TraceConfig(destinations=(langsmith("k"),))
             row = JsonDataModel(
                 json={"question": "Fix it", "task": "bug", "path": str(source)},
                 schema={"type": "object", "properties": {}},
             )
+            called = task
+            if program:
+                # As a run builds it: the task inside a program, every module hooked.
+                async def build():
+                    inputs = synalinks.Input(schema=row.get_schema())
+                    return synalinks.Program(inputs=inputs, outputs=await task(inputs))
+
+                called = asyncio.run(build())
+                otel.attach(called)
+            else:
+                hook = OtelHook()
+                hook.set_module(task)
+                task.add_hook(hook)
 
             async def call():
                 with use_tracing(config, run="r1"):
-                    return await task(row)
+                    return await called(row)
 
             answer = asyncio.run(call())
             provider_for(config).force_flush()
@@ -318,9 +331,12 @@ def harbor_call(monkeypatch, tmp_path):
             from openarena.programs.observability import _switch_off
 
             _switch_off()
-        [found] = mlflow.search_traces(
+        traces = mlflow.search_traces(
             locations=[mlflow.get_experiment_by_name("atif").experiment_id], return_type="list"
         )
+        # The row's trace; building a program traces its symbolic call apart.
+        [found] = [t for t in traces if any(s.name.startswith("invoke_agent") for s in t.data.spans)]
+        run.info = found.info
         return answer, found.data.spans, exporter.get_finished_spans()
 
     return run
@@ -409,6 +425,57 @@ def test_the_calls_own_span_shows_a_masked_summary_not_the_whole_trajectory(harb
     # Nothing of the trajectory, so nothing of what it printed, in any span.
     assert SECRET not in json.dumps([s.to_dict() for s in mlflow_spans], default=str)
     assert SECRET not in json.dumps([dict(s.attributes) for s in otel_spans], default=str)
+
+
+def test_the_programs_root_span_shows_the_same_summary(harbor_call):
+    _, mlflow_spans, otel_spans = harbor_call(_trajectory(), program=True)
+    [root] = [s for s in mlflow_spans if s.parent_id is None]
+    [call] = [s for s in mlflow_spans if s.parent_id == root.span_id]
+    assert root.outputs == call.outputs == {"answer": "Done.", "rewards": {"reward": 1.0}, "trial": call.outputs["trial"], "steps": 5}
+    assert SECRET not in json.dumps([s.to_dict() for s in mlflow_spans], default=str)
+    assert SECRET not in json.dumps(harbor_call.info.to_dict(), default=str)  # the trace's own preview of its output
+    [oroot] = [s for s in otel_spans if s.parent is None]
+    [otrial] = _by_name(otel_spans, "invoke_agent terminus-2")
+    [ocall] = [s for s in otel_spans if s.context.span_id == otrial.parent.span_id]
+    assert json.loads(oroot.attributes["output.value"]) == json.loads(ocall.attributes["output.value"]) == call.outputs
+    assert SECRET not in json.dumps([dict(s.attributes) for s in otel_spans], default=str)
+
+
+def test_the_traces_cost_counts_every_step_however_late_mlflow_uploads_them(harbor_call, monkeypatch):
+    from mlflow.tracing.client import TracingClient
+
+    upload, order = TracingClient.log_spans, itertools.count(1)
+
+    def late(self, location, spans):
+        # The steps reach the server one by one after the rest of the trace, as MLflow's export threads may send them.
+        if any(s.name.startswith("chat") for s in spans):
+            time.sleep(0.3 * next(order))
+        return upload(self, location, spans)
+
+    monkeypatch.setattr(TracingClient, "log_spans", late)
+    harbor_call(_trajectory())
+    assert round(harbor_call.info.cost["total_cost"], 9) == 0.064
+
+
+def test_a_call_sampling_left_out_still_gets_its_summary():
+    from opentelemetry.trace import INVALID_SPAN_CONTEXT, NonRecordingSpan
+    from synalinks.src.modules.module import _CURRENT_CALL_ID
+
+    # With OTEL_TRACES_SAMPLER=always_off the OtelHook holds spans that record nothing, not even their parent.
+    otel._SPANS["unsampled-call"] = (NonRecordingSpan(INVALID_SPAN_CONTEXT), None, "invoke_workflow", True)
+    token = _CURRENT_CALL_ID.set("unsampled-call")
+    try:
+        atif.trace_output({"answer": "Done."}, [])
+        assert otel.OWN_OUTPUTS["unsampled-call"] == {"answer": "Done."}
+    finally:
+        _CURRENT_CALL_ID.reset(token)
+        otel._SPANS.pop("unsampled-call")
+        otel.OWN_OUTPUTS.pop("unsampled-call", None)
+
+
+def test_tracing_a_calls_output_never_raises(monkeypatch):
+    monkeypatch.setattr(atif, "_Cleaner", None)  # anything that breaks inside
+    atif.trace_output({"answer": "Done."}, [])
 
 
 def test_a_summary_is_kept_only_for_a_call_the_otel_hook_traces():
