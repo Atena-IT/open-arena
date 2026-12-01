@@ -51,6 +51,14 @@ SWE_GIT_INIT = (
     "git -c user.name=arena -c user.email=arena@localhost commit -qm task; } || "
     'echo "arena: could not make $(pwd) a git repository with its files committed, which SWE-agent needs" >&2\n'
 )
+# SWE-agent's default tools (`edit_anthropic`) run a bare `pip install tree-sitter-languages`, which has no wheel past
+# Python 3.12, and then run with the PATH's `python3`: the venv Harbor's install makes (uv, Python 3.12). That venv has no
+# pip, so the bare `pip` was the task image's (Python 3.13 on 41 of Terminal Bench 2.0's 89 tasks, none on ubuntu:24.04)
+# and the tools' setup failed before the first model call. With its own pip, the venv takes their packages.
+SWE_VENV_PIP = (
+    'if [ -f "$HOME/.local/bin/env" ]; then . "$HOME/.local/bin/env"; fi; '
+    "uv pip install --python /opt/sweagent-venv/bin/python pip"
+)
 
 
 def _count(value) -> float | None:
@@ -214,6 +222,10 @@ class SweAgent(HarborSweAgent):
         context.n_output_tokens = context.n_output_tokens or (int(received) if received is not None else None)
         if not context.cost_usd:
             context.cost_usd = cost if cost else _priced(self.model_name, context.n_input_tokens, context.n_output_tokens)
+
+    async def install(self, environment) -> None:
+        await super().install(environment)
+        await self.exec_as_root(environment, command=SWE_VENV_PIP)
 
     # Makes the working directory the repository harbor/agents/installed/swe_agent.py `SweAgent.run` (Harbor 0.27.0) names.
     async def exec_as_agent(self, environment, command, env=None, cwd=None, timeout_sec=None):
