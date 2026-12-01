@@ -403,7 +403,7 @@ class RewardEntry(BaseModel):
     direction: Direction = Field(default="max", description="Which way is better on the leaderboard.")
     config: dict[str, Any] = Field(
         default_factory=dict,
-        description="Constructor kwargs for the reward: `language_model`, `instructions`, `in_mask`, ... Anything but `name` and `direction`.",
+        description="Constructor kwargs for the reward: `language_model`, `instructions`, `in_mask`, ... Anything but `name`, `direction` and `description` (the reward's own is its docstring's first line).",
     )
 
     @field_validator("config")

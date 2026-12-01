@@ -84,6 +84,8 @@ _REWARD_TYPES = {
 # engine's defaults for all of these.
 HIDDEN_KWARGS = {
     "name",
+    # what the reward says of itself: its docstring's first line, which a catalog shows as is
+    "description",
     "in_mask",
     "out_mask",
     "in_mask_pattern",
@@ -188,8 +190,9 @@ class AnswerFields(synalinks.rewards.Reward):
     answer) and score every prediction the same.
     """
 
-    def __init__(self, reward, fields, name=None):
-        super().__init__(name=name or reward.name, reduction=reward.reduction)
+    def __init__(self, reward, fields, name=None, description=None):
+        # Says what the scored reward says unless told otherwise: the wrapper is plumbing, not what the user picked.
+        super().__init__(name=name or reward.name, description=description or reward.description, reduction=reward.reduction)
         self.reward = reward
         self.fields = list(fields)
         # Where the program's metrics look for the models a reward calls.
@@ -210,6 +213,7 @@ class AnswerFields(synalinks.rewards.Reward):
             "reward": serialization_lib.serialize_synalinks_object(self.reward),
             "fields": self.fields,
             "name": self.name,
+            "description": self.description,
         }
 
     @classmethod

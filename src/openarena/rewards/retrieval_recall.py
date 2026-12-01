@@ -28,10 +28,10 @@ def recall(gold, retrieved) -> float:
 
 
 class RetrievalRecall(Reward):
-    """Recall of the target's list fields in the prediction's."""
+    """Recall of the target's list items in the prediction; use for retrieval, not free text."""
 
-    def __init__(self, name="retrieval_recall", in_mask=None, out_mask=None, in_mask_pattern=None, out_mask_pattern=None):
-        super().__init__(name=name)
+    def __init__(self, name="retrieval_recall", description=None, in_mask=None, out_mask=None, in_mask_pattern=None, out_mask_pattern=None):
+        super().__init__(name=name, description=description)
         self.in_mask = in_mask
         self.out_mask = out_mask
         self.in_mask_pattern = in_mask_pattern
@@ -52,6 +52,7 @@ class RetrievalRecall(Reward):
     def get_config(self):
         return {
             "name": self.name,
+            "description": self.description,
             "in_mask": self.in_mask,
             "out_mask": self.out_mask,
             "in_mask_pattern": self.in_mask_pattern,

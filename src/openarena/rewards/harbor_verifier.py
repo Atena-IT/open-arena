@@ -30,10 +30,10 @@ log = logging.getLogger(__name__)
 
 
 class HarborVerifier(Reward):
-    """The verifier's score for the row: `rewards[key]` of the Harbor trajectory."""
+    """The Harbor task's own tests score the agent; use for Harbor tasks, not answers to compare."""
 
-    def __init__(self, key="reward", name="harbor_verifier", in_mask=None, out_mask=None, in_mask_pattern=None, out_mask_pattern=None):
-        super().__init__(name=name)
+    def __init__(self, key="reward", name="harbor_verifier", description=None, in_mask=None, out_mask=None, in_mask_pattern=None, out_mask_pattern=None):
+        super().__init__(name=name, description=description)
         self.key = key
         self.in_mask = in_mask
         self.out_mask = out_mask
@@ -62,6 +62,7 @@ class HarborVerifier(Reward):
         return {
             "key": self.key,
             "name": self.name,
+            "description": self.description,
             "in_mask": self.in_mask,
             "out_mask": self.out_mask,
             "in_mask_pattern": self.in_mask_pattern,
