@@ -2230,9 +2230,33 @@ def test_a_sandbox_costs_its_seconds_times_its_cpus_and_memory_at_its_providers_
     assert sandbox_spend("e2b", 60, 2, 1024)["usd"] == pytest.approx(60 * (2 * e2b.vcpu_second + e2b.gib_second))
     unsized = sandbox_spend("e2b", 60, None, None)
     assert (unsized["cpus"], unsized["memory_gib"]) == (e2b.default_cpus, e2b.default_memory_mb / 1024)
-    # The local Docker is free; a provider with no rates is not priced, rather than free.
+    # The local Docker is free; a provider with no rates is said unpriced, rather than free, with why.
     assert sandbox_spend("docker", 600, 2, 2048)["usd"] == 0
-    assert sandbox_spend("modal", 600, 2, 2048) is None
+    nowhere = sandbox_spend("nowhere", 600, 2, 2048)
+    assert (nowhere["usd"], nowhere["unpriced"], nowhere["why"]) == (None, True, "no rates for nowhere")
+    assert (nowhere["seconds"], nowhere["cpus"], nowhere["memory_gib"]) == (600, 2, 2.0)
+
+
+def test_a_sandbox_is_priced_on_any_provider_the_rates_know_disk_and_gpus_included():
+    from openarena.lookups.sandbox_prices import RATES, sandbox_spend
+
+    # Daytona: an unsized sandbox gets its default 1 vCPU, 1 GiB and 3 GiB of disk, and the disk is priced too.
+    hour = sandbox_spend("daytona", 3600, None, None)
+    assert hour["usd"] == pytest.approx(0.0504 + 0.0162 + 3 * 0.000108)
+    assert (hour["cpus"], hour["memory_gib"], hour["disk_gib"], hour["rates"]) == (1, 1.0, 3.0, "daytona@2026-12-01")
+    # Modal: cores, memory and the GPU the task names first, per second.
+    modal = RATES["modal"]
+    gpu = sandbox_spend("modal", 60, 2, 4096, gpus=1, gpu_type="H100")
+    assert gpu["usd"] == pytest.approx(60 * (2 * modal.vcpu_second + 4 * modal.gib_second + modal.gpu_second["h100"]))
+    assert (gpu["gpus"], gpu["gpu_type"]) == (1, "H100")
+    # A GPU of no priced type, or any GPU, is not guessed; nor is a size neither the task nor the provider gives.
+    assert sandbox_spend("modal", 60, 2, 4096, gpus=1, gpu_type=None)["why"] == "no price for 1 GPU of type any on modal"
+    assert sandbox_spend("daytona", 60, 1, 1024, gpus=1, gpu_type="H100")["unpriced"] is True
+    unsized = sandbox_spend("runloop", 60, None, None)
+    assert (unsized["usd"], unsized["why"], unsized["rates"]) == (None, "the sandbox's size is not known", "runloop@2026-12-01")
+    assert sandbox_spend("runloop", 60, 2, 4096, storage_mb=10240)["usd"] == pytest.approx(60 * (2 * 0.00003 + 4 * 0.000007 + 10 * 0.0000000951))
+    # E2B and Docker read as before: no disk or GPU fields on their lines.
+    assert set(sandbox_spend("e2b", 60, 1, 1024)) == {"provider", "seconds", "cpus", "memory_gib", "rates", "usd"}
     # A run names it as a metric like any other, a cost: better lower.
     from openarena.config.entries import MetricEntry
     from openarena.evaluate import USAGE_METRICS, _instantiate_metrics
@@ -2307,3 +2331,11 @@ def test_a_trial_records_its_sandboxs_cost_and_the_cell_sums_it(monkeypatch, tmp
 
     # A trial with no timing (it never started) records no sandbox, and a failed one with timing still does.
     assert harbor_program.trial_sandbox(SimpleNamespace(config=SimpleNamespace(environment=EnvironmentConfig(type="e2b"))), source) is None
+    # A GPU task on Modal: its GPUs and their type come from the task; with no size, it is unpriced, and the cell adds 0.
+    (source / "task.toml").write_text('[environment]\ndocker_image = "python:3.12-slim"\ngpus = 1\ngpu_types = ["H100"]\n')
+    timed = SimpleNamespace(
+        config=SimpleNamespace(environment=EnvironmentConfig(type="modal")), environment_setup=TimingInfo(started_at=start),
+        finished_at=start + timedelta(seconds=60),
+    )
+    line = harbor_program.trial_sandbox(timed, source)
+    assert (line["gpus"], line["gpu_type"], line["usd"], line["why"]) == (1, "H100", None, "the sandbox's size is not known")

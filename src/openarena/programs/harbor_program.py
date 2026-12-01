@@ -49,8 +49,9 @@ and question it was, what came of it and why, and which version of the
 agent ran (`agent_version`): what the app's trial viewer reads. The task folder is removed once its trial is done.
 
 What a trial's sandbox cost is on its line too (`sandbox`, `trial_sandbox`): the seconds it lived times
-its CPUs and memory at its provider's rate (`openarena.lookups.sandbox_prices`), with each of those, so it
-can be recomputed. A cell's sandboxes are its `sandbox_cost` metric (`SandboxCost`), beside the models' `cost`.
+its size at its provider's rate (`openarena.lookups.sandbox_prices`), with each of those, so it can be
+recomputed, or `unpriced` with why when the rates cannot tell. A cell's sandboxes are its `sandbox_cost`
+metric (`SandboxCost`), beside the models' `cost`; an unpriced one adds nothing to it.
 """
 
 from __future__ import annotations
@@ -730,11 +731,13 @@ def _usage(result) -> dict[str, Any]:
 
 
 def trial_sandbox(result, task: Path) -> dict[str, Any] | None:
-    """What the sandbox of a finished trial of `task` cost (`sandbox_spend`), or None when it cannot be told.
+    """What the sandbox of a finished trial of `task` cost (`sandbox_spend`, `unpriced` when the rates cannot tell), or
+    None when the trial has no timing (it never started).
 
     It lived from the environment's setup to the trial's end, its stop included, which is what the provider
-    bills; the setup also holds a template's first build, a small overcount. Its size is the run's override
-    (OpenHands' memory floor), else what the task's `task.toml` asks for, else the provider's default.
+    bills; the setup also holds a template's first build, a small overcount. Its size (CPUs, memory, disk, GPUs)
+    is the run's override (OpenHands' memory floor), else what the task's `task.toml` asks for, else the
+    provider's default; its GPU type is the first the task names, as Harbor asks the provider for it.
     """
     from harbor.models.task.config import TaskConfig
 
@@ -751,8 +754,11 @@ def trial_sandbox(result, task: Path) -> dict[str, Any] | None:
         asked = None
     cpus = environment.override_cpus or getattr(asked, "cpus", None)
     memory_mb = environment.override_memory_mb or getattr(asked, "memory_mb", None)
+    storage_mb = environment.override_storage_mb or getattr(asked, "storage_mb", None)
+    gpus = environment.override_gpus or getattr(asked, "gpus", None) or 0
+    gpu_type = next(iter(getattr(asked, "gpu_types", None) or []), None)
     provider = str(getattr(environment.type, "value", environment.type))
-    return sandbox_spend(provider, (end - start).total_seconds(), cpus, memory_mb)
+    return sandbox_spend(provider, (end - start).total_seconds(), cpus, memory_mb, storage_mb, gpus, gpu_type)
 
 
 class HarborTask(Module):
@@ -849,7 +855,7 @@ class HarborTask(Module):
             )
             if sandbox := trial_sandbox(result, task):
                 spent = {"sandbox": sandbox}
-                self.sandbox_cost += sandbox["usd"]
+                self.sandbox_cost += sandbox["usd"] or 0.0  # an unpriced sandbox is said on its line, not counted
             _book(self.language_model, result, space / "trials" / name)
             predicted = prediction(space / "trials" / name, result, self.spec.get("answer_file"), bool(self.spec.get("tasks")))
             # A task scored by the arena's reward system: its tests collected the answer, its reward scores it here.

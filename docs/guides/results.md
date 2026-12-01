@@ -352,7 +352,7 @@ Each row's trial writes one line to `harbor/trials.jsonl`:
 | `rewards` | what the verifier, or the task's `rewards.yaml`, scored |
 | `error` | why it failed, or why an answered trial stopped short |
 | `seconds`, `input_tokens`, `output_tokens`, `cost_usd` | that row's time and usage |
-| `sandbox` | what the trial's sandbox cost: `provider`, `seconds` (from the environment's setup to the trial's end), `cpus`, `memory_gib` (the run's override, else the task's, else the provider's default), `rates` (the provider and the day its rates were read, `openarena/lookups/sandbox_prices.py`) and `usd`; none for a provider with no rates |
+| `sandbox` | what the trial's sandbox cost: `provider`, `seconds` (from the environment's setup to the trial's end), `cpus`, `memory_gib`, and `disk_gib` and `gpus`/`gpu_type` where the provider prices them (the run's override, else the task's, else the provider's default), `rates` (the provider and the day its rates were read, `openarena/lookups/sandbox_prices.py`) and `usd`; `usd` null with `unpriced` and `why` when the rates cannot price it (a provider with no row, a GPU type with no rate, an unknown size) |
 
 ```shell
 jq -c 'select(.model == "qwen38") | {task, status, rewards, error}' \
