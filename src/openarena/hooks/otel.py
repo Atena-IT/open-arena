@@ -49,6 +49,7 @@ from synalinks.src import tree
 from synalinks.src.backend import any_symbolic_data_models
 from synalinks.src.modules.language_models.language_model import _tool_to_wire
 
+from openarena import masking
 
 log = logging.getLogger("uvicorn.error")
 
@@ -515,6 +516,12 @@ def _content_at_end(op: str, outputs, usage) -> dict:
     return {"gen_ai.output.messages": json.dumps(messages)}
 
 
+def _masked(attributes: dict) -> dict:
+    """`attributes`, content ones, with the deployment's secrets and any URL's password masked (`openarena.masking`)."""
+    secrets = masking.secrets_of()
+    return {k: masking.mask(v, secrets) if isinstance(v, str) else v for k, v in attributes.items()}
+
+
 class OtelHook(synalinks.hooks.Hook):
     """One span per module call, in the GenAI conventions, to the destinations `use_tracing` names.
 
@@ -535,7 +542,7 @@ class OtelHook(synalinks.hooks.Hook):
                 for destination in active.config.destinations:
                     attributes |= destination.run_attributes(active.run)
             if active.config.content:
-                attributes |= _content_at_begin(op, inputs, kwargs)
+                attributes |= _masked(_content_at_begin(op, inputs, kwargs))
             span = active.tracer.start_span(name, kind=kind, attributes=attributes)
             token = otel_context.attach(trace.set_span_in_context(span))
             _SPANS[call_id] = (span, token, op, active.config.content)
@@ -562,9 +569,9 @@ class OtelHook(synalinks.hooks.Hook):
                 # synalinks hands a hook the message, not the exception's class.
                 span.set_attribute("error.type", "_OTHER")
             elif content and (own := OWN_OUTPUTS.get(call_id)) is not None:
-                span.set_attribute("output.value", json.dumps(own, default=str))
+                span.set_attributes(_masked({"output.value": json.dumps(own, default=str)}))
             elif content:
-                span.set_attributes(_content_at_end(op, outputs, usage))
+                span.set_attributes(_masked(_content_at_end(op, outputs, usage)))
         except Exception as e:  # noqa: BLE001
             _warn_once("ending a span", e)
         finally:

@@ -283,6 +283,15 @@ def test_a_program_call_is_one_trace_with_a_chat_span(exported):
     assert json.loads(root.attributes["output.value"])
 
 
+def test_secrets_in_a_calls_content_are_masked(exported, monkeypatch):
+    key = "sk-proj-0123456789abcdef"
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+    _ask(_program(), _config(), f"Is {key} valid for postgres://arena:pa55@db/arena?")
+    sent = json.dumps([dict(s.attributes) for s in exported.get_finished_spans()])
+    assert key not in sent and ":pa55@" not in sent
+    assert "postgres://arena:***@db/arena" in sent  # the rest of the URL stays readable
+
+
 def test_outside_use_tracing_nothing_is_sent(exported):
     program = _program()
     asyncio.run(program(Query(question="2 + 2?")))

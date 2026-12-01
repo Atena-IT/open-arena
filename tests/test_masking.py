@@ -1,0 +1,92 @@
+# License Apache 2.0: (c) 2026 Atena-Reply
+
+"""The one secret-masking rule (`openarena.masking`): what it masks, and what it leaves alone."""
+
+import json
+
+from openarena import masking
+
+SECRET = "sk-or-v1-0123456789abcdef"
+
+
+def test_secrets_of_reads_secret_names_in_the_agent_env_the_environment_and_the_deployment(
+    monkeypatch,
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", SECRET)
+    monkeypatch.setenv("SHORT_TOKEN", "abc")  # too short to mask safely
+    found = masking.secrets_of(
+        {"GITHUB_TOKEN": "ghp_aaaaaaaaaaaa", "ANSWER_FILE": "/app/answer.txt"},
+        {"DB_PASSWORD": "hunter2hunter2"},
+    )
+    assert {SECRET, "ghp_aaaaaaaaaaaa", "hunter2hunter2"} <= set(found)
+    assert (
+        "abc" not in found and "/app/answer.txt" not in found
+    )  # a path under an ordinary name stays readable
+
+
+def test_secrets_of_reads_a_urls_password_and_connection_strings():
+    found = masking.secrets_of(
+        {
+            "DATABASE_URL": "postgres://arena:s3cr3t-pa55word@db:5432/arena",
+            "SENTRY_DSN": "https://abcdef0123456789@o1.ingest.sentry.io/1",
+        },
+        {"OPENAI_BASE_URL": "https://api.example.com/v1"},
+    )
+    assert (
+        "s3cr3t-pa55word" in found
+        and "https://abcdef0123456789@o1.ingest.sentry.io/1" in found
+    )
+    assert (
+        "https://api.example.com/v1" not in found
+    )  # a URL with no userinfo, under an ordinary name, stays readable
+
+
+def test_trial_secrets_are_what_a_harbor_spec_hands_its_trials():
+    spec = {
+        "agent_env": {"GITHUB_TOKEN": "ghp_aaaaaaaaaaaa"},
+        "environment_entry": {"env": {"DB_PASSWORD": "hunter2hunter2"}},
+    }
+    assert {"ghp_aaaaaaaaaaaa", "hunter2hunter2"} <= set(masking.trial_secrets(spec))
+
+
+def test_a_connection_string_is_masked_by_its_password_under_any_name_or_none():
+    printed = (
+        "DATABASE_URL=postgres://arena:pa55@db:5432/arena\n"
+        "REDIS_URL=redis://:r3dis-pw@cache:6379/0\n"
+        "MONGODB_URI=mongodb+srv://app:m0ngo%40pw@cluster0.example.net/db\n"
+        "connecting to postgres://user:pass@host ..."
+    )
+    assert masking.mask(printed) == (
+        "DATABASE_URL=postgres://arena:***@db:5432/arena\n"
+        "REDIS_URL=redis://:***@cache:6379/0\n"
+        "MONGODB_URI=mongodb+srv://app:***@cluster0.example.net/db\n"
+        "connecting to postgres://user:***@host ..."
+    )
+
+
+def test_a_named_secret_is_masked_wherever_it_appears_and_as_json_spells_it():
+    secret = 'pa"ss\\word-0123'
+    text = f"export DB_PASSWORD={secret}\n" + json.dumps(
+        {"stdout": f"password is {secret}"}
+    )
+    masked = masking.mask(text, masking.secrets_of({"DB_PASSWORD": secret}))
+    assert secret not in masked and json.dumps(secret)[1:-1] not in masked
+    assert masked.count(masking.MASK) == 2 and json.loads(masked.split("\n")[1]) == {
+        "stdout": "password is ***"
+    }
+
+
+def test_ordinary_text_paths_ids_and_names_are_left_alone(monkeypatch, tmp_path):
+    # A credentials file's path under a secret name is a path, not the secret.
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(tmp_path))
+    text = (
+        "Read https://example.com:8080/docs?email=me@example.com and mail ops@example.com.\n"
+        "Cloned git@github.com:Atena-IT/open-arena.git over https://deploy@github.com/x.\n"
+        f"Trial dir /state/org_2abcDEF345/runs/r1/trials/t-1, credentials in {tmp_path}.\n"
+        '{"url":"x://u:p","to":"c@d"} The token budget is 16384; the password field is required.'
+    )
+    secrets = masking.secrets_of(
+        {"ANSWER_FILE": "/app/answer.txt", "MODEL": "openrouter/qwen/qwen3.8-27b"}
+    )
+    assert str(tmp_path) not in secrets
+    assert masking.mask(text, secrets) == text

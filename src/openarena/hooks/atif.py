@@ -19,16 +19,14 @@ each under the `HarborTask` call's own span:
 
 A cost sits on one level only, as MLflow and Datadog sum a trace's spans: on the
 steps when they have metrics, else on the trial span (Harbor's totals; Hermes
-records none per step). Secrets the run handed the sandbox are masked in every
-string, whatever `ARENA_TRACE_CONTENT` says, and each content attribute is cut
+records none per step). Every string is masked (`openarena.masking`), whatever
+`ARENA_TRACE_CONTENT` says, and each content attribute is cut
 to `CONTENT_BUDGET`. Times are ATIF's: a step is stamped once, so a `chat` span
 runs from the previous step to its own and a tool call has no length.
 """
 
 import json
 import logging
-import os
-import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -38,18 +36,13 @@ from harbor.models.trajectories.trajectory import Trajectory
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
 
+from openarena import masking
 from openarena.hooks import otel
 
 log = logging.getLogger("uvicorn.error")
 
 # Bytes per content attribute; the trial's folder keeps the whole trajectory.
 CONTENT_BUDGET = 16 * 1024
-# Environment variables whose values are secrets, by name; shorter values are left alone (they would mask ordinary words).
-_SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASS|CREDENTIAL|AUTH|DSN", re.I)
-# The password of a URL's userinfo (`postgres://user:password@host/db`), under whatever name the URL is.
-_URL_PASSWORD = re.compile(r"[a-z][a-z0-9+.-]*://[^/:@\s]*:([^@\s]+)@", re.I)
-_SECRET_MIN = 8
-MASK = "***"
 
 
 @dataclass
@@ -71,20 +64,6 @@ class SpanSpec:
     error: str | None = None
 
 
-def secrets_of(*variables: dict[str, str] | None) -> list[str]:
-    """The values to mask, longest first, from `variables` (the agent's `agent_env`, the environment's `env`) and the
-    deployment's environment: a value whose name says secret (`_SECRET_NAME`), and the password of any URL's userinfo.
-
-    A path or an id under an ordinary name stays readable. Left visible: a secret under an ordinary name that is not
-    a URL's password, and a value shorter than `_SECRET_MIN`.
-    """
-    named = [os.environ, *(v or {} for v in variables)]
-    pairs = [(k, v) for env in named for k, v in env.items() if isinstance(v, str)]
-    values = {v for k, v in pairs if _SECRET_NAME.search(k)}
-    values |= {m for _, v in pairs for m in _URL_PASSWORD.findall(v)}
-    return sorted((v for v in values if len(v) >= _SECRET_MIN), key=len, reverse=True)
-
-
 class _Cleaner:
     """Masks the secrets in a string, and cuts it to a byte budget."""
 
@@ -92,9 +71,7 @@ class _Cleaner:
         self.secrets = secrets
 
     def mask(self, text: str) -> str:
-        for secret in self.secrets:
-            text = text.replace(secret, MASK)
-        return text
+        return masking.mask(text, self.secrets)
 
     def __call__(self, value: Any, budget: int = CONTENT_BUDGET) -> str:
         text = value if isinstance(value, str) else json.dumps(value, default=str)
