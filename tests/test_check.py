@@ -106,7 +106,7 @@ def test_rewards(configs):
 
 
 def test_datasets(configs):
-    ds = yaml.safe_load((configs / "datasets.yaml").read_text())["datasets"]["gsm8k-20"]
+    ds = yaml.safe_load((configs / "datasets.yaml").read_text())["datasets"]["gsm8k-5"]
     templates = {k: v for k, v in ds["config"].items() if k.endswith(("_template", "_schema"))}
     (configs / "mcp_servers.yaml").unlink()  # no `mcp_servers` registry beside it
     report = check_file(
@@ -146,8 +146,8 @@ def test_evaluations_check_every_reference_and_the_whole(configs):
             configs,
             "evaluations",
             {
-                "broken": {"language_models": ["qwen38", "gpt-5"], "datasets": ["gsm8k-20", "missing"], "batch_size": 0},
-                "wrong-type": {"language_models": ["vectors"], "datasets": ["gsm8k-20"]},
+                "broken": {"language_models": ["qwen25", "gpt-5"], "datasets": ["gsm8k-5", "missing"], "batch_size": 0},
+                "wrong-type": {"language_models": ["vectors"], "datasets": ["gsm8k-5"]},
             },
         ))
     assert _problems(report) == {
@@ -257,7 +257,7 @@ def test_every_problem_says_how_to_fix_it_and_where(configs):
     """The point of the check: each problem comes with the change to make, at a line of the file."""
     models = yaml.safe_load((configs / "models.yaml").read_text())["models"]
     _write(configs, "models", {**models, "vectors": {"model": "ollama/nomic", "type": "embedding"}, "bad": {"temprature": 0, "colour": "red"}})
-    ds = yaml.safe_load((configs / "datasets.yaml").read_text())["datasets"]["gsm8k-20"]
+    ds = yaml.safe_load((configs / "datasets.yaml").read_text())["datasets"]["gsm8k-5"]
     _write(
         configs,
         "datasets",
@@ -365,7 +365,7 @@ def test_a_registry_is_read_only_from_its_own_file(configs, tmp_path):
 
 
 def test_an_a2a_sweep_names_a2a_agents_on_its_axis(configs):
-    ds = yaml.safe_load((configs / "datasets.yaml").read_text())["datasets"]["gsm8k-20"]
+    ds = yaml.safe_load((configs / "datasets.yaml").read_text())["datasets"]["gsm8k-5"]
     ds = {k: v for k, v in ds.items() if k not in KIND_BLOCKS}
     _write(configs, "datasets", {"tasks": {**ds, "a2a": {}}})
     _write(configs, "a2a_agents", {"helper": {"url": "http://localhost:9999"}})
@@ -444,7 +444,7 @@ def _registry_fixes(section, entries):
 
 
 def test_provider_settings_the_provider_refuses_to_load_without(configs):
-    ds = yaml.safe_load((configs / "datasets.yaml").read_text())["datasets"]["gsm8k-20"]
+    ds = yaml.safe_load((configs / "datasets.yaml").read_text())["datasets"]["gsm8k-5"]
     templates = {k: v for k, v in ds["config"].items() if k.endswith(("_template", "_schema"))}
     base = {"generator": {}, "reward": "exact-match"}
     report = check_file(
@@ -478,10 +478,10 @@ def test_rewards_that_cannot_be_built_without_a_setting(configs):
             configs,
             "rewards",
             {
-                "rubrics": {"type": "rubrics_as_judge", "config": {"language_model": "qwen38"}},
-                "rubric-typo": {"type": "rubrics_as_judge", "config": {"language_model": "qwen38", "rubric": ["ok"]}},
+                "rubrics": {"type": "rubrics_as_judge", "config": {"language_model": "qwen25"}},
+                "rubric-typo": {"type": "rubrics_as_judge", "config": {"language_model": "qwen25", "rubric": ["ok"]}},
                 "panel": {"type": "multi_judge_panel", "config": {"panel_language_models": []}},
-                "panel-ok": {"type": "multi_judge_panel", "config": {"panel_language_models": ["qwen38"], "smart_language_model": "gpt-4o-mini"}},
+                "panel-ok": {"type": "multi_judge_panel", "config": {"panel_language_models": ["qwen25"], "smart_language_model": "gpt-4o-mini"}},
             },
         ))
     assert _problems(report) == {
@@ -506,12 +506,12 @@ def test_reduction_only_where_the_reward_takes_it(configs):
             configs,
             "rewards",
             {
-                "judge": {"type": "lm_as_judge", "config": {"language_model": "qwen38", "reduction": "mean"}},
+                "judge": {"type": "lm_as_judge", "config": {"language_model": "qwen25", "reduction": "mean"}},
                 **{
                     t: {"type": t, "config": {"reduction": "mean"}}
                     for t in ("exact_match", "cosine_similarity", "answer_accuracy", "retrieval_recall", "tool_calls_accuracy", "harbor_verifier")
                 },
-                "top-judge": {"type": "lm_as_judge", "reduction": "mean", "config": {"language_model": "qwen38"}},
+                "top-judge": {"type": "lm_as_judge", "reduction": "mean", "config": {"language_model": "qwen25"}},
                 "top-exact": {"type": "exact_match", "reduction": "mean"},
             },
         ))
@@ -534,7 +534,7 @@ def test_reduction_only_where_the_reward_takes_it(configs):
 
 
 def test_agent_as_judge_is_refused_with_what_to_use_instead(configs):
-    report = check_file(_write(configs, "rewards", {"agent": {"type": "agent_as_judge", "config": {"language_model": "qwen38"}}}))
+    report = check_file(_write(configs, "rewards", {"agent": {"type": "agent_as_judge", "config": {"language_model": "qwen25"}}}))
     assert _problems(report) == {("error", "rewards.agent.type")}
     assert "needs `tools`, which an entry cannot give" in _message(report, "rewards.agent.type")
     fix = _fix(report, "rewards.agent.type")
@@ -566,7 +566,7 @@ def test_not_validated_whole_names_the_actual_file(tmp_path):
     init(tmp_path / "ws")
     shutil.copytree(tmp_path / "ws" / "configs", folder)
     models = yaml.safe_load((folder / "models.yaml").read_text())["models"]
-    models["qwen38"]["temprature"] = 0
+    models["qwen25"]["temprature"] = 0
     _write(folder, "models", models)
     report = check_file(folder / "evaluations.yaml")
     warning = next(p for p in report.warnings if "not validated whole" in p.message)
@@ -576,7 +576,7 @@ def test_not_validated_whole_names_the_actual_file(tmp_path):
 
     held = check_registry(
         "evaluations",
-        {"e": {"language_models": ["qwen38"], "datasets": ["gsm8k-20"]}},
+        {"e": {"language_models": ["qwen25"], "datasets": ["gsm8k-5"]}},
         registries={s: yaml.safe_load((folder / f"{s}.yaml").read_text())[s] for s in ("models", "datasets", "rewards")},
     )
     assert [p.fix for p in held.warnings if "not validated whole" in p.message] == ["fix the `models` registry first"]

@@ -205,7 +205,7 @@ The agent picks the skills.
 
 === "Run a sweep"
 
-    > Compare qwen38 and gpt-4o-mini on gsm8k-20. Tell me how many rows times models that is before you run it. Run a smoke version with limit: 5 first, then the full one.
+    > Compare qwen25 and gpt-4o-mini on GSM8K, 100 rows. Tell me how many rows times models that is before you run it. Run a smoke version with limit: 5 first, then the full one.
 
     The agent writes an evaluation, states the size, runs the small version,
     checks every cell's status, then raises the limit and runs again with
@@ -226,7 +226,7 @@ The agent picks the skills.
     `openarena leaderboards run`, and quotes the "Not ranked" and "Over
     budget" lines it prints.
 
-`qwen38`, `gpt-4o-mini` and `gsm8k-20` are entries of the example workspace;
+`qwen25`, `gpt-4o-mini` and `gsm8k-5` are entries of the example workspace;
 use the names in yours.
 
 ## Guarding cost
@@ -261,13 +261,13 @@ And a smoke evaluation next to the real one:
 evaluations:
   math-smoke:
     description: One local model, to check the datasets before paying for the sweep.
-    language_models: [qwen38]
-    datasets: [gsm8k-20]
+    language_models: [qwen25]
+    datasets: [gsm8k-test]
     batch_size: 4
   math-compare:
     description: The real comparison.
-    language_models: [qwen38, gpt-4o-mini]
-    datasets: [gsm8k-20]
+    language_models: [qwen25, gpt-4o-mini]
+    datasets: [gsm8k-test]
 ```
 
 !!! tip "Put the budget in `AGENTS.md`"

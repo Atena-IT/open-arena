@@ -305,7 +305,7 @@ See [Running evaluations](https://atena-it.github.io/open-arena/guides/evaluatio
 
 1. Look at a few real rows (above).
 2. Write the entry; start from an existing entry of datasets.yaml, or the
-   example above (a fresh `openarena init` workspace has `gsm8k-20`), and
+   example above (a fresh `openarena init` workspace has `gsm8k-5`), and
    change what differs. Pin a version
    (`revision`, `version`, `as_of` tag, ...) for anything you will compare
    over time.

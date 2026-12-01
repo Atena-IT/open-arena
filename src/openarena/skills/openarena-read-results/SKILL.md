@@ -99,7 +99,7 @@ The full error is in the cell's `trial.json`:
 ```bash
 grep -lE '"status": "(FAILED|INVALID)"' .open-arena/smoke/*/trial_*/trial.json
 python3 -c "import json,sys; t=json.load(open(sys.argv[1])); print(t['hyperparameters']['values'], t['status']); print(t['message'])" \
-  .open-arena/smoke/gsm8k-20/trial_0/trial.json
+  .open-arena/smoke/gsm8k-5/trial_0/trial.json
 ```
 
 A provider error on one row does not fail the cell: that row gets no answer

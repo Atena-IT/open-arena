@@ -543,7 +543,7 @@ refresh the skills from a fresh `init` after an upgrade. See
 
 | evaluation | runs | needs |
 |---|---|---|
-| `smoke` | `qwen38` on `gsm8k-20`, 20 grade-school math questions, scored by exact match | a local Ollama |
+| `smoke` | `qwen25` on `gsm8k-5`, 5 grade-school math questions, scored by exact match | a local Ollama with `qwen2.5:3b` pulled |
 | `harbor` | `gpt-4o-mini` driving the `terminus-2` agent on the `hello-world` task and on 5 GSM8K questions worked in a Python sandbox | `OPENAI_API_KEY`, and Docker or `E2B_API_KEY` |
 
 And two leaderboards: `overall` (every model on every dataset, reward first)

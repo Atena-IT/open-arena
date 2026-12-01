@@ -39,9 +39,44 @@ flowchart LR
 
 ## 1. Install
 
-openarena is a Python package (Python 3.12 or newer), developed in
+openarena is a Python package (Python 3.12 to 3.14), developed in
 [open-arena](https://github.com/Atena-IT/open-arena). It installs one command,
-`openarena`. The simplest way to get it is [uv](https://docs.astral.sh/uv/).
+`openarena`. The simplest way to get it is [uv](https://docs.astral.sh/uv/),
+which also fetches the Python it needs.
+
+openarena runs on macOS and Linux. On Windows it runs inside WSL2, the Linux
+that Windows ships: the engine it builds on uses Unix-only Python modules.
+First get uv:
+
+=== "macOS and Linux"
+
+    ```shell
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    ```
+
+    Open a new terminal afterwards, so that `uv` is on your `PATH`.
+
+=== "Windows (WSL2)"
+
+    In PowerShell, install Ubuntu once, then open it from the Start menu:
+
+    ```powershell
+    wsl --install -d Ubuntu
+    ```
+
+    In the Ubuntu terminal, install uv as on Linux:
+
+    ```shell
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    ```
+
+    Open a new Ubuntu terminal afterwards, so that `uv` is on your `PATH`.
+
+    Run every remaining command on this page there, and keep the
+    workspace in your Linux home (`~/my-arena`), not under `/mnt/c`: files
+    on the Windows drive are much slower to read from WSL.
+
+Then install openarena:
 
 === "As a tool"
 
@@ -116,7 +151,7 @@ each other.
 ## 3. Give it a model
 
 The example evaluation, `smoke`, is a deliberately small sweep: one model
-answers 20 grade-school math questions from GSM8K, and an exact-match reward
+answers 5 grade-school math questions from GSM8K, and an exact-match reward
 checks each answer. Before it can run, the model it names must be reachable.
 
 Models are declared in `configs/models.yaml`. Each entry has a **name**, which
@@ -126,12 +161,13 @@ decides what you need: a local server, or an API key.
 
 ```yaml
 models:
-  qwen38:
-    model: ollama/qwen3.8:27b-mlx     # a local Ollama, no API key needed
+  qwen25:
+    model: ollama/qwen2.5:3b           # a local Ollama, no API key needed; 1.9 GB, runs on a CPU
     type: llm
-    description: Qwen 3.8 27B (MLX) served by a local Ollama, no API key needed.
+    description: Qwen 2.5 3B served by a local Ollama, no API key needed.
     params:
       temperature: 0
+      max_tokens: 1024                 # caps each answer, so a model caught in a loop stops early
     tags: [local]
   gpt-4o-mini:
     model: openai/gpt-4o-mini          # needs OPENAI_API_KEY
@@ -143,27 +179,40 @@ models:
 
 `params` is passed with every call. `temperature: 0` makes answers as
 repeatable as the provider allows, which is what you want when comparing
-models. [Models](guides/models.md) covers every field.
+models. `max_tokens` caps the length of each answer: a small model sometimes
+repeats itself until the provider's limit, and on a CPU that can take
+minutes for one row. [Models](guides/models.md) covers every field.
 
 Choose one of these setups.
 
 === "Local model (Ollama)"
 
-    `smoke` uses `qwen38` out of the box. Install [Ollama](https://ollama.com),
-    then pull the model:
+    `smoke` uses `qwen25` out of the box, a 3B model of 1.9 GB that runs on
+    a laptop CPU. Install [Ollama](https://ollama.com):
+
+    - **macOS:** download the app from [ollama.com](https://ollama.com/download)
+      and open it once; it keeps the server running.
+    - **Linux:** `curl -fsSL https://ollama.com/install.sh | sh`; the script
+      starts the server as a service.
+    - **Windows:** inside Ubuntu (WSL2), as on Linux. When `ollama list`
+      says it cannot connect, start the server yourself with `ollama serve`
+      in a second Ubuntu terminal and leave it open.
+
+    Then pull the model:
 
     ```shell
-    ollama pull qwen3.8:27b-mlx
+    ollama pull qwen2.5:3b
     ```
 
     No key is needed. `ollama/...` ids reach Ollama at its default address;
     if yours runs elsewhere, set `OLLAMA_API_BASE` in `.env` (step 4).
 
     **When to pick it:** you want a first run that costs nothing and sends no
-    data off your machine. **Trade-off:** a 27B model is slow without a strong
-    GPU. Any model you have already pulled works: change the `model:` id of
-    `qwen38` to it (for example `ollama/llama3.2`), or add your own entry and
-    name it in `smoke`.
+    data off your machine. **Trade-off:** a 3B model is small, so expect it
+    to miss some answers. Any model you have already pulled works: change the
+    `model:` id of `qwen25` to it (for example `ollama/llama3.2`), or add your
+    own entry and name it in `smoke`. A larger model needs a GPU, or Apple
+    Silicon, to run in reasonable time.
 
 === "Hosted model (OpenAI)"
 
@@ -175,7 +224,7 @@ Choose one of these setups.
       smoke:
         description: A first run on the hosted baseline.
         language_models: [gpt-4o-mini]
-        datasets: [gsm8k-20]
+        datasets: [gsm8k-5]
         batch_size: 4
     ```
 
@@ -191,8 +240,8 @@ Choose one of these setups.
     ```yaml
     evaluations:
       smoke:
-        language_models: [qwen38, gpt-4o-mini]
-        datasets: [gsm8k-20]
+        language_models: [qwen25, gpt-4o-mini]
+        datasets: [gsm8k-5]
         batch_size: 4
     ```
 
@@ -219,7 +268,7 @@ Choose one of these setups.
 
 !!! tip "Names, not ids"
     An evaluation lists models by their **name** in `models.yaml`
-    (`gpt-4o-mini`, `qwen38`), never by the id they call. Two entries calling
+    (`gpt-4o-mini`, `qwen25`), never by the id they call. Two entries calling
     the same id with different `params` are two models, and rank separately.
 
 ## 4. Set your keys
@@ -299,18 +348,20 @@ What happens:
    `reward` first. The result is saved to `.open-arena/smoke/result.json`.
 
 ```text
-  qwen38 running…
-  qwen38 done reward 0.8500
-     gsm8k-20
+  qwen25 running…
+  qwen25 done reward 0.4000
+     gsm8k-5
 ┏━━━━━━━━┳━━━━━━━━┓
 ┃ model  ┃ reward ┃
 ┡━━━━━━━━╇━━━━━━━━┩
-│ qwen38 │ 0.8500 │
+│ qwen25 │ 0.4000 │
 └────────┴────────┘
 ```
 
-Your numbers will differ. With the exact-match reward, `0.8500` means 17 of
-the 20 answers were exactly the reference. The run also prints the engine's
+Your numbers will differ. With the exact-match reward, `0.4000` means 2 of
+the 5 answers were exactly the reference. On a laptop CPU the run takes
+about a minute, less with a GPU or on Apple Silicon. The first run also
+downloads the dataset from Hugging Face. The run also prints the engine's
 own progress lines between these; `-v` adds a progress bar, `-vv` a line per
 batch.
 
@@ -324,8 +375,8 @@ the datasets:
 evaluations:
   smoke:
     description: A first run on the local model.
-    language_models: [qwen38]          # `models` keys
-    datasets: [gsm8k-20]               # `datasets` keys
+    language_models: [qwen25]          # `models` keys
+    datasets: [gsm8k-5]                # `datasets` keys
     batch_size: 4
 ```
 
@@ -336,20 +387,20 @@ evaluations:
 | `batch_size` | integer, 1 or more | each dataset's own | Rows sent at once, for every dataset of the evaluation. Higher is faster, until the provider rate-limits you. `--batch-size N` overrides it for one run. |
 | `description` | text | none | Shown by `openarena evaluations list`. |
 
-The dataset `gsm8k-20` in `datasets.yaml` says where the rows come from, how
+The dataset `gsm8k-5` in `datasets.yaml` says where the rows come from, how
 each row becomes a question and a reference answer, what answers it, and
 which reward scores it:
 
 ```yaml
 datasets:
-  gsm8k-20:
+  gsm8k-5:
     type: huggingface
-    description: Grade-school math word problems, GSM8K test split, 20 rows.
+    description: Grade-school math word problems, GSM8K test split, 5 rows.
     config:
       path: openai/gsm8k                # the Hugging Face dataset
       name: main
       split: test
-      limit: 20                         # only the first 20 rows
+      limit: 5                          # only the first 5 rows
       batch_size: 4
       # Jinja2 over the row's columns: what the model is asked
       input_template: '{"question": {{ question | tojson }}}'
@@ -420,9 +471,9 @@ that model runs. `--no-cache` starts the evaluation over.
     gives no score. With a missing key (`Missing credentials ...
     OPENAI_API_KEY`) or a model Ollama has not pulled, every call fails, and
     the cell ends with
-    `qwen38 failed: no row got an answer: all N row(s) failed; the first error: <error>`
+    `qwen25 failed: no row got an answer: all N row(s) failed; the first error: <error>`
     and `—` in the table. The other cells still run, and at the end the
-    command prints `1 cell(s) failed: qwen38 × gsm8k-20` and exits 1.
+    command prints `1 cell(s) failed: qwen25 × gsm8k-5` and exits 1.
 
     Fix the cause and run the same command again: a failed cell is not
     kept, so the plain rerun runs it, with no `--no-cache`. A cell where only
@@ -455,20 +506,22 @@ A leaderboard runs nothing. It reads every `result.json` under
 `.open-arena/`, takes the newest score of each model × dataset cell across
 all your runs, and ranks the models in its scope. So you can rank as often as
 you like, and a model scored in one evaluation is ranked against a model
-scored in another. With no finished run yet, it stops with
-`no finished runs under .open-arena`.
+scored in another. With no run yet, it stops with
+``no finished runs under .open-arena; run one with `openarena evaluations run` ``.
+A run whose cells all failed has nothing to rank either: the table comes out
+empty.
 
-With two models scored on `gsm8k-20`:
+With two models scored on `gsm8k-5`:
 
 ```text
 Overall — Every model on every dataset, reward first.
-Datasets: gsm8k-20
+Datasets: gsm8k-5
 Shares: reward 100%
 ┏━━━┳━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━┓
 ┃ # ┃ model       ┃  score ┃ reward ↑ ┃ frontier ┃
 ┡━━━╇━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━┩
-│ 1 │ gpt-4o-mini │ 1.0000 │   0.9000 │    ★     │
-│ 2 │ qwen38      │ 0.0500 │   0.8500 │          │
+│ 1 │ gpt-4o-mini │ 1.0000 │   0.8000 │    ★     │
+│ 2 │ qwen25      │ 0.0500 │   0.4000 │          │
 └───┴─────────────┴────────┴──────────┴──────────┘
 ```
 
@@ -478,7 +531,7 @@ How to read it:
 - **`score`** is relative, not absolute. Each metric is rescaled per dataset
   across the models in scope, the best to 1 and the worst to a floor of 0.05,
   then weighted by its share and averaged over the datasets. That is why
-  `0.90` against `0.85` reads as `1.0000` against `0.0500`: the score says
+  `0.80` against `0.40` reads as `1.0000` against `0.0500`: the score says
   who is ahead, the `reward` column says by how much. With a single model the
   score is always `1.0000`.
 - **`frontier`** marks the models no other model beats on every weighted
@@ -500,7 +553,7 @@ leaderboards:
     title: Math, quality only
     description: Grade-school math, the reward alone decides.
     tags: [math]
-    datasets: [gsm8k-20]
+    datasets: [gsm8k-5]
     shares:
       reward: 100
 ```

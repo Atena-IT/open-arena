@@ -22,15 +22,15 @@
 #     tags: [...]
 datasets:
   # A model answers each question; exact-match compares with the reference.
-  gsm8k-20:
+  gsm8k-5:
     type: huggingface
-    description: Grade-school math word problems, GSM8K test split, 20 rows.
+    description: Grade-school math word problems, GSM8K test split, 5 rows.
     tags: [math, reasoning]
     config:
       path: openai/gsm8k
       name: main
       split: test
-      limit: 20
+      limit: 5
       batch_size: 4
       # Jinja2 over the row's columns, each rendering to the JSON its schema describes.
       input_template: '{"question": {{ question | tojson }}}'

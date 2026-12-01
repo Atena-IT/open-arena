@@ -33,7 +33,7 @@ def test_refuses_to_overwrite_without_force(tmp_path):
         init(tmp_path)
     assert (tmp_path / "configs" / "models.yaml").read_text() == "models: {}\n"
     init(tmp_path, force=True)
-    assert "qwen38" in _read(tmp_path, "models")
+    assert "qwen25" in _read(tmp_path, "models")
 
 
 def test_cli(tmp_path):
@@ -41,7 +41,7 @@ def test_cli(tmp_path):
     dest = str(tmp_path / "arena")
     ok = runner.invoke(cli, ["init", dest])
     assert ok.exit_code == 0, ok.output
-    assert "gsm8k-20" in ok.output
+    assert "gsm8k-5" in ok.output
     again = runner.invoke(cli, ["init", dest])
     assert again.exit_code == 1 and "--force" in again.output
     assert runner.invoke(cli, ["init", dest, "--force"]).exit_code == 0
@@ -82,7 +82,7 @@ def test_evaluation_config_takes_what_the_evaluation_names(tmp_path):
     init(tmp_path)
     raw = evaluation_config(tmp_path / "configs", "smoke")
     assert raw["evaluation"]["name"] == "smoke"
-    assert list(raw["datasets"]) == ["gsm8k-20"]
+    assert list(raw["datasets"]) == ["gsm8k-5"]
     assert list(raw["rewards"]) == ["exact-match"]
     Config.model_validate(raw)
     with pytest.raises(KeyError, match="smoke"):
@@ -98,8 +98,8 @@ def test_run_by_name(tmp_path, monkeypatch):
         seen["config"] = Config.load(config_path)
         seen.update(kwargs)
         return {
-            "meta": {"models": ["qwen38"], "datasets": ["gsm8k-20"], "metrics": ["reward"]},
-            "rows": [{"model": "qwen38", "dataset": "gsm8k-20", "metric": "reward", "value": 0.75}],
+            "meta": {"models": ["qwen25"], "datasets": ["gsm8k-5"], "metrics": ["reward"]},
+            "rows": [{"model": "qwen25", "dataset": "gsm8k-5", "metric": "reward", "value": 0.75}],
         }
 
     monkeypatch.setattr(evaluate, "run_sweep", fake_sweep)
@@ -167,9 +167,9 @@ def test_leaderboards_run_prints_shares_that_add_up_to_100(tmp_path):
     configs, state = tmp_path / "configs", tmp_path / "state"
     init(tmp_path)
     (configs / "leaderboards.yaml").write_text(
-        yaml.safe_dump({"leaderboards": {"even": {"title": "Even", "datasets": ["gsm8k-20"], "shares": {"reward": 1, "cost": 1, "latency": 1}}}})
+        yaml.safe_dump({"leaderboards": {"even": {"title": "Even", "datasets": ["gsm8k-5"], "shares": {"reward": 1, "cost": 1, "latency": 1}}}})
     )
-    cells = {("a", "gsm8k-20"): {"reward": 0.9, "cost": 2.0, "latency": 3.0}, ("b", "gsm8k-20"): {"reward": 0.6, "cost": 1.0, "latency": 5.0}}
+    cells = {("a", "gsm8k-5"): {"reward": 0.9, "cost": 2.0, "latency": 3.0}, ("b", "gsm8k-5"): {"reward": 0.6, "cost": 1.0, "latency": 5.0}}
     _save_run(state, "smoke", cells, ["a", "b"], 2_000)
     ok = CliRunner().invoke(cli, ["leaderboards", "run", "even", "--configs", str(configs), "--state-dir", str(state), "--no-eol"])
     assert ok.exit_code == 0, ok.output
@@ -180,14 +180,14 @@ def test_leaderboards_run_prints_shares_that_add_up_to_100(tmp_path):
 def test_leaderboards_run(tmp_path):
     configs, state = tmp_path / "configs", tmp_path / "state"
     init(tmp_path)
-    # An older run of `a` on gsm8k-20 is replaced by the newer one.
-    _save_run(state, "old", {("a", "gsm8k-20"): {"reward": 0.1}}, ["a"], 1_000)
+    # An older run of `a` on gsm8k-5 is replaced by the newer one.
+    _save_run(state, "old", {("a", "gsm8k-5"): {"reward": 0.1}}, ["a"], 1_000)
     _save_run(
         state,
         "smoke",
         {
-            ("a", "gsm8k-20"): {"reward": 0.9},
-            ("b", "gsm8k-20"): {"reward": 0.6},
+            ("a", "gsm8k-5"): {"reward": 0.9},
+            ("b", "gsm8k-5"): {"reward": 0.6},
             ("c", "other"): {"reward": 1.0},
         },
         ["a", "b", "c"],
@@ -207,7 +207,7 @@ def test_leaderboards_run(tmp_path):
     # `overall` spans both datasets: nobody is scored on both, so nobody ranks, and each says why.
     ok = runner.invoke(cli, ["leaderboards", "run", "overall", *args, "--no-eol"])
     assert ok.exit_code == 0, ok.output
-    assert "not scored on other" in ok.output and "not scored on gsm8k-20" in ok.output
+    assert "not scored on other" in ok.output and "not scored on gsm8k-5" in ok.output
 
     listed = runner.invoke(cli, ["leaderboards", "list", "--configs", str(configs)])
     assert "overall" in listed.output and "math" in listed.output
@@ -229,23 +229,23 @@ def test_a_failed_cell_says_why(tmp_path, monkeypatch):
     import openarena.evaluate as evaluate
 
     async def fake_sweep(config_path, *, on_event, **kwargs):
-        on_event({"event": "dataset_end", "dataset": "gsm8k-20", "errors": {"qwen38": "AuthenticationError: no OPENAI_API_KEY"}})
-        return {"meta": {"models": ["qwen38"], "datasets": ["gsm8k-20"], "metrics": ["reward"]}, "rows": []}
+        on_event({"event": "dataset_end", "dataset": "gsm8k-5", "errors": {"qwen25": "AuthenticationError: no OPENAI_API_KEY"}})
+        return {"meta": {"models": ["qwen25"], "datasets": ["gsm8k-5"], "metrics": ["reward"]}, "rows": []}
 
     monkeypatch.setattr(evaluate, "run_sweep", fake_sweep)
     init(tmp_path)
     ok = CliRunner().invoke(cli, ["evaluations", "run", "smoke", "--configs", str(tmp_path / "configs"), "--state-dir", str(tmp_path / "state")])
     assert ok.exit_code == 0, ok.output
-    assert "qwen38 failed: AuthenticationError: no OPENAI_API_KEY" in " ".join(ok.output.split())
+    assert "qwen25 failed: AuthenticationError: no OPENAI_API_KEY" in " ".join(ok.output.split())
 
 
 def test_a_model_over_budget_is_named(tmp_path):
     configs, state = tmp_path / "configs", tmp_path / "state"
     init(tmp_path)
     (configs / "leaderboards.yaml").write_text(yaml.safe_dump({"leaderboards": {"cheap": {
-        "title": "Cheap", "datasets": ["gsm8k-20"], "budgets": [{"metric": "cost", "op": "lte", "value": 0.05}],
+        "title": "Cheap", "datasets": ["gsm8k-5"], "budgets": [{"metric": "cost", "op": "lte", "value": 0.05}],
     }}}))
-    _save_run(state, "smoke", {("a", "gsm8k-20"): {"reward": 0.9, "cost": 0.2}, ("b", "gsm8k-20"): {"reward": 0.5, "cost": 0.01}}, ["a", "b"], 1_000)
+    _save_run(state, "smoke", {("a", "gsm8k-5"): {"reward": 0.9, "cost": 0.2}, ("b", "gsm8k-5"): {"reward": 0.5, "cost": 0.01}}, ["a", "b"], 1_000)
     ok = CliRunner().invoke(cli, ["leaderboards", "run", "cheap", "--configs", str(configs), "--state-dir", str(state), "--no-eol"])
     assert ok.exit_code == 0, ok.output
     assert "Over budget a: cost at most 0.05" in ok.output

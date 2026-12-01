@@ -4,7 +4,10 @@ version = "0.2.0"
 description = "Compare language models and agents on datasets, score them, and rank them on leaderboards."
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.12"
+# <3.15: ladybug (through synalinks) ships no 3.15 wheels and its build fails;
+# uv ignores the upper bound a dependency declares, so only this one keeps
+# `uv tool install` off 3.15. Raise it once ladybug ships them.
+requires-python = ">=3.12,<3.15"
 dependencies = [
     "synalinks>=0.11.7",
     "keras-tuner>=1.4.8",

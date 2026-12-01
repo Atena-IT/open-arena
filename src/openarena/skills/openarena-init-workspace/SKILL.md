@@ -57,7 +57,7 @@ my-arena/
 `chmod +x`. Each config file starts with a comment listing every field its
 entries take; what is optional is there as commented examples. Read the
 header before writing an entry. As written the workspace runs: `smoke`
-(`qwen38`, a local Ollama model, on 20 GSM8K rows) and `harbor`
+(`qwen25`, a local Ollama model, on 5 GSM8K rows) and `harbor`
 (`gpt-4o-mini` on the `hello-world` task and 5 GSM8K rows in a Python
 sandbox), ranked by the leaderboards `overall` and `math`.
 
