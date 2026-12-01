@@ -70,7 +70,9 @@ First get uv:
     curl -LsSf https://astral.sh/uv/install.sh | sh
     ```
 
-    Run every command on this page in that Ubuntu terminal, and keep the
+    Open a new Ubuntu terminal afterwards, so that `uv` is on your `PATH`.
+
+    Run every remaining command on this page there, and keep the
     workspace in your Linux home (`~/my-arena`), not under `/mnt/c`: files
     on the Windows drive are much slower to read from WSL.
 
