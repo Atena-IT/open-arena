@@ -131,6 +131,30 @@ def test_a_sweep_scores_every_model_on_every_dataset_and_tells_the_run_as_it_goe
     assert samples[0]["input"] == {"question": "2 + 2?"} and samples[0]["target"] == {"answer": "4"} and samples[0]["dataset"] == "qa"
 
 
+def test_each_cell_announces_its_build_before_building_and_starting(tmp_path, monkeypatch):
+    # A caller that sets process-wide state for what is built (the MLflow experiment a module traces to)
+    # needs to know when each cell's program is built: as the cell starts, not with the grid (ABC-255).
+    _fake_model(monkeypatch, [])
+    order = []
+    real = evaluate.build_program
+
+    async def build_program(model, *args, **kwargs):
+        order.append(("built", model))
+        if model == "openai/gpt-4o":
+            raise RuntimeError("no program")
+        return await real(model, *args, **kwargs)
+
+    monkeypatch.setattr(evaluate, "build_program", build_program)
+    events = lambda e: e["event"] in ("cell_build", "cell_start") and order.append((e["event"], e["model"]))  # noqa: E731
+    with pytest.raises(RuntimeError, match="no program"):
+        asyncio.run(run_sweep(str(_config(tmp_path)), state_dir=tmp_path / "state", on_event=events))
+    # The second cell's build fails, and was announced all the same.
+    assert order == [
+        ("cell_build", "right"), ("built", "openai/gpt-4o-mini"), ("cell_start", "right"),
+        ("cell_build", "wrong"), ("built", "openai/gpt-4o"),
+    ]
+
+
 def test_the_run_ends_with_what_each_model_paid_per_token(tmp_path, monkeypatch):
     from openarena import run_prices
 
