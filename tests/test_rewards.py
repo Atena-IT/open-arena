@@ -107,6 +107,10 @@ def test_a_built_reward_carries_its_docstrings_first_line_as_description():
     # Scoped to some fields, a reward still says what it is: the wrapper is plumbing.
     scoped = get({"name": "exact_match", ANSWER_FIELDS: ["answer"]})
     assert isinstance(scoped, AnswerFields) and scoped.description == docstring_summary(synalinks.rewards.ExactMatch)
+    # Like every reward, the wrapper takes its own, and keeps it through its config.
+    own = AnswerFields(synalinks.rewards.ExactMatch(), ["answer"], description="Ours.")
+    assert AnswerFields.from_config(own.get_config()).description == "Ours."
+    assert AnswerFields.from_config(scoped.get_config()).description == scoped.description
 
 
 @pytest.mark.parametrize("cls", [c for c in _LOCAL_REWARDS if c is not MultiJudgePanel], ids=lambda c: c.__name__)
