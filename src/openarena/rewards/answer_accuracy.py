@@ -84,8 +84,6 @@ def scalar(result) -> float:
 class AnswerAccuracy(Reward):
     """Fields scored by type, averaged; use when partial credit across fields counts, no judge.
 
-    Grade each field of the answer with the deterministic metric that fits its type, and average.
-
     Args:
         schema: Optional. The `output_schema` (JSON Schema) each field is
             routed by; a field it does not declare is routed by its value.
