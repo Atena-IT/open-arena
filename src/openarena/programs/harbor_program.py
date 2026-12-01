@@ -828,6 +828,7 @@ class HarborTask(Module):
 
     def _trace(self, trial_dir: Path, result, line: dict[str, Any], rewards: dict[str, float] | None = None, **kwargs) -> None:
         """The trial's trajectory as spans under this call's, in MLflow and the trace destinations (`hooks.atif`)."""
+        from openarena import masking
         from openarena.hooks import atif
 
         attributes = {
@@ -836,7 +837,7 @@ class HarborTask(Module):
             **({"arena.harbor.environment": self.spec["environment"]} if self.spec.get("environment") else {}),
             **{f"arena.reward.{k}": v for k, v in (rewards or {}).items()},
         }
-        secrets = atif.secrets_of(self.spec.get("agent_env"), (self.spec.get("environment_entry") or {}).get("env"))
+        secrets = masking.trial_secrets(self.spec)
         atif.trace_trial(trial_dir / "agent", result, secrets=secrets, attributes=attributes, **kwargs)
         if (answer := kwargs.get("answer")) is not None:
             # The call's own output is the whole trajectory: its spans show what the row came to, the steps are the trial's spans.

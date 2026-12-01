@@ -49,6 +49,7 @@ from synalinks.src import tree
 from synalinks.src.backend import any_symbolic_data_models
 from synalinks.src.modules.language_models.language_model import _tool_to_wire
 
+from openarena import masking
 
 log = logging.getLogger("uvicorn.error")
 
@@ -247,6 +248,8 @@ class _Active:
     tracer: trace.Tracer
     config: TraceConfig
     run: str | None
+    # The deployment's secrets, read once per activation (`masking.secrets_of`).
+    secrets: tuple[str, ...] = ()
 
 
 _ACTIVE: contextvars.ContextVar[_Active | None] = contextvars.ContextVar(
@@ -265,7 +268,7 @@ def use_tracing(config: TraceConfig, *, run: str | None = None):
         yield
         return
     tracer = provider_for(config).get_tracer("openarena")
-    token = _ACTIVE.set(_Active(tracer, config, run))
+    token = _ACTIVE.set(_Active(tracer, config, run, tuple(masking.secrets_of())))
     try:
         yield
     finally:
@@ -515,6 +518,11 @@ def _content_at_end(op: str, outputs, usage) -> dict:
     return {"gen_ai.output.messages": json.dumps(messages)}
 
 
+def _masked(attributes: dict, secrets: tuple[str, ...]) -> dict:
+    """`attributes`, content ones, with the deployment's `secrets` and any URL's password masked (`openarena.masking`)."""
+    return {k: masking.mask(v, secrets) if isinstance(v, str) else v for k, v in attributes.items()}
+
+
 class OtelHook(synalinks.hooks.Hook):
     """One span per module call, in the GenAI conventions, to the destinations `use_tracing` names.
 
@@ -535,10 +543,10 @@ class OtelHook(synalinks.hooks.Hook):
                 for destination in active.config.destinations:
                     attributes |= destination.run_attributes(active.run)
             if active.config.content:
-                attributes |= _content_at_begin(op, inputs, kwargs)
+                attributes |= _masked(_content_at_begin(op, inputs, kwargs), active.secrets)
             span = active.tracer.start_span(name, kind=kind, attributes=attributes)
             token = otel_context.attach(trace.set_span_in_context(span))
-            _SPANS[call_id] = (span, token, op, active.config.content)
+            _SPANS[call_id] = (span, token, op, active.config.content, active.secrets)
         # Tracing never breaks the call.
         except Exception as e:  # noqa: BLE001
             _warn_once("starting a span", e)
@@ -547,7 +555,7 @@ class OtelHook(synalinks.hooks.Hook):
         entry = _SPANS.pop(call_id, None)
         if entry is None:
             return
-        span, token, op, content = entry
+        span, token, op, content, secrets = entry
         try:
             usage = _usage(self.module)
             if usage:
@@ -562,9 +570,9 @@ class OtelHook(synalinks.hooks.Hook):
                 # synalinks hands a hook the message, not the exception's class.
                 span.set_attribute("error.type", "_OTHER")
             elif content and (own := OWN_OUTPUTS.get(call_id)) is not None:
-                span.set_attribute("output.value", json.dumps(own, default=str))
+                span.set_attributes(_masked({"output.value": json.dumps(own, default=str)}, secrets))
             elif content:
-                span.set_attributes(_content_at_end(op, outputs, usage))
+                span.set_attributes(_masked(_content_at_end(op, outputs, usage), secrets))
         except Exception as e:  # noqa: BLE001
             _warn_once("ending a span", e)
         finally:

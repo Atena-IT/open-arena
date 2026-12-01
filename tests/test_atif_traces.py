@@ -14,6 +14,7 @@ from harbor.models.trajectories.trajectory import Trajectory
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from synalinks.src.backend import JsonDataModel
 
+from openarena import masking
 from openarena.hooks import atif, otel
 from openarena.hooks.otel import (
     OtelHook,
@@ -200,7 +201,7 @@ def test_the_tree_is_the_trial_its_steps_calls_and_subagent():
     ]
     # The next chat is told the call's result, masked, and cut once to its share of the budget.
     [response] = specs[3].inputs[0]["parts"]
-    assert response["id"] == "c1" and response["response"].startswith(atif.MASK)
+    assert response["id"] == "c1" and response["response"].startswith(masking.MASK)
     assert response["response"].endswith("bytes]") and response["response"].count("[cut ") == 1
     assert first_chat.usage == {
         "input_tokens": 100,
@@ -229,9 +230,9 @@ def test_secrets_are_masked_everywhere_and_content_is_cut():
     dumped = json.dumps(
         [[s.inputs, s.outputs, s.error, s.attributes] for s in specs], default=str
     )
-    assert SECRET not in dumped and atif.MASK in dumped
+    assert SECRET not in dumped and masking.MASK in dumped
     bash = specs[2]
-    assert bash.outputs.startswith(atif.MASK) and bash.outputs.endswith("bytes]")
+    assert bash.outputs.startswith(masking.MASK) and bash.outputs.endswith("bytes]")
     assert len(bash.outputs.encode()) < atif.CONTENT_BUDGET + 40
 
 
@@ -244,23 +245,6 @@ def test_a_chat_attribute_stays_within_the_budget_however_many_results_it_carrie
     [told] = [s for s in specs if s.op == "chat" and s.attributes["arena.atif.step_id"] == 4]
     # Five results of 10 KB each are told to the next chat: together they are cut to the budget.
     assert len(json.dumps(told.inputs).encode()) < atif.CONTENT_BUDGET + 2048
-
-
-def test_secrets_of_reads_secret_names_in_the_agent_env_the_environment_and_the_deployment(monkeypatch):
-    monkeypatch.setenv("OPENROUTER_API_KEY", SECRET)
-    monkeypatch.setenv("SHORT_TOKEN", "abc")  # too short to mask safely
-    found = atif.secrets_of({"GITHUB_TOKEN": "ghp_aaaaaaaaaaaa", "ANSWER_FILE": "/app/answer.txt"}, {"DB_PASSWORD": "hunter2hunter2"})
-    assert {SECRET, "ghp_aaaaaaaaaaaa", "hunter2hunter2"} <= set(found)
-    assert "abc" not in found and "/app/answer.txt" not in found  # a path under an ordinary name stays readable
-
-
-def test_secrets_of_masks_a_urls_password_and_connection_strings(monkeypatch):
-    found = atif.secrets_of(
-        {"DATABASE_URL": "postgres://arena:s3cr3t-pa55word@db:5432/arena", "SENTRY_DSN": "https://abcdef0123456789@o1.ingest.sentry.io/1"},
-        {"OPENAI_BASE_URL": "https://api.example.com/v1"},
-    )
-    assert "s3cr3t-pa55word" in found and "https://abcdef0123456789@o1.ingest.sentry.io/1" in found
-    assert "https://api.example.com/v1" not in found  # a URL with no userinfo, under an ordinary name, stays readable
 
 
 # -- through a HarborTask call, with MLflow's Monitor and the destinations' hook on it -----------------------
@@ -403,12 +387,17 @@ def test_a_failed_trial_that_left_a_trajectory_is_traced_with_its_error(harbor_c
 def test_the_environments_variables_printed_by_the_agent_are_masked(harbor_call):
     token = "svc-0123456789abcdef"
     printed = copy.deepcopy(_trajectory())
-    printed["steps"][2]["observation"]["results"][0]["content"] = f"SERVICE_TOKEN={token} ANSWER_FILE=/app/answer.txt"
-    _, mlflow_spans, otel_spans = harbor_call(printed, environment_entry={"env": {"SERVICE_TOKEN": token}}, agent_env={"ANSWER_FILE": "/app/answer.txt"})
+    # A connection string under no secret name, and none the run handed: masked by its password all the same.
+    content = f"SERVICE_TOKEN={token} ANSWER_FILE=/app/answer.txt DATABASE_URL=postgres://arena:pa55@db/arena"
+    printed["steps"][2]["observation"]["results"][0]["content"] = content
+    spec = {"environment_entry": {"env": {"SERVICE_TOKEN": token}}, "agent_env": {"ANSWER_FILE": "/app/answer.txt"}}
+    _, mlflow_spans, otel_spans = harbor_call(printed, **spec)
     [bash] = _by_name(mlflow_spans, "execute_tool bash")
-    assert token not in json.dumps(bash.outputs) and "/app/answer.txt" in json.dumps(bash.outputs)
     [obash] = _by_name(otel_spans, "execute_tool bash")
-    assert token not in obash.attributes["gen_ai.tool.call.result"]
+    # The same masked text in MLflow, in the destinations, and in what the arena's trial viewer shows of it.
+    shown = masking.mask(content, masking.trial_secrets(spec))
+    assert bash.outputs == obash.attributes["gen_ai.tool.call.result"] == shown
+    assert shown == f"SERVICE_TOKEN={masking.MASK} ANSWER_FILE=/app/answer.txt DATABASE_URL=postgres://arena:{masking.MASK}@db/arena"
 
 
 def test_the_calls_own_span_shows_a_masked_summary_not_the_whole_trajectory(harbor_call):
