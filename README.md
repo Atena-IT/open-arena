@@ -191,7 +191,7 @@ The event, `evaluation_run`, holds these properties and nothing else:
 | property | example | why |
 | --- | --- | --- |
 | `source` | `sdk` | tells these events from the Open Arena platform's, which share the project |
-| `$lib`, `$lib_version` | `openarena`, `0.2.0` | which releases are in use |
+| `$lib`, `$lib_version` | `openarena`, `1.0.0` | which releases are in use |
 | `$process_person_profile`, `$geoip_disable` | `false`, `true` | tell PostHog to keep no profile and to look up no location from the request's address |
 | `python_version` | `3.12` | which Pythons to keep supporting |
 | `os`, `arch` | `linux`, `x86_64` | which platforms to test on |
