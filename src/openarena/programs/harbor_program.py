@@ -935,8 +935,8 @@ class SandboxCost(synalinks.metrics.ProgramOperationalMetric):
     its provider's rate (`trial_sandbox`). 0 for a program with no Harbor task, and for one on the local Docker.
     """
 
-    def __init__(self, name="sandbox_cost"):
-        super().__init__(name=name)
+    def __init__(self, name="sandbox_cost", description=None):
+        super().__init__(name=name, description=description)
         self._tasks: list[HarborTask] = []
         self._baseline = 0.0
 
