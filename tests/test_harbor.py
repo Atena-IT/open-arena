@@ -770,6 +770,13 @@ def test_an_acp_agent_runs_on_the_sdk_its_runner_needs_with_its_models_key(monke
     assert "OPENROUTER_API_KEY" not in Acp(logs_dir=tmp_path, model_name="anthropic/claude-haiku-4.5", registry_spec="x").extra_env
     kept = Acp(logs_dir=tmp_path, model_name="openrouter/x/y", registry_spec="x", extra_env={"OPENROUTER_API_KEY": "own"})
     assert kept.extra_env["OPENROUTER_API_KEY"] == "own"
+    # A key held under one of its provider's names reaches the agent under each: Gemini CLI reads GEMINI_API_KEY.
+    for name in ("GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GOOGLE_API_KEY", "g-test")
+    env = Acp(logs_dir=tmp_path, model_name="gemini/gemini-2.5-flash", registry_spec="gemini").extra_env
+    assert env["GEMINI_API_KEY"] == env["GOOGLE_API_KEY"] == "g-test"
+    assert Acp(logs_dir=tmp_path, model_name="google/x", registry_spec="gemini").extra_env["GEMINI_API_KEY"] == "g-test"
 
     # A trial of `acp:<id>[@version]` runs the engine's class, handed the id.
     seen = {}

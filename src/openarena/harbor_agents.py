@@ -151,13 +151,15 @@ class OpenCode(HarborOpenCode):
 ACP_SDK = "agent-client-protocol==0.12.1"
 
 
-def provider_key(model: str | None) -> tuple[str, str] | None:
-    """The variable holding the key of `model`'s provider (a `provider/model` id) in the arena's environment, and its
-    value, as Harbor names the provider (`google` is `gemini`); None when none is set."""
+def provider_keys(model: str | None) -> dict[str, str]:
+    """The key of `model`'s provider (a `provider/model` id) from the arena's environment, under every name Harbor knows
+    it by (`google` is `gemini`: GOOGLE_API_KEY, GEMINI_API_KEY...); empty when none is set. Each ACP agent reads its own
+    name, which Harbor does not say: Gemini CLI reads GEMINI_API_KEY where the arena may hold GOOGLE_API_KEY."""
     prefix = (model or "").split("/", 1)[0]
     access = HARBOR_ACCESS.get(_PROVIDER_ALIASES.get(prefix, prefix))
     names = access.api_key_candidate_names if access else []
-    return next(((name, os.environ[name]) for name in names if os.environ.get(name)), None)
+    value = next((os.environ[name] for name in names if os.environ.get(name)), None)
+    return dict.fromkeys(names, value) if value else {}
 
 
 class Acp(HarborAcp):
@@ -166,8 +168,8 @@ class Acp(HarborAcp):
     # model it drives: the key of the model's provider is handed to it, as Harbor hands one to its own agents.
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if key := provider_key(self.model_name):
-            self._extra_env.setdefault(*key)
+        for name, value in provider_keys(self.model_name).items():
+            self._extra_env.setdefault(name, value)
 
     def _build_dependencies_command(self, kind):
         command, pinned = re.subn(
