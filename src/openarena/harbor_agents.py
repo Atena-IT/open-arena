@@ -16,7 +16,6 @@ import os
 import re
 from pathlib import Path
 
-from harbor.agents.agent_auth_resolution import _PROVIDER_ALIASES
 from harbor.agents.agent_auth_resolution import PROVIDERS as HARBOR_ACCESS
 from harbor.agents.installed.acp import AcpAgent as HarborAcp
 from harbor.agents.installed.base import NonZeroAgentExitCodeError
@@ -34,6 +33,8 @@ GOOSE_PROVIDERS = frozenset({"anthropic", "databricks", "gemini", "openai", "ope
 # refuses any other (before 0.25 it sent them to OpenRouter whole).
 PROVIDERS = {
     "goose": GOOSE_PROVIDERS,
+    # Cursor's own models, with a Cursor key: no provider litellm routes, and none refused, as Harbor names none.
+    "cursor-cli": frozenset(),
     "cline-cli": frozenset(HarborCline.PROVIDER_API_KEY_ENVS),
     "hermes": frozenset(HERMES_NATIVE) | {"openrouter"} | HERMES_COMPATIBLE,
 }
@@ -163,8 +164,10 @@ def provider_keys(model: str | None) -> dict[str, str]:
     """The key of `model`'s provider (a `provider/model` id) from the arena's environment, under every name Harbor knows
     it by (`google` is `gemini`: GOOGLE_API_KEY, GEMINI_API_KEY...); empty when none is set. Each ACP agent reads its own
     name, which Harbor does not say: Gemini CLI reads GEMINI_API_KEY where the arena may hold GOOGLE_API_KEY."""
+    from openarena.harbor import provider_aliases
+
     prefix = (model or "").split("/", 1)[0]
-    access = HARBOR_ACCESS.get(_PROVIDER_ALIASES.get(prefix, prefix))
+    access = HARBOR_ACCESS.get(provider_aliases().get(prefix, prefix))
     names = access.api_key_candidate_names if access else []
     value = next((os.environ[name] for name in names if os.environ.get(name)), None)
     return dict.fromkeys(names, value) if value else {}

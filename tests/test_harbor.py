@@ -243,7 +243,7 @@ def test_an_agent_refuses_a_model_or_a_network_it_cannot_work_with():
 
     by_name = {a["name"]: a for a in agents()}
     assert by_name["terminus-2"]["runs"] == "host" and by_name["claude-code"] == {
-        "name": "claude-code", "runs": "sandbox", "provider": "anthropic", "params": ["reasoning_effort"],
+        "name": "claude-code", "runs": "sandbox", "provider": "anthropic", "providers": ["anthropic"], "params": ["reasoning_effort"],
         "version": AGENT_VERSIONS["claude-code"],
     }
     public, offline = EnvironmentSpec(docker_image="x"), EnvironmentSpec(docker_image="x", network_mode="no-network")
@@ -322,7 +322,7 @@ def test_an_acp_agent_runs_in_the_sandbox_and_a_class_is_checked_by_harbor_itsel
 
     public = EnvironmentSpec(docker_image="x")
     assert agent_info("acp:claude-acp")["runs"] == "sandbox"
-    assert agent_info("our_agents.harbor:OurAgent") == {"name": "our_agents.harbor:OurAgent", "runs": None, "provider": None, "params": [], "version": None}
+    assert agent_info("our_agents.harbor:OurAgent") == {"name": "our_agents.harbor:OurAgent", "runs": None, "provider": None, "providers": None, "params": [], "version": None}
     assert agent_info("nope") is None and agent_info("acp:Claude") is None
     # Harbor's ACP runner splits the id into provider and model, and calls it from the sandbox.
     assert "names no provider" in agent_problem("acp:claude-acp", "claude-sonnet-4-5", public)
@@ -544,7 +544,11 @@ def test_hermes_is_an_agent_in_the_sandbox_on_its_providers():
     from openarena.harbor import agent_problem, agents
 
     assert HarborBlock(agent="hermes").agent == "hermes"
-    assert next(a for a in agents() if a["name"] == "hermes") == {"name": "hermes", "runs": "sandbox", "provider": None, "params": ["reasoning_effort"], "version": AGENT_VERSIONS["hermes"]}
+    hermes = next(a for a in agents() if a["name"] == "hermes")
+    assert hermes == {"name": "hermes", "runs": "sandbox", "provider": None, "providers": hermes["providers"], "params": ["reasoning_effort"], "version": AGENT_VERSIONS["hermes"]}
+    # As ids name them: `together_ai` is Harbor's `together`; Gemini is refused.
+    assert {"anthropic", "openrouter", "together_ai", "kimi"} <= set(hermes["providers"])
+    assert not {"together", "gemini", "anthropic_text"} & set(hermes["providers"])
     public, offline = EnvironmentSpec(docker_image="x"), EnvironmentSpec(docker_image="x", network_mode="no-network")
     assert agent_problem("hermes", "openrouter/qwen/qwen3-vl-8b-instruct", public) is None
     assert agent_problem("hermes", "deepseek/deepseek-chat", public) is None
@@ -806,13 +810,49 @@ def test_harbor_agents_are_for_harbor_0_27():
     #   on OpenCode's exit 1;
     # - openarena.harbor_hermes.Hermes: Harbor 0.27 installs Hermes from `main` and checks it with `hermes version`, gone;
     # - openarena.harbor_agents.Acp: Harbor 0.27 installs its ACP runner's SDK unpinned (1.x fails the runner's import of
-    #   `text_block`) and hands an ACP agent no key; it relies on two private names, `agent_auth_resolution._PROVIDER_ALIASES`
-    #   and `BaseAgent._extra_env` (the env `BaseInstalledAgent` runs with), so check both still exist and mean the same;
+    #   `text_block`) and hands an ACP agent no key; it relies on a private name, `BaseAgent._extra_env` (the env
+    #   `BaseInstalledAgent` runs with), so check it still exists and means the same;
+    # - openarena.harbor_agents.PROVIDERS: Hermes's are read off Harbor's private `hermes._NATIVE_PROVIDERS` and
+    #   `_OPENAI_COMPATIBLE_PROVIDERS`, so check both still list the providers Hermes takes;
     # - openarena.harbor_versions: Harbor 0.27 reads the version after an install only when none was pinned
     #   (`BaseInstalledAgent.setup`); drop the module once it reads a pinned install too.
     from importlib.metadata import version
 
     assert version("harbor").startswith("0.27."), "Harbor moved: openarena.harbor_agents, harbor_hermes and harbor_versions were checked against 0.27"
+
+
+def test_the_provider_tables_are_harbors_own_and_a_rename_is_one_change_here(monkeypatch):
+    from harbor.agents import agent_auth_resolution
+
+    from openarena import harbor_agents
+    from openarena.harbor import LOCAL_PROVIDERS, agent_problem, agents, model_provider, provider_tables
+
+    # pi refuses a provider whose endpoint is set (`pi_problem`): none is, whatever the shell running this has.
+    for env in [e for e in os.environ if e.endswith(("_BASE_URL", "_API_BASE"))]:
+        monkeypatch.delenv(env)
+    real = agent_auth_resolution.provider_aliases()
+    assert provider_tables() == {"aliases": real, "local": list(LOCAL_PROVIDERS)} and real["google"] == "gemini"
+    by_name = {a["name"]: a for a in agents()}
+    assert by_name["goose"]["providers"] == sorted(harbor_agents.GOOSE_PROVIDERS)
+    # One provider or many, `providers` are what model ids start with: Codex's `openai`, never `litellm_proxy` too.
+    assert by_name["gemini-cli"]["providers"] == ["gemini"] and by_name["terminus-2"]["providers"] is None
+    assert by_name["codex"]["providers"] == ["openai"] and by_name["claude-code"]["providers"] == ["anthropic"]
+    # A Copilot id is read off its prefix: litellm's router would start GitHub's device login and wait minutes on it.
+    from harbor.agents.agent_auth_resolution import PROVIDERS as HARBOR_ACCESS
+
+    assert model_provider("github_copilot/gpt-4o") == real["github_copilot"] and real["github_copilot"] in HARBOR_ACCESS
+    assert by_name["cursor-cli"]["providers"] == []
+    public = EnvironmentSpec(docker_image="x")
+    for name in ("goose", "hermes", "cline-cli", "pi"):
+        assert all(agent_problem(name, f"{p}/some-model", public) is None for p in by_name[name]["providers"]), name
+
+    # Harbor names Google's models `google` again: its table changes, and the one edit here is Goose's set. Every check
+    # follows, and the prefixes an id is written with stay what they were.
+    monkeypatch.setattr(agent_auth_resolution, "provider_aliases", lambda: {**{k: v for k, v in real.items() if k != "google"}, "gemini": "google"})
+    monkeypatch.setitem(harbor_agents.PROVIDERS, "goose", harbor_agents.GOOSE_PROVIDERS - {"gemini"} | {"google"})
+    assert provider_tables()["aliases"]["gemini"] == "google" and model_provider("gemini/gemini-2.5-flash") == "google"
+    goose = next(a for a in agents() if a["name"] == "goose")
+    assert "gemini" in goose["providers"] and agent_problem("goose", "gemini/gemini-2.5-flash", public) is None
 
 
 def test_goose_swe_agent_and_cline_take_the_arenas_ids_and_tasks(monkeypatch, tmp_path):
@@ -1431,10 +1471,14 @@ def test_pi_calls_only_the_providers_it_knows_and_takes_the_reasoning_effort(mon
     from openarena.config import HarborBlock
     from openarena.harbor import agent_problem, agents
 
-    for env in ("OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENROUTER_BASE_URL", "GOOGLE_BASE_URL"):
-        monkeypatch.delenv(env, raising=False)
+    for env in [e for e in os.environ if e.endswith(("_BASE_URL", "_API_BASE"))]:
+        monkeypatch.delenv(env)
     assert HarborBlock(agent="pi").agent == "pi"
-    assert next(a for a in agents() if a["name"] == "pi") == {"name": "pi", "runs": "sandbox", "provider": None, "params": ["reasoning_effort"], "version": AGENT_VERSIONS["pi"]}
+    pi = next(a for a in agents() if a["name"] == "pi")
+    assert pi == {"name": "pi", "runs": "sandbox", "provider": None, "providers": pi["providers"], "params": ["reasoning_effort"], "version": AGENT_VERSIONS["pi"]}
+    # Harbor hands pi `gemini` for a `google/` or `gemini/` id, a name pi does not know: neither is offered.
+    assert {"anthropic", "openai", "openrouter"} <= set(pi["providers"]) and not {"google", "gemini"} & set(pi["providers"])
+    assert all(agent_problem("pi", f"{p}/m", None) is None for p in pi["providers"])
     # pi's `thinking` answers to `reasoning_effort` too; the rest it does not take.
     assert agent_kwargs("pi", {"reasoning_effort": "high", "temperature": 0.2}) == {"reasoning_effort": "high"}
     assert agent_kwargs("pi", {"reasoning_effort": "disable"}) == {"reasoning_effort": "off"}
