@@ -800,7 +800,8 @@ def test_an_acp_agent_runs_on_the_sdk_its_runner_needs_with_its_models_key(monke
 def test_harbor_agents_are_for_harbor_0_27():
     # On a bump, check each fix again against the new Harbor, then move this pin:
     # - openarena.harbor_agents.SweAgent: Harbor 0.27 neither commits a task folder for SWE-agent (harbor-framework/harbor#3713),
-    #   nor reads more than one trajectory, SWE-agent's version (`pip show swe-agent`) or its `info.model_stats` usage;
+    #   nor reads more than one trajectory, SWE-agent's version (`pip show swe-agent`) or its `info.model_stats` usage,
+#   nor gives its venv the pip SWE-agent's tools install with (`SWE_VENV_PIP`);
     # - openarena.harbor_agents.OpenCode: Harbor 0.27 runs `opencode run ... | tee` under pipefail and fails a finished run
     #   on OpenCode's exit 1;
     # - openarena.harbor_hermes.Hermes: Harbor 0.27 installs Hermes from `main` and checks it with `hermes version`, gone;
@@ -1140,6 +1141,32 @@ def test_hermes_asks_about_its_installer_until_a_poll_says_it_ended(monkeypatch,
         assert subprocess.run(["sh", "-c", ASK], capture_output=True, text=True, env=env).stdout.strip() == "running"
         (home / ".hermes-install.rc").write_text("1\n")
         assert subprocess.run(["sh", "-c", ASK], capture_output=True, text=True, env=env).stdout.strip() == "1"
+
+
+def test_swe_agent_gives_its_venv_a_pip_for_its_tools(monkeypatch, tmp_path):
+    # It patches Harbor's internals (`exec_as_root`, `exec_as_agent`, `ensure_system_dependencies`): a Harbor bump may break it.
+    import asyncio
+
+    from harbor.agents.installed.base import BaseInstalledAgent
+    from openarena import harbor_agents
+
+    ran = []
+
+    async def record(self, environment, command, **kwargs):
+        ran.append(command)
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(BaseInstalledAgent, "exec_as_root", record)
+    monkeypatch.setattr(BaseInstalledAgent, "exec_as_agent", record)
+    monkeypatch.setattr(BaseInstalledAgent, "ensure_system_dependencies", nothing)
+    asyncio.run(harbor_agents.SweAgent(logs_dir=tmp_path, model_name="openrouter/x/y").install(None))
+    # After Harbor's venv exists, pip goes into it: the tools' bare `pip` then installs where their `python3` runs, on
+    # Python 3.12, whatever Python the task image has (tree-sitter-languages has no wheel for 3.13).
+    venv = next(i for i, c in enumerate(ran) if "uv venv /opt/sweagent-venv" in c)
+    assert ran[-1] == harbor_agents.SWE_VENV_PIP and venv < len(ran) - 1
+    assert "--python /opt/sweagent-venv/bin/python pip" in ran[-1]
 
 
 def test_swe_agent_counts_its_usage_and_reads_its_version(monkeypatch, tmp_path):
