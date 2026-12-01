@@ -436,9 +436,9 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
                 reward,
                 name=entry.alias or key,
             )
-        elif key == "sandbox_cost" and not entry.kwargs:
-            # The engine's own metric: what a Harbor cell's sandboxes cost.
-            instance = SandboxCost()
+        elif key == "sandbox_cost":
+            # The engine's own metric, which synalinks does not know: what a Harbor cell's sandboxes cost, named as aliased.
+            instance = SandboxCost(**{**entry.kwargs, "name": entry.alias or entry.kwargs.get("name") or key})
         elif entry.kwargs:
             # A model with params (`{model, ...params}`) is built here; the framework would read it as a saved config.
             instance = synalinks.metrics.get(

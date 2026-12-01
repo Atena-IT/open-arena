@@ -2197,6 +2197,10 @@ def test_a_sandbox_costs_its_seconds_times_its_cpus_and_memory_at_its_providers_
     [(alias, metric, direction, _)] = _instantiate_metrics([MetricEntry.model_validate("sandbox_cost")], context="metrics")
     assert (alias, type(metric), direction) == ("sandbox_cost", SandboxCost, "min")
     assert "sandbox_cost" in USAGE_METRICS
+    # An alias names it, and its own settings reach it.
+    entry = MetricEntry.model_validate({"class": "sandbox_cost", "alias": "machines", "description": "E2B time"})
+    [(alias, metric, _, _)] = _instantiate_metrics([entry], context="metrics")
+    assert (alias, metric.name, metric.description) == ("machines", "machines", "E2B time")
 
 
 def test_a_trial_records_its_sandboxs_cost_and_the_cell_sums_it(monkeypatch, tmp_path):
