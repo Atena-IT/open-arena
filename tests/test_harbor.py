@@ -2235,6 +2235,8 @@ def test_a_sandbox_costs_its_seconds_times_its_cpus_and_memory_at_its_providers_
     nowhere = sandbox_spend("nowhere", 600, 2, 2048)
     assert (nowhere["usd"], nowhere["unpriced"], nowhere["why"]) == (None, True, "no rates for nowhere")
     assert (nowhere["seconds"], nowhere["cpus"], nowhere["memory_gib"]) == (600, 2, 2.0)
+    # Its disk too, when the task gave one: the line keeps the whole size to be priced later.
+    assert sandbox_spend("nowhere", 60, 2, 4096, storage_mb=10240)["disk_gib"] == 10.0
 
 
 def test_a_sandbox_is_priced_on_any_provider_the_rates_know_disk_and_gpus_included():

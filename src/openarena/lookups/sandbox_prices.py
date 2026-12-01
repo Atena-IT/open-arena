@@ -79,7 +79,8 @@ def sandbox_spend(
     line: dict[str, Any] = {"provider": provider, "seconds": round(seconds, 1), "cpus": cpus,
                             "memory_gib": round(memory_mb / 1024, 3) if memory_mb else None}
     disk_mb = storage_mb or (rate.default_disk_mb if rate else None)
-    if rate and rate.disk_gib_second:
+    # Disk on the line where it is priced, and wherever it is known with no rates: an unpriced line keeps its whole size.
+    if (rate and rate.disk_gib_second) or (rate is None and disk_mb):
         line["disk_gib"] = round(disk_mb / 1024, 3) if disk_mb else None
     if gpus:
         line.update(gpus=gpus, gpu_type=gpu_type)
