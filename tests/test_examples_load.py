@@ -36,6 +36,7 @@ _TOOL_ROW = {
 }
 # A row of each example's source, by the example's name.
 ROWS = {
+    "gsm8k-5": _GSM8K,
     "gsm8k-20": _GSM8K,
     "gsm8k-terminal": _GSM8K,
     "gsm8k-tools": _GSM8K,

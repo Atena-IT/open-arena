@@ -12,8 +12,8 @@ cp .env.template .env
 # 2. Check the configs.
 openarena check configs
 
-# 3. Run the example evaluation: 20 GSM8K rows on a local Ollama model
-#    (`ollama pull qwen3.8:27b-mlx`, or change `smoke` to `gpt-4o-mini` with OPENAI_API_KEY).
+# 3. Run the example evaluation: 5 GSM8K rows on a local Ollama model
+#    (`ollama pull qwen2.5:3b`, or change `smoke` to `gpt-4o-mini` with OPENAI_API_KEY).
 openarena evaluations run smoke
 
 # 4. Rank the results.

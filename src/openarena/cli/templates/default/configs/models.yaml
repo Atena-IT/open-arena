@@ -11,13 +11,13 @@
 #     description: ...
 #     tags: [...]                # labels for browsing
 models:
-  qwen38:
-    model: ollama/qwen3.8:27b-mlx     # a local Ollama, no API key needed
+  qwen25:
+    model: ollama/qwen2.5:3b           # a local Ollama, no API key needed; 1.9 GB, runs on a CPU
     type: llm
-    description: Qwen 3.8 27B (MLX) served by a local Ollama, no API key needed.
+    description: Qwen 2.5 3B served by a local Ollama, no API key needed.
     params:
       temperature: 0
-      supports_reasoning: true         # it thinks natively: a level is sent, and its trace kept
+      max_tokens: 1024                 # caps each answer, so a model caught in a loop stops early
     tags: [local]
   gpt-4o-mini:
     model: openai/gpt-4o-mini          # needs OPENAI_API_KEY

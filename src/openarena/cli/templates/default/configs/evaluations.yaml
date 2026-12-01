@@ -12,8 +12,8 @@
 evaluations:
   smoke:
     description: A first run on the local model.
-    language_models: [qwen38]          # `models` keys
-    datasets: [gsm8k-20]               # `datasets` keys
+    language_models: [qwen25]          # `models` keys
+    datasets: [gsm8k-5]                # `datasets` keys
     batch_size: 4
   harbor:
     description: Harbor tasks and terminal rows, the agent driven by the hosted baseline.

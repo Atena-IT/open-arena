@@ -20,7 +20,7 @@
 
 [![Tests](https://github.com/Atena-IT/open-arena/actions/workflows/tests.yml/badge.svg)](https://github.com/Atena-IT/open-arena/actions/workflows/tests.yml)
 [![Docs](https://github.com/Atena-IT/open-arena/actions/workflows/docs.yml/badge.svg)](https://atena-it.github.io/open-arena/)
-![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)
+![Python 3.12 to 3.14](https://img.shields.io/badge/python-3.12%20to%203.14-blue.svg)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-green.svg)](https://github.com/Atena-IT/open-arena/blob/main/LICENSE)
 
 </div>
@@ -65,18 +65,21 @@ the last one.
 ## Quickstart
 
 ```shell
-uv tool install "git+https://github.com/Atena-IT/open-arena"
+uv tool install --python 3.12 "git+https://github.com/Atena-IT/open-arena"  # 3.12 to 3.14; not 3.15 yet
 
 openarena init my-arena && cd my-arena
 cp .env.template .env                # the keys your models need
 openarena check configs              # every registry: problems, lines, fixes
-openarena evaluations run smoke      # 20 GSM8K questions, results in .open-arena/smoke/
+openarena evaluations run smoke      # 5 GSM8K questions, results in .open-arena/smoke/
 openarena leaderboards run overall   # rank every finished run
 ```
 
-`smoke` runs a model on a local [Ollama](https://ollama.com)
-(`ollama pull qwen3.8:27b-mlx`); point it at `gpt-4o-mini` in
-`configs/evaluations.yaml` to use `OPENAI_API_KEY` instead.
+`smoke` runs a small model on a local [Ollama](https://ollama.com)
+(`ollama pull qwen2.5:3b`, 1.9 GB, about a minute on a laptop CPU); point it
+at `gpt-4o-mini` in `configs/evaluations.yaml` to use `OPENAI_API_KEY`
+instead. openarena runs on macOS and Linux; on Windows, run it inside WSL2.
+The [quickstart](https://atena-it.github.io/open-arena/) has the steps for
+each system.
 
 ## A workspace
 
@@ -132,15 +135,15 @@ The dataset the `smoke` evaluation runs, as `init` writes it:
 ```yaml
 # configs/datasets.yaml
 datasets:
-  gsm8k-20:
+  gsm8k-5:
     type: huggingface
-    description: Grade-school math word problems, GSM8K test split, 20 rows.
+    description: Grade-school math word problems, GSM8K test split, 5 rows.
     tags: [math, reasoning]
     config:
       path: openai/gsm8k
       name: main
       split: test
-      limit: 20
+      limit: 5
       batch_size: 4
       # Jinja2 over the row's columns, each rendering to the JSON its schema describes.
       input_template: '{"question": {{ question | tojson }}}'

@@ -25,6 +25,6 @@ leaderboards:
     title: Math, quality only
     description: Grade-school math, the reward alone decides.
     tags: [math]
-    datasets: [gsm8k-20]
+    datasets: [gsm8k-5]
     shares:
       reward: 100

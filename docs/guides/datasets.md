@@ -929,7 +929,7 @@ asked, as an extra named after the provider:
 | all of the above | `all` | every one |
 
 ```shell
-uv tool install "openarena[langfuse] @ git+https://github.com/Atena-IT/open-arena"
+uv tool install --python 3.12 "openarena[langfuse] @ git+https://github.com/Atena-IT/open-arena"
 uv add "openarena[langfuse]"          # in a project
 ```
 

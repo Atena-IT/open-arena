@@ -86,9 +86,9 @@ dataset, the dataset names a reward, and the leaderboard scopes the dataset.
 
 ```yaml
 models:
-  qwen38:
-    model: ollama/qwen3.8:27b-mlx
-    params: {temperature: 0}
+  qwen25:
+    model: ollama/qwen2.5:3b
+    params: {temperature: 0, max_tokens: 1024}
   gpt-4o-mini:
     model: openai/gpt-4o-mini
     params: {temperature: 0}
@@ -120,7 +120,7 @@ datasets:
 
 evaluations:
   math-compare:
-    language_models: [qwen38, gpt-4o-mini]
+    language_models: [qwen25, gpt-4o-mini]
     datasets: [gsm8k-20]
 
 leaderboards:
