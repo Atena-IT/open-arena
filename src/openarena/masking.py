@@ -29,7 +29,7 @@ MASK = "***"
 # Environment variables whose values are secrets, by name, matched on whole `_` segments (not AUTHOR, KEYCLOAK_URL,
 # PASSTHROUGH). The weaker words only as the last segment, so AUTH_MODE or KEY_FILE stay readable; PGPASSWORD glued on.
 _SECRET_NAME = re.compile(
-    r"(?:^|_)(?:TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|API_?KEY|DSN)(?:_|$)"
+    r"(?:^|_)(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|(?:API|PRIVATE|ENCRYPTION)_?KEY|DSN)(?:_|$)"
     r"|(?:^|_)(?:KEY|AUTH|PASS)$|_PWD$|PASSW(?:OR)?D$",
     re.I,
 )

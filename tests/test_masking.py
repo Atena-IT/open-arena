@@ -96,6 +96,10 @@ def test_a_secret_name_is_a_whole_segment():
         "GOOGLE_APPLICATION_CREDENTIALS",
         "NPM_AUTH",
         "SMTP_PASS",
+        "GPG_PASSPHRASE",
+        "SSH_KEY_PASSPHRASE",
+        "ENCRYPTION_KEY_B64",
+        "PRIVATE_KEY_PEM",
     }
     ordinary = {
         "AUTHOR",
