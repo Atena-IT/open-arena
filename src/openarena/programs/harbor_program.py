@@ -51,6 +51,7 @@ agent ran (`agent_version`): what the app's trial viewer reads. The task folder 
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -825,7 +826,7 @@ class HarborTask(Module):
             self.first_failure = self.first_failure or str(e) or type(e).__name__
             self._record({**line, "status": "failed", "error": str(e), "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {})})
             if result is not None:
-                self._trace(space / "trials" / name, result, line, error=str(e) or type(e).__name__)
+                await asyncio.to_thread(self._trace, space / "trials" / name, result, line, error=str(e) or type(e).__name__)
             return None
         finally:
             shutil.rmtree(task, ignore_errors=True)
@@ -839,7 +840,8 @@ class HarborTask(Module):
             **({"rewards": predicted["rewards"]} if predicted.get("rewards") else {}),
             "seconds": round(time.monotonic() - began, 1), **({"error": said} if said else {}), **_usage(result),
         })
-        self._trace(space / "trials" / name, result, {**line, "steps": len(predicted.get("steps") or [])}, rewards=predicted.get("rewards"), answer=predicted.get("answer"))
+        # Off the loop (it waits for MLflow's uploads), and awaited: the call's span, and the root's, end after it.
+        await asyncio.to_thread(self._trace, space / "trials" / name, result, {**line, "steps": len(predicted.get("steps") or [])}, rewards=predicted.get("rewards"), answer=predicted.get("answer"))
         return JsonDataModel(json=predicted, schema=OUTPUT_SCHEMA, name=self.name)
 
     def _trace(self, trial_dir: Path, result, line: dict[str, Any], rewards: dict[str, float] | None = None, **kwargs) -> None:

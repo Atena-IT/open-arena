@@ -457,6 +457,27 @@ def test_the_traces_cost_counts_every_step_however_late_mlflow_uploads_them(harb
     assert round(harbor_call.info.cost["total_cost"], 9) == 0.064
 
 
+def test_a_call_sampling_left_out_still_gets_its_summary():
+    from opentelemetry.trace import INVALID_SPAN_CONTEXT, NonRecordingSpan
+    from synalinks.src.modules.module import _CURRENT_CALL_ID
+
+    # With OTEL_TRACES_SAMPLER=always_off the OtelHook holds spans that record nothing, not even their parent.
+    otel._SPANS["unsampled-call"] = (NonRecordingSpan(INVALID_SPAN_CONTEXT), None, "invoke_workflow", True)
+    token = _CURRENT_CALL_ID.set("unsampled-call")
+    try:
+        atif.trace_output({"answer": "Done."}, [])
+        assert otel.OWN_OUTPUTS["unsampled-call"] == {"answer": "Done."}
+    finally:
+        _CURRENT_CALL_ID.reset(token)
+        otel._SPANS.pop("unsampled-call")
+        otel.OWN_OUTPUTS.pop("unsampled-call", None)
+
+
+def test_tracing_a_calls_output_never_raises(monkeypatch):
+    monkeypatch.setattr(atif, "_Cleaner", None)  # anything that breaks inside
+    atif.trace_output({"answer": "Done."}, [])
+
+
 def test_a_summary_is_kept_only_for_a_call_the_otel_hook_traces():
     from synalinks.src.modules.module import _CURRENT_CALL_ID
 

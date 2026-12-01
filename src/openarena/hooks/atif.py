@@ -548,8 +548,16 @@ def trace_output(summary: dict[str, Any], secrets: list[str]) -> None:
     A Harbor call's output is the whole trajectory, unmasked, and so is the program's
     around it (a Harbor program is its one task): the Monitor and the OtelHook would
     export it as each call's output. MLflow takes this one through the `own_outputs`
-    span processor, the destinations through `hooks.otel.OWN_OUTPUTS`.
+    span processor, the destinations through `hooks.otel.OWN_OUTPUTS`. Never raises:
+    tracing never costs the row.
     """
+    try:
+        _trace_output(summary, secrets)
+    except Exception as e:  # noqa: BLE001
+        log.warning("The call's output could not be traced: %s", e)
+
+
+def _trace_output(summary: dict[str, Any], secrets: list[str]) -> None:
     from synalinks.src.hooks.monitor import _GLOBAL_SPANS_REGISTRY
     from synalinks.src.modules.module import _CURRENT_CALL_ID
 
@@ -563,18 +571,19 @@ def trace_output(summary: dict[str, Any], secrets: list[str]) -> None:
         # Registered here, not once: MLflow drops its span processors whenever its tracking URI changes (the Monitor sets it).
         if own_outputs not in (processors := get_config().span_processors):
             mlflow.tracing.configure(span_processors=[*processors, own_outputs])
-        spans = {(s.trace_id, s.span_id): s for s in list(_GLOBAL_SPANS_REGISTRY.values())}
+        spans = {(s.trace_id, s.span_id): s for s in list(_GLOBAL_SPANS_REGISTRY.values()) if s.span_id}  # a no-op span has no id
         span = mlflow_parent
         while span is not None:
             span.set_attribute(OWN_OUTPUT, summary)
             span = spans.get((span.trace_id, span.parent_id))
     # Only for calls the OtelHook traces, which takes each back at its call's end: else it would stay for good.
-    calls = {(e[0].context.trace_id, e[0].context.span_id): c for c, e in list(otel._SPANS.items())}
+    # A span sampling left out records nothing, not even its parent: the walk stops there.
+    calls = {(s.context.trace_id, s.context.span_id): c for c, (s, *_) in list(otel._SPANS.items()) if s.is_recording()}
     call_id = _CURRENT_CALL_ID.get()
     while call_id in otel._SPANS:
         otel.OWN_OUTPUTS[call_id] = summary
         span = otel._SPANS[call_id][0]
-        call_id = calls.get((span.context.trace_id, span.parent.span_id)) if span.parent else None
+        call_id = calls.get((span.context.trace_id, span.parent.span_id)) if span.is_recording() and span.parent else None
 
 
 def own_outputs(span) -> None:
