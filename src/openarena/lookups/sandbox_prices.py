@@ -84,9 +84,11 @@ def sandbox_spend(
     if gpus:
         line.update(gpus=gpus, gpu_type=gpu_type)
     gpu = (gpu_type or "").strip().lower()
+    # A provider whose every rate is 0 (the local Docker) is free, whatever the sandbox holds, GPUs included.
+    free = rate is not None and not (rate.vcpu_second or rate.gib_second or rate.disk_gib_second or rate.gpu_second)
     why = (
         f"no rates for {provider}" if rate is None
-        else f"no price for {gpus} GPU of type {gpu_type or 'any'} on {provider}" if gpus and gpu not in rate.gpu_second
+        else f"no price for {gpus} GPU of type {gpu_type or 'any'} on {provider}" if gpus and not free and gpu not in rate.gpu_second
         else "the sandbox's size is not known" if (
             (rate.vcpu_second and not cpus) or (rate.gib_second and not memory_mb) or (rate.disk_gib_second and not disk_mb)
         )
@@ -98,6 +100,6 @@ def sandbox_spend(
         return {**line, "usd": None, "unpriced": True, "why": why}
     usd = seconds * (
         (cpus or 0) * rate.vcpu_second + (memory_mb or 0) / 1024 * rate.gib_second
-        + (disk_mb or 0) / 1024 * rate.disk_gib_second + (gpus * rate.gpu_second[gpu] if gpus else 0)
+        + (disk_mb or 0) / 1024 * rate.disk_gib_second + (gpus * rate.gpu_second[gpu] if gpus and not free else 0)
     )
     return {**line, "usd": round(usd, 8)}

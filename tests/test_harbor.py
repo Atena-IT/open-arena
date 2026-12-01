@@ -2255,6 +2255,8 @@ def test_a_sandbox_is_priced_on_any_provider_the_rates_know_disk_and_gpus_includ
     unsized = sandbox_spend("runloop", 60, None, None)
     assert (unsized["usd"], unsized["why"], unsized["rates"]) == (None, "the sandbox's size is not known", "runloop@2026-12-01")
     assert sandbox_spend("runloop", 60, 2, 4096, storage_mb=10240)["usd"] == pytest.approx(60 * (2 * 0.00003 + 4 * 0.000007 + 10 * 0.0000000951))
+    # The local Docker costs nothing, a GPU task's included.
+    assert sandbox_spend("docker", 60, 2, 2048, gpus=1, gpu_type="H100")["usd"] == 0
     # E2B and Docker read as before: no disk or GPU fields on their lines.
     assert set(sandbox_spend("e2b", 60, 1, 1024)) == {"provider", "seconds", "cpus", "memory_gib", "rates", "usd"}
     # A run names it as a metric like any other, a cost: better lower.
