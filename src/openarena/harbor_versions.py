@@ -85,8 +85,13 @@ globals().update({_attr(agent): cls for agent, cls in CLASSES.items()})
 
 
 def agent_path(agent: str) -> str:
-    """What a trial names for `agent`: the class here for a built-in agent Harbor installs, else `agent` as written."""
-    return f"{__name__}:{_attr(agent)}" if agent in CLASSES else agent
+    """What a trial names for `agent`: the class here for a built-in agent Harbor installs, the engine's ACP runner for an
+    ACP registry agent (`run_trial` hands it the id), else `agent` as written."""
+    from openarena.config.entries import agent_kind
+
+    if agent in CLASSES:
+        return f"{__name__}:{_attr(agent)}"
+    return "openarena.harbor_agents:Acp" if agent_kind(agent) == "acp" else agent
 
 
 def version_line(requested: str | None, origin: str | None, agent_dir: Path) -> dict[str, Any]:

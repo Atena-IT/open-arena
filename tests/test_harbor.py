@@ -376,7 +376,9 @@ def test_a_trial_hands_harbor_the_agents_name_version_and_environment(tmp_path, 
         )
     )
     assert out == "done"
-    assert (seen["agent"].name, seen["agent"].env, seen["agent"].kwargs) == ("acp:gemini@0.4.1", {"GEMINI_FLAG": "1"}, {"version": "x"})
+    assert (seen["agent"].name, seen["agent"].env, seen["agent"].kwargs) == (
+        "openarena.harbor_agents:Acp", {"GEMINI_FLAG": "1"}, {"version": "x", "registry_spec": "gemini@0.4.1"}
+    )
     # A class whose module is not allowed never reaches Harbor, whoever calls the trial.
     monkeypatch.delenv(ALLOWED, raising=False)
     with pytest.raises(ValueError, match="does not allow"):
@@ -413,7 +415,7 @@ def test_a_trial_says_which_version_was_asked_for_and_which_ran(monkeypatch, tmp
     # A built-in agent Harbor installs runs as the engine's class, the same agent; the others as named.
     cls = AgentFactory.get_agent_class_from_config(AgentConfig(name=agent_path("claude-code")))
     assert issubclass(cls, Detects) and issubclass(cls, ClaudeCode) and cls.name() == "claude-code"
-    assert [agent_path(a) for a in ("terminus-2", "acp:claude-acp", "pkg.mod:Agent")] == ["terminus-2", "acp:claude-acp", "pkg.mod:Agent"]
+    assert [agent_path(a) for a in ("terminus-2", "acp:claude-acp", "pkg.mod:Agent")] == ["terminus-2", "openarena.harbor_agents:Acp", "pkg.mod:Agent"]
 
     # After its setup the agent's version command runs, pinned or not, and what it says is written down.
     class Installed:
@@ -747,6 +749,47 @@ def test_hermes_installs_where_the_trial_runs_it_and_lets_the_command_decide(
     assert issubclass(cls, Hermes) and cls.name() == "hermes"
 
 
+def test_an_acp_agent_runs_on_the_sdk_its_runner_needs_with_its_models_key(monkeypatch, tmp_path):
+    # Harbor 0.27 installs the newest ACP SDK, whose 1.x fails its runner's import, and hands an ACP agent no key.
+    import asyncio
+    import re
+
+    from harbor.agents.factory import AgentFactory
+    from harbor.trial.trial import Trial
+    from openarena.harbor_agents import ACP_SDK, Acp
+    from openarena.programs import harbor_program
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    agent = Acp(logs_dir=tmp_path, model_name="openrouter/anthropic/claude-haiku-4.5", registry_spec="opencode@1.2.3")
+    for kind in ("npx", "uvx", "binary"):
+        installs = re.findall(r"pip install --python \S+ (\S+)", agent._build_dependencies_command(kind))
+        assert installs[0] == ACP_SDK and "agent-client-protocol" not in installs
+    assert agent.extra_env["OPENROUTER_API_KEY"] == "sk-or-test"
+    # Another provider's key stays out, and a key the trial already set is kept.
+    assert "OPENROUTER_API_KEY" not in Acp(logs_dir=tmp_path, model_name="anthropic/claude-haiku-4.5", registry_spec="x").extra_env
+    kept = Acp(logs_dir=tmp_path, model_name="openrouter/x/y", registry_spec="x", extra_env={"OPENROUTER_API_KEY": "own"})
+    assert kept.extra_env["OPENROUTER_API_KEY"] == "own"
+
+    # A trial of `acp:<id>[@version]` runs the engine's class, handed the id.
+    seen = {}
+
+    class Ran:
+        async def run(self):
+            return "result"
+
+    async def create(config):
+        seen["config"] = config
+        return Ran()
+
+    monkeypatch.setattr(Trial, "create", staticmethod(create))
+    monkeypatch.setattr(harbor_program, "sandbox", lambda name=None: "docker")
+    (tmp_path / "task").mkdir()
+    asyncio.run(harbor_program.run_trial(tmp_path / "task", tmp_path / "trials", "t", "acp:opencode@1.2.3", "openrouter/x/y"))
+    config = seen["config"].agent
+    assert AgentFactory.get_agent_class_from_config(config) is Acp and config.kwargs["registry_spec"] == "opencode@1.2.3"
+
+
 def test_harbor_agents_are_for_harbor_0_27():
     # On a bump, check each fix again against the new Harbor, then move this pin:
     # - openarena.harbor_agents.SweAgent: Harbor 0.27 neither commits a task folder for SWE-agent (harbor-framework/harbor#3713),
@@ -754,6 +797,8 @@ def test_harbor_agents_are_for_harbor_0_27():
     # - openarena.harbor_agents.OpenCode: Harbor 0.27 runs `opencode run ... | tee` under pipefail and fails a finished run
     #   on OpenCode's exit 1;
     # - openarena.harbor_hermes.Hermes: Harbor 0.27 installs Hermes from `main` and checks it with `hermes version`, gone;
+    # - openarena.harbor_agents.Acp: Harbor 0.27 installs its ACP runner's SDK unpinned (1.x fails the runner's import of
+    #   `text_block`) and hands an ACP agent no key;
     # - openarena.harbor_versions: Harbor 0.27 reads the version after an install only when none was pinned
     #   (`BaseInstalledAgent.setup`); drop the module once it reads a pinned install too.
     from importlib.metadata import version

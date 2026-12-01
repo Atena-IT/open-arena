@@ -1,19 +1,24 @@
 # License Apache 2.0: (c) 2026 Atena-Reply
 
-"""Harbor 0.27's SWE-agent and OpenCode, fixed for the arena's tasks, and the providers Harbor hands Goose and Cline.
+"""Harbor 0.27's SWE-agent, OpenCode and ACP runner, fixed for the arena's tasks, and the providers Harbor hands Goose and Cline.
 
 Harbor 0.27 runs SWE-agent on the task's working directory as a repository it resets, which an arena task's folder
 rarely is; it reads one trajectory file at most, asks `pip show swe-agent` for the version and leaves SWE-agent 1.x's
-usage unread. It fails an OpenCode run that finished, on the exit code OpenCode gives it. `run_trial` runs these classes
+usage unread. It fails an OpenCode run that finished, on the exit code OpenCode gives it. Its ACP runner fails to start
+on the SDK it installs, and its ACP agent gets no key for the model it drives. `run_trial` runs these classes
 instead of Harbor's (`OWN_AGENTS`). `test_harbor_agents_are_for_harbor_0_27`
 fails on any other Harbor, so a bump has to check each fix again.
 """
 
 import json
 import math
+import os
 import re
 from pathlib import Path
 
+from harbor.agents.agent_auth_resolution import _PROVIDER_ALIASES
+from harbor.agents.agent_auth_resolution import PROVIDERS as HARBOR_ACCESS
+from harbor.agents.installed.acp import AcpAgent as HarborAcp
 from harbor.agents.installed.base import NonZeroAgentExitCodeError
 from harbor.agents.installed.cline.cline import ClineCli as HarborCline
 from harbor.agents.installed.hermes import _NATIVE_PROVIDERS as HERMES_NATIVE
@@ -140,6 +145,37 @@ class OpenCode(HarborOpenCode):
                 raise
             self.logger.warning(f"OpenCode exited {result.return_code} after a finished run: taken as done")
             return result
+
+
+# The ACP SDK Harbor 0.27's runner (`acp_runner.py`) is written against: 1.0 dropped `text_block`, which it imports.
+ACP_SDK = "agent-client-protocol==0.12.1"
+
+
+def provider_key(model: str | None) -> tuple[str, str] | None:
+    """The variable holding the key of `model`'s provider (a `provider/model` id) in the arena's environment, and its
+    value, as Harbor names the provider (`google` is `gemini`); None when none is set."""
+    prefix = (model or "").split("/", 1)[0]
+    access = HARBOR_ACCESS.get(_PROVIDER_ALIASES.get(prefix, prefix))
+    names = access.api_key_candidate_names if access else []
+    return next(((name, os.environ[name]) for name in names if os.environ.get(name)), None)
+
+
+class Acp(HarborAcp):
+    # Harbor 0.27 installs its runner's SDK unpinned, and every release since 1.0 fails the runner's import: it is pinned
+    # to the last 0.x. Harbor hands an ACP agent no key (`MODEL_CONNECTION` is None), so the agent could not call the
+    # model it drives: the key of the model's provider is handed to it, as Harbor hands one to its own agents.
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if key := provider_key(self.model_name):
+            self._extra_env.setdefault(*key)
+
+    def _build_dependencies_command(self, kind):
+        command, pinned = re.subn(
+            r"(pip install --python \S+) agent-client-protocol$", rf"\1 {ACP_SDK}", super()._build_dependencies_command(kind), flags=re.M
+        )
+        if pinned != 1:
+            raise RuntimeError("Harbor's ACP runner install changed: check the SDK it needs (openarena.harbor_agents.ACP_SDK)")
+        return command
 
 
 class SweAgent(HarborSweAgent):
