@@ -8,6 +8,9 @@ usage unread. It fails an OpenCode run that finished, on the exit code OpenCode 
 on the SDK it installs, and its ACP agent gets no key for the model it drives. `run_trial` runs these classes
 instead of Harbor's (`OWN_AGENTS`). `test_harbor_agents_are_for_harbor_0_27`
 fails on any other Harbor, so a bump has to check each fix again.
+
+This is the one module that reaches Harbor's private names (`HARBOR_PRIVATE`, each with the upstream change that would
+make it public or unneeded); the rest of the engine goes through it. Removing a fix once Harbor ships it is one change here.
 """
 
 import json
@@ -24,6 +27,55 @@ from harbor.agents.installed.hermes import _NATIVE_PROVIDERS as HERMES_NATIVE
 from harbor.agents.installed.hermes import _OPENAI_COMPATIBLE_PROVIDERS as HERMES_COMPATIBLE
 from harbor.agents.installed.opencode import OpenCode as HarborOpenCode
 from harbor.agents.installed.swe_agent import SweAgent as HarborSweAgent
+
+# Every private name of Harbor 0.27 the engine reaches, from this module only: what it serves, and where upstream it lives
+# (the v0.27.0 source; the fix to propose is drafted under ABC-254, never filed without the user's go). A name Harbor makes
+# public, or a fix it ships, leaves this table and its use here. `test_harbor_agents_are_for_harbor_0_27` checks each still exists.
+_V027 = "https://github.com/harbor-framework/harbor/blob/v0.27.0/src/harbor"
+HARBOR_PRIVATE: dict[str, tuple[str, str]] = {
+    "harbor.agents.installed.base:BaseInstalledAgent._exec": (
+        "OpenCode: exit 1 after a finished run, failed under pipefail (harbor#4277)", f"{_V027}/agents/installed/base.py#L1044"),
+    "harbor.agents.installed.base:BaseInstalledAgent._classify_exec_error": (
+        "OpenCode: the command's output, read back in `_exec`", f"{_V027}/agents/installed/base.py#L1006"),
+    "harbor.agents.installed.swe_agent:SweAgent._find_trajectory_file": (
+        "SWE-agent: the newest trajectory, where Harbor asserts one at most", f"{_V027}/agents/installed/swe_agent.py#L589"),
+    "harbor.agents.installed.acp:AcpAgent._build_dependencies_command": (
+        "ACP runner: its SDK pinned to the last 0.x", f"{_V027}/agents/installed/acp.py#L648"),
+    "harbor.agents.base:BaseAgent._extra_env": (
+        "ACP agent: the key of the model it drives", f"{_V027}/agents/base.py#L172"),
+    "harbor.agents.installed.hermes:_NATIVE_PROVIDERS": ("Hermes: the providers it calls", f"{_V027}/agents/installed/hermes.py#L46"),
+    "harbor.agents.installed.hermes:_OPENAI_COMPATIBLE_PROVIDERS": (
+        "Hermes: the providers it reaches through their OpenAI-compatible endpoint", f"{_V027}/agents/installed/hermes.py#L57"),
+    "harbor.agents.installed.base:BaseInstalledAgent._version": (
+        "Hermes: the branch or tag a trial asked for", f"{_V027}/agents/installed/base.py#L737"),
+    "harbor.agents.installed.hermes:Hermes._version_was_pinned": (
+        "Hermes: whether a trial asked for a version", f"{_V027}/agents/installed/hermes.py#L256"),
+    "harbor.environments.factory:_ENVIRONMENT_REGISTRY": (
+        "Sandboxes: the pip extra a provider's SDK comes with", f"{_V027}/environments/factory.py#L33"),
+    "harbor.environments.e2b:_HAS_E2B": (
+        "Sandboxes: whether a provider's SDK imports (every provider module's `_HAS_*`)", f"{_V027}/environments/e2b.py#L89"),
+}
+
+
+def asked_version(agent) -> str | None:
+    """The version a trial's config asked of an installed agent (a branch, tag or release), or None: its own pin applies."""
+    return agent._version if agent._version_was_pinned else None
+
+
+def pip_extra(sandbox: str) -> str | None:
+    """Harbor's pip extra for sandbox provider `sandbox` (`e2b` for E2B), or None: one that needs none, or no such provider."""
+    from harbor.environments.factory import _ENVIRONMENT_REGISTRY
+
+    return next((e.pip_extra for t, e in _ENVIRONMENT_REGISTRY.items() if t.value == sandbox), None)
+
+
+def sdk_flags(cls) -> list[bool]:
+    """The `_HAS_*` flags of the modules behind a sandbox provider's class: each says whether an SDK it needs imports."""
+    import sys
+
+    modules = {sys.modules[base.__module__] for base in cls.__mro__}
+    return [value for module in modules for key, value in vars(module).items() if key.startswith("_HAS_")]
+
 
 # The providers Harbor 0.27 hands to Goose without a `model_api` option the arena does not pass, as Harbor names them
 # (`gemini`, which it passes to Goose as `google`).
