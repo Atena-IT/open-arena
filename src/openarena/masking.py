@@ -33,13 +33,18 @@ _SECRET_NAME = re.compile(
     r"|(?:^|_)(?:KEY|AUTH|PASS)$|_PWD$|PASSW(?:OR)?D$",
     re.I,
 )
-# A URL's userinfo password (group 2) in free text, in RFC 3986's characters bar the quote, so a JSON or code string
-# ends it: a password with `#`, `?` or `/` in it is found through the variable that holds it (`_VALUE_URL_PASSWORD`).
+# A URL's userinfo password (group 2) in free text, in RFC 3986's characters; an apostrophe only between word
+# characters (`o'brien`), so a quote that closes a JSON or code string ends it. A password with `#`, `?` or `/`
+# in it is found through the variable that holds it (`_VALUE_URL_PASSWORD`).
+_APOSTROPHE = r"(?<=\w)'(?=\w)"
 _URL_PASSWORD = re.compile(
-    r"(\b[a-z][a-z0-9+.-]*://[\w.~%!$&()*+,;=-]*:)([\w.~%!$&()*+,;=:@-]+)(?=@)", re.I
+    rf"(\b[a-z][a-z0-9+.-]*://(?:[\w.~%!$&()*+,;=-]|{_APOSTROPHE})*:)((?:[\w.~%!$&()*+,;=:@-]|{_APOSTROPHE})+)(?=@)",
+    re.I,
 )
 # A variable's whole value that is a URL with a password: all between the user's colon and the last `@`, whatever it holds.
 _VALUE_URL_PASSWORD = re.compile(r"\s*[a-z][a-z0-9+.-]*://[^/:@\s]*:(\S+)@[^@\s]*", re.I)
+# How deep in JSON a secret is looked for: its own spelling and up to three levels of escaping.
+_JSON_DEPTH = 4
 # A named secret shorter than this is left alone: replaced wherever it appears, it would mask ordinary words.
 _SECRET_MIN = 8
 
@@ -70,8 +75,11 @@ def mask(text: str, secrets: Iterable[str] = ()) -> str:
     for secret in secrets:
         # A short URL password (`:password@`) keeps the URL's colon and `@` around its mask.
         shown = f":{MASK}@" if len(secret) < _SECRET_MIN + 2 and secret[:1] == ":" and secret[-1:] == "@" else MASK
-        text = text.replace(secret, shown)
-        # As a JSON string spells it too, for a secret with a quote, a backslash or a control character in it.
-        if (escaped := json.dumps(secret)[1:-1]) != secret:
-            text = text.replace(escaped, shown)
+        # As JSON spells it too, once or nested (a message's JSON content inside a span's JSON attribute), for a secret
+        # with a quote, a backslash or a control character in it; the most escaped first, which contains the others.
+        spellings = [secret]
+        while len(spellings) < _JSON_DEPTH and (escaped := json.dumps(spellings[-1])[1:-1]) != spellings[-1]:
+            spellings.append(escaped)
+        for spelling in reversed(spellings):
+            text = text.replace(spelling, shown)
     return _URL_PASSWORD.sub(lambda m: m.group(1) + MASK, text)

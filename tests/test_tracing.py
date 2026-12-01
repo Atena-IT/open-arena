@@ -292,6 +292,24 @@ def test_secrets_in_a_calls_content_are_masked(exported, monkeypatch):
     assert "postgres://arena:***@db/arena" in sent  # the rest of the URL stays readable
 
 
+def test_a_secret_with_a_quote_is_masked_through_both_json_layers_of_a_chat():
+    from synalinks.src.backend import JsonDataModel
+
+    secret = 'pa"ss\\word-0123'
+    spellings = [secret, json.dumps(secret)[1:-1], json.dumps(json.dumps(secret)[1:-1])[1:-1]]
+    # The model's structured answer: JSON as the message's content, inside the span's JSON attribute.
+    answer = JsonDataModel(json={"answer": f"use {secret}"}, schema={"type": "object", "properties": {}})
+    said = otel._masked(otel._content_at_end("chat", [answer], None), (secret,))["gen_ai.output.messages"]
+    assert not any(s in said for s in spellings)
+    assert json.loads(json.loads(said)[0]["parts"][0]["content"]) == {"answer": "use ***"}
+    # A tool call's arguments: a JSON string in the message, inside the span's JSON attribute.
+    call = {"id": "c1", "function": {"name": "login", "arguments": json.dumps({"password": secret})}}
+    inputs = [{"messages": [{"role": "assistant", "tool_calls": [call]}]}]
+    asked = otel._masked(otel._content_at_begin("chat", inputs, {}), (secret,))["gen_ai.input.messages"]
+    assert not any(s in asked for s in spellings)
+    assert json.loads(json.loads(asked)[0]["parts"][0]["arguments"]) == {"password": "***"}
+
+
 def test_outside_use_tracing_nothing_is_sent(exported):
     program = _program()
     asyncio.run(program(Query(question="2 + 2?")))
