@@ -65,7 +65,7 @@ the last one.
 ## Quickstart
 
 ```shell
-uv tool install --python 3.12 "git+https://github.com/Atena-IT/open-arena"  # 3.12 to 3.14; not 3.15 yet
+uv tool install "git+https://github.com/Atena-IT/open-arena"
 
 openarena init my-arena && cd my-arena
 cp .env.template .env                # the keys your models need

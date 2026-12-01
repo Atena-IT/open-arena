@@ -79,17 +79,12 @@ Then install openarena:
 === "As a tool"
 
     ```shell
-    uv tool install --python 3.12 "git+https://github.com/Atena-IT/open-arena"
+    uv tool install "git+https://github.com/Atena-IT/open-arena"
     openarena --help
     ```
 
     `openarena` is then on your `PATH` in any folder. Pick this when you want
     to **use** openarena and keep your workspace wherever you like.
-
-    `--python 3.12` picks the Python the tool runs on, downloaded if you do
-    not have it. Leave it out and uv picks a Python on its own, which can be
-    3.15: there the install stops, because `ladybug`, a dependency of the engine,
-    has no prebuilt package for 3.15 yet and building it needs a compiler.
 
 === "From a clone"
 
