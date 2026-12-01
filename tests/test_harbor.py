@@ -798,7 +798,8 @@ def test_harbor_agents_are_for_harbor_0_27():
     #   on OpenCode's exit 1;
     # - openarena.harbor_hermes.Hermes: Harbor 0.27 installs Hermes from `main` and checks it with `hermes version`, gone;
     # - openarena.harbor_agents.Acp: Harbor 0.27 installs its ACP runner's SDK unpinned (1.x fails the runner's import of
-    #   `text_block`) and hands an ACP agent no key;
+    #   `text_block`) and hands an ACP agent no key; it relies on two private names, `agent_auth_resolution._PROVIDER_ALIASES`
+    #   and `BaseAgent._extra_env` (the env `BaseInstalledAgent` runs with), so check both still exist and mean the same;
     # - openarena.harbor_versions: Harbor 0.27 reads the version after an install only when none was pinned
     #   (`BaseInstalledAgent.setup`); drop the module once it reads a pinned install too.
     from importlib.metadata import version
