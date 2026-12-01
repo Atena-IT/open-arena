@@ -235,6 +235,7 @@ evaluations:
 | `reward_cost` | USD | what the reward's model calls spent: the judge, apart from the model under test |
 | `embedding_cost` | USD | the embedding model's spend, for retrieval datasets |
 | `reward_embedding_cost` | USD | what a reward's embedding calls spent (`cosine_similarity`), apart from the model under test |
+| `sandbox_cost` | USD | what a Harbor cell's sandboxes cost, apart from the model under test: the sum of its trials' `sandbox.usd` |
 
 !!! note "Cost, tokens and latency rank lower first"
     Without `direction:`, a metric measuring what the calls spend (a name
@@ -351,6 +352,7 @@ Each row's trial writes one line to `harbor/trials.jsonl`:
 | `rewards` | what the verifier, or the task's `rewards.yaml`, scored |
 | `error` | why it failed, or why an answered trial stopped short |
 | `seconds`, `input_tokens`, `output_tokens`, `cost_usd` | that row's time and usage |
+| `sandbox` | what the trial's sandbox cost: `provider`, `seconds` (from the environment's setup to the trial's end), `cpus`, `memory_gib` (the run's override, else the task's, else the provider's default), `rates` (the provider and the day its rates were read, `openarena/lookups/sandbox_prices.py`) and `usd`; none for a provider with no rates |
 
 ```shell
 jq -c 'select(.model == "qwen38") | {task, status, rewards, error}' \

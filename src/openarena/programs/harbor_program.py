@@ -47,6 +47,10 @@ Each row's trial keeps its logs under the run's state, `harbor/trials/<trial>/`,
 and a line in `harbor/trials.jsonl` (`TRIALS_LOG`) says which dataset, model
 and question it was, what came of it and why, and which version of the
 agent ran (`agent_version`): what the app's trial viewer reads. The task folder is removed once its trial is done.
+
+What a trial's sandbox cost is on its line too (`sandbox`, `trial_sandbox`): the seconds it lived times
+its CPUs and memory at its provider's rate (`openarena.lookups.sandbox_prices`), with each of those, so it
+can be recomputed. A cell's sandboxes are its `sandbox_cost` metric (`SandboxCost`), beside the models' `cost`.
 """
 
 from __future__ import annotations
@@ -725,6 +729,32 @@ def _usage(result) -> dict[str, Any]:
     return {k: v for k, v in usage.items() if v is not None}
 
 
+def trial_sandbox(result, task: Path) -> dict[str, Any] | None:
+    """What the sandbox of a finished trial of `task` cost (`sandbox_spend`), or None when it cannot be told.
+
+    It lived from the environment's setup to the trial's end, its stop included, which is what the provider
+    bills; the setup also holds a template's first build, a small overcount. Its size is the run's override
+    (OpenHands' memory floor), else what the task's `task.toml` asks for, else the provider's default.
+    """
+    from harbor.models.task.config import TaskConfig
+
+    from openarena.lookups.sandbox_prices import sandbox_spend
+
+    environment = getattr(getattr(result, "config", None), "environment", None)
+    setup = getattr(result, "environment_setup", None)
+    start, end = getattr(setup, "started_at", None) or getattr(result, "started_at", None), getattr(result, "finished_at", None)
+    if environment is None or not (start and end):
+        return None
+    try:
+        asked = TaskConfig.model_validate_toml((task / "task.toml").read_text()).environment
+    except (OSError, ValueError):
+        asked = None
+    cpus = environment.override_cpus or getattr(asked, "cpus", None)
+    memory_mb = environment.override_memory_mb or getattr(asked, "memory_mb", None)
+    provider = str(getattr(environment.type, "value", environment.type))
+    return sandbox_spend(provider, (end - start).total_seconds(), cpus, memory_mb)
+
+
 class HarborTask(Module):
     """Ask each row of an agent the model drives in a sandbox; what the agent did is the output.
 
@@ -763,6 +793,8 @@ class HarborTask(Module):
         self.rows_answered = 0
         self.rows_unanswered = 0
         self.first_failure: str | None = None
+        # What the rows' sandboxes cost so far, USD: `SandboxCost` reads it.
+        self.sandbox_cost = 0.0
         # The agent calls the model itself, not through the framework, so the cell's token and cost metrics would read
         # nothing. This model is never called: each trial's usage is added to its counters (`_book`), which those
         # metrics sum like any program's.
@@ -805,6 +837,7 @@ class HarborTask(Module):
         }
         began = time.monotonic()
         result = None
+        spent: dict[str, Any] = {}
         try:
             if self.spec.get("tasks"):
                 copy_task(Path(str(row.get("path") or "")), task)
@@ -814,6 +847,9 @@ class HarborTask(Module):
                 task, space / "trials", name, line["agent"], self.model, self.spec.get("timeout_sec"), self.agent_kwargs,
                 spec_sandbox(self.spec), self.spec.get("agent_env"),
             )
+            if sandbox := trial_sandbox(result, task):
+                spent = {"sandbox": sandbox}
+                self.sandbox_cost += sandbox["usd"]
             _book(self.language_model, result, space / "trials" / name)
             predicted = prediction(space / "trials" / name, result, self.spec.get("answer_file"), bool(self.spec.get("tasks")))
             # A task scored by the arena's reward system: its tests collected the answer, its reward scores it here.
@@ -828,7 +864,7 @@ class HarborTask(Module):
             log.warning("Harbor task for %s answered nothing: %s", self.model, e)
             self.rows_unanswered += 1
             self.first_failure = self.first_failure or str(e) or type(e).__name__
-            self._record({**line, "status": "failed", "error": str(e), "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {})})
+            self._record({**line, "status": "failed", "error": str(e), "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {}), **spent})
             if result is not None:
                 await asyncio.to_thread(self._trace, space / "trials" / name, result, line, error=str(e) or type(e).__name__)
             return None
@@ -842,7 +878,7 @@ class HarborTask(Module):
         self._record({
             **line, "status": "answered", "answer": predicted["answer"][:MAX_QUESTION], "steps": len(predicted.get("steps") or []),
             **({"rewards": predicted["rewards"]} if predicted.get("rewards") else {}),
-            "seconds": round(time.monotonic() - began, 1), **({"error": said} if said else {}), **_usage(result),
+            "seconds": round(time.monotonic() - began, 1), **({"error": said} if said else {}), **_usage(result), **spent,
         })
         # Off the loop (it waits for MLflow's uploads), and awaited: the call's span, and the root's, end after it.
         await asyncio.to_thread(self._trace, space / "trials" / name, result, {**line, "steps": len(predicted.get("steps") or [])}, rewards=predicted.get("rewards"), answer=predicted.get("answer"))
@@ -892,6 +928,31 @@ class NoAnswerGuard(synalinks.callbacks.Callback):
         if unanswered and not answered:
             first = next((t.first_failure for t in self.tasks if t.first_failure), None)
             raise FailedTrialError(f"none of the {unanswered} Harbor task(s) got an answer; the first: {first}")
+
+
+class SandboxCost(synalinks.metrics.ProgramOperationalMetric):
+    """USD the program's Harbor sandboxes cost while its rows ran: each trial's seconds times its CPUs and memory at
+    its provider's rate (`trial_sandbox`). 0 for a program with no Harbor task, and for one on the local Docker.
+    """
+
+    def __init__(self, name="sandbox_cost"):
+        super().__init__(name=name)
+        self._tasks: list[HarborTask] = []
+        self._baseline = 0.0
+
+    def bind_program(self, program):
+        self._tasks = [m for m in program._flatten_modules() if isinstance(m, HarborTask)]
+        super().bind_program(program)
+
+    def _spent(self) -> float:
+        return sum(t.sandbox_cost for t in getattr(self, "_tasks", []))
+
+    def _snapshot(self):
+        super()._snapshot()
+        self._baseline = self._spent()
+
+    def result(self):
+        return float(self._spent() - self._baseline)
 
 
 def no_answer_guard(program) -> NoAnswerGuard | None:

@@ -51,7 +51,7 @@ from openarena.lookups.prices import ensure_priced  # noqa: E402
 from openarena import telemetry  # noqa: E402
 from openarena.run_prices import RunPrices, judge_keys  # noqa: E402
 from openarena.programs import build_a2a, build_agent, build_embedding, build_harbor, build_program, build_tools  # noqa: E402
-from openarena.programs.harbor_program import no_answer_guard  # noqa: E402
+from openarena.programs.harbor_program import SandboxCost, no_answer_guard  # noqa: E402
 from openarena.programs.a2a_program import A2aAgent  # noqa: E402
 from synalinks.src.modules.module import release_resource  # noqa: E402
 from openarena.programs.agent_program import McpToolsUnavailable  # noqa: E402
@@ -71,8 +71,9 @@ class SweepCancelled(keras_tuner.errors.FatalError):
 # What a cell has spent so far, forwarded with every batch so a run page can
 # show where the money goes while it goes: the cost metrics (USD, cumulative
 # over the cell, as the framework counts them) and the tokens behind them.
-# A reward's embedding calls (a similarity reward) are counted apart, as `reward_embedding_cost`.
-USAGE_METRICS = ("cost", "reward_cost", "embedding_cost", "reward_embedding_cost", "input_tokens", "output_tokens")
+# A reward's embedding calls (a similarity reward) are counted apart, as `reward_embedding_cost`; Harbor's
+# sandboxes as `sandbox_cost`.
+USAGE_METRICS = ("cost", "reward_cost", "embedding_cost", "reward_embedding_cost", "sandbox_cost", "input_tokens", "output_tokens")
 
 
 def _usage(logs) -> dict[str, float]:
@@ -435,6 +436,9 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
                 reward,
                 name=entry.alias or key,
             )
+        elif key == "sandbox_cost" and not entry.kwargs:
+            # The engine's own metric: what a Harbor cell's sandboxes cost.
+            instance = SandboxCost()
         elif entry.kwargs:
             # A model with params (`{model, ...params}`) is built here; the framework would read it as a saved config.
             instance = synalinks.metrics.get(

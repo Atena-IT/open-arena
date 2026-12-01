@@ -139,7 +139,8 @@ See "From a number to the rows" in the docs page.
 Each row's trial appends one line to `harbor/trials.jsonl`:
 `trial`, `dir`, `dataset`, `model`, `agent`, `task` (task datasets),
 `question`, `status` (`answered` or `failed`), `answer`, `steps`, `rewards`,
-`error`, `seconds`, `input_tokens`, `output_tokens`, `cost_usd`.
+`error`, `seconds`, `input_tokens`, `output_tokens`, `cost_usd`, `sandbox` (the sandbox's
+provider, seconds, CPUs, memory, rate version and `usd`).
 
 ```bash
 jq -c '{model, task, status, rewards, error}' .open-arena/<evaluation>/harbor/trials.jsonl

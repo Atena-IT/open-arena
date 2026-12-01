@@ -2172,3 +2172,90 @@ def test_a_trial_whose_model_never_answered_fails_and_a_cell_of_them_fails_with_
     # One trial that answered and the cell is scored, the unanswered ones at 0.
     assert asyncio.run(task.call(row)).get_json()["answer"] == "hello"
     guard.on_test_end()
+
+
+def test_a_sandbox_costs_its_seconds_times_its_cpus_and_memory_at_its_providers_rate():
+    from openarena.lookups.sandbox_prices import RATES, sandbox_spend
+
+    e2b = RATES["e2b"]
+    hour = sandbox_spend("e2b", 3600, 1, 1024)
+    assert hour["usd"] == pytest.approx(3600 * (e2b.vcpu_second + e2b.gib_second))
+    assert hour["usd"] == pytest.approx(0.0666, abs=1e-4)  # E2B's 1 vCPU / 1 GiB, read 2026-12-01
+    assert hour == {**hour, "provider": "e2b", "seconds": 3600, "cpus": 1, "memory_gib": 1.0, "rates": f"e2b@{e2b.read_on}"}
+    # Twice the CPUs, twice the CPU part; a task that asks for nothing gets the provider's default size.
+    assert sandbox_spend("e2b", 60, 2, 1024)["usd"] == pytest.approx(60 * (2 * e2b.vcpu_second + e2b.gib_second))
+    unsized = sandbox_spend("e2b", 60, None, None)
+    assert (unsized["cpus"], unsized["memory_gib"]) == (e2b.default_cpus, e2b.default_memory_mb / 1024)
+    # The local Docker is free; a provider with no rates is not priced, rather than free.
+    assert sandbox_spend("docker", 600, 2, 2048)["usd"] == 0
+    assert sandbox_spend("modal", 600, 2, 2048) is None
+    # A run names it as a metric like any other, a cost: better lower.
+    from openarena.config.entries import MetricEntry
+    from openarena.evaluate import USAGE_METRICS, _instantiate_metrics
+    from openarena.programs.harbor_program import SandboxCost
+
+    [(alias, metric, direction, _)] = _instantiate_metrics([MetricEntry.model_validate("sandbox_cost")], context="metrics")
+    assert (alias, type(metric), direction) == ("sandbox_cost", SandboxCost, "min")
+    assert "sandbox_cost" in USAGE_METRICS
+
+
+def test_a_trial_records_its_sandboxs_cost_and_the_cell_sums_it(monkeypatch, tmp_path):
+    import asyncio
+    from types import SimpleNamespace
+
+    from harbor.models.trial.config import EnvironmentConfig
+    from harbor.models.trial.result import TimingInfo
+    from harbor.trial.trial import Trial
+    from openarena.lookups.sandbox_prices import RATES
+    from openarena.programs import harbor_program
+    from synalinks.src.backend import JsonDataModel
+
+    start = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+
+    async def create(config):
+        class Ran:
+            async def run(self):
+                logs = Path(config.trials_dir) / config.trial_name / "agent"
+                logs.mkdir(parents=True)
+                (logs / "trajectory.json").write_text(json.dumps(_trajectory()))
+                return SimpleNamespace(
+                    config=config, exception_info=None, verifier_result=None,
+                    agent_result=SimpleNamespace(n_input_tokens=10, n_output_tokens=5, cost_usd=0.01),
+                    started_at=start - timedelta(seconds=30), environment_setup=TimingInfo(started_at=start),
+                    finished_at=start + timedelta(seconds=600),
+                )
+
+        return Ran()
+
+    monkeypatch.setattr(Trial, "create", staticmethod(create))
+    monkeypatch.setattr(harbor_program, "ready", lambda name: True)
+    monkeypatch.setenv("ARENA_HARBOR_SANDBOX", "e2b")
+    source = tmp_path / "source"
+    (source / "environment").mkdir(parents=True)
+    (source / "task.toml").write_text('[environment]\ndocker_image = "python:3.12-slim"\ncpus = 2\nmemory_mb = 1024\n')
+    (source / "instruction.md").write_text("Say hi.\n")
+    dataset = SimpleNamespace(input_schema={"type": "object", "properties": {"task": {"type": "string"}, "path": {"type": "string"}}}, input_data_model=None)
+    for agent, gib in (("terminus-2", 1.0), ("openhands", 2.0)):
+        work = tmp_path / agent
+        program = asyncio.run(
+            harbor_program.build_harbor("openai/gpt-4o", dataset, {"agent": agent, "dataset": "d", "tasks": True}, None, metrics=[harbor_program.SandboxCost()], work_dir=work)
+        )
+        [metric] = [m for m in program._compile_metrics._user_metrics if isinstance(m, harbor_program.SandboxCost)]
+        [task] = [m for m in program._flatten_modules() if isinstance(m, harbor_program.HarborTask)]
+        row = JsonDataModel(json={"task": "hello", "path": str(source)}, schema={"type": "object", "properties": {}})
+        assert asyncio.run(task.call(row)).get_json()["answer"] == "hello"
+        [line] = [json.loads(x) for x in (work / harbor_program.TRIALS_LOG).read_text().splitlines()]
+        # The sandbox lived from the environment's setup to the trial's end: 600 s, at the task's 2 CPUs and its memory,
+        # OpenHands' 2 GiB floor included, with what it was computed from.
+        usd = 600 * (2 * RATES["e2b"].vcpu_second + gib * RATES["e2b"].gib_second)
+        assert line["sandbox"] == {"provider": "e2b", "seconds": 600.0, "cpus": 2, "memory_gib": gib, "rates": f"e2b@{RATES['e2b'].read_on}", "usd": pytest.approx(usd)}
+        assert line["cost_usd"] == 0.01  # the model's spend stays apart
+        # The cell's metric is the sum of its rows' sandboxes, counted from its bind.
+        assert metric.result() == pytest.approx(usd)
+        asyncio.run(task.call(row))
+        assert metric.result() == pytest.approx(2 * usd)
+        metric.reset_state()
+        assert metric.result() == 0.0
+
+    # A trial with no timing (it never started) records no sandbox, and a failed one with timing still does.
+    assert harbor_program.trial_sandbox(SimpleNamespace(config=SimpleNamespace(environment=EnvironmentConfig(type="e2b"))), source) is None

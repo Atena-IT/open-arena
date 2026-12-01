@@ -186,6 +186,7 @@ list are kept in `result.json`, so only those can be ranked on a leaderboard:
 | `reward_cost` | USD spent on judge calls while scoring |
 | `embedding_cost` | USD spent on embedding calls by the model under test (retrieval datasets) |
 | `reward_embedding_cost` | USD spent on a reward's embedding calls while scoring (`cosine_similarity`) |
+| `sandbox_cost` | USD the Harbor sandboxes cost while the rows ran: each trial's seconds times its CPUs and memory at its provider's rate (0 on the local Docker) |
 | `input_tokens`, `output_tokens`, `total_tokens` | tokens consumed |
 | `avg_latency` | seconds per model call, on average |
 
