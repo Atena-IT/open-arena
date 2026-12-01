@@ -416,6 +416,31 @@ def test_the_environments_variables_printed_by_the_agent_are_masked(harbor_call)
     assert shown == f"SERVICE_TOKEN={masking.MASK} ANSWER_FILE=/app/answer.txt DATABASE_URL=postgres://arena:{masking.MASK}@db/arena"
 
 
+def test_an_observation_that_names_no_call_is_the_last_calls_output(harbor_call):
+    # Terminus 2: two commands and task_complete in one step, one observation (the terminal after all of them) naming no call.
+    terminus = copy.deepcopy(_trajectory())
+    step = terminus["steps"][2]
+    step["tool_calls"] = [
+        {"tool_call_id": "call_0_1", "function_name": "bash_command", "arguments": {"keystrokes": "echo hi > a.txt\n"}},
+        {"tool_call_id": "call_0_2", "function_name": "bash_command", "arguments": {"keystrokes": "cat a.txt\n"}},
+        {"tool_call_id": "call_0_task_complete", "function_name": "mark_task_complete", "arguments": {}},
+    ]
+    step["observation"] = {"results": [{"source_call_id": None, "content": f"New Terminal Output:\n/app $ cat a.txt\nhi {SECRET}"}]}
+    _, mlflow_spans, otel_spans = harbor_call(terminus)
+    shown = f"New Terminal Output:\n/app $ cat a.txt\nhi {masking.MASK}"
+    for spans, output in ((mlflow_spans, lambda s: s.outputs), (otel_spans, lambda s: s.attributes.get("gen_ai.tool.call.result"))):
+        assert [output(s) for s in _by_name(spans, "execute_tool bash_command")] == [None, None]
+        [done] = _by_name(spans, "execute_tool mark_task_complete")
+        assert output(done) == shown
+    # And the next chat reads it as that call's response, as the model did.
+    chats = [s for s in mlflow_spans if s.name.startswith("chat ")]
+    response = {"type": "tool_call_response", "id": "call_0_task_complete", "response": shown}
+    assert {"role": "tool", "parts": [response]} in chats[1].inputs
+    # The results that name their call keep their own: the delegation's.
+    [delegate] = _by_name(mlflow_spans, "execute_tool delegate")
+    assert delegate.outputs == "found"
+
+
 def test_the_calls_own_span_shows_a_masked_summary_not_the_whole_trajectory(harbor_call):
     _, mlflow_spans, otel_spans = harbor_call(_trajectory())
     [call] = [s for s in mlflow_spans if s.parent_id is None]

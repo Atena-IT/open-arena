@@ -307,19 +307,17 @@ class _Builder:
                     outputs=_fit([{"role": "assistant", "parts": parts}]),
                 )
             )
-        results = {
-            r.source_call_id: r
-            for r in (step.observation.results if step.observation else [])
-        }
+        results = step.observation.results if step.observation else []
+        named = {r.source_call_id: r for r in results if r.source_call_id}
+        # A result that names no call is the step's whole observation (Terminus 2: the terminal after all of the
+        # step's commands): it is the last call's output.
+        unnamed = [r for r in results if not r.source_call_id]
         told = []
-        for call in calls:
-            result = results.get(call.tool_call_id)
+        for n, call in enumerate(calls):
+            own = [named[call.tool_call_id]] if call.tool_call_id in named else unnamed if n == len(calls) - 1 else []
+            texts = [_text(r.content) for r in own if r.content is not None]
             # Masked, and cut once: on the call's span to the budget, in the next chat's input to its share (`_fit`).
-            content = (
-                self.clean.mask(_text(result.content))
-                if result is not None and result.content is not None
-                else None
-            )
+            content = self.clean.mask("\n".join(texts)) if texts else None
             me = self.add(
                 SpanSpec(
                     "execute_tool",
@@ -337,9 +335,7 @@ class _Builder:
                     outputs=_cut(content, CONTENT_BUDGET) if content is not None else None,
                 )
             )
-            for ref in (
-                (result.subagent_trajectory_ref or []) if result is not None else []
-            ):
+            for ref in [ref for r in own for ref in (r.subagent_trajectory_ref or [])]:
                 if (sub := self.subagent(ref)) is not None:
                     times = [t for s in sub.steps if (t := _ns(s.timestamp))]
                     self.agent(
