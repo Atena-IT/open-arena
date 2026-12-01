@@ -41,7 +41,7 @@ from keras_tuner.src.engine import trial as trial_module  # noqa: E402
 from keras_tuner.src.engine import tuner_utils  # noqa: E402
 
 from synalinks.src.utils.naming import to_snake_case  # noqa: E402
-from synalinks.src.utils.keras_tuner_utils import _run_trial_async  # noqa: E402
+from synalinks.src.utils.keras_tuner_utils import run_trial_async  # noqa: E402
 
 from openarena.callbacks.otel import OtelCallback  # noqa: E402
 from openarena.config import Config, MetricEntry  # noqa: E402
@@ -630,7 +630,7 @@ async def _run_cell(tuner, trial, **fit_kwargs) -> None:
     """One trial, awaited: what `Tuner._try_run_and_update_trial` does, without the synchronous run.
 
     keras-tuner runs a trial synchronously on the calling thread; awaiting
-    the framework's own `_run_trial_async` instead keeps the sweep on its own
+    the framework's own `run_trial_async` instead keeps the sweep on its own
     event loop. Outcomes land
     on the trial the way kt records them: COMPLETED with its metrics, FAILED
     for a `FailedTrialError`, INVALID for any other error (which `end_trial`
@@ -642,11 +642,11 @@ async def _run_cell(tuner, trial, **fit_kwargs) -> None:
     one that is no number left out, each with a warning (`_scalars`): kt would
     `float()` it, and the error would fail the cell with every other metric.
     A list-valued *objective* is not covered: with several objectives the
-    framework adds them up inside `_run_trial_async`, ahead of this.
+    framework adds them up inside `run_trial_async`, ahead of this.
     """
     tuner.on_trial_begin(trial)
     try:
-        results = await _run_trial_async(tuner, trial, **fit_kwargs)
+        results = await run_trial_async(tuner, trial, **fit_kwargs)
         objective = tuner.oracle.objective
         tuner_utils.validate_trial_results(results, objective, "Tuner.run_trial()")
         tuner.oracle.update_trial(

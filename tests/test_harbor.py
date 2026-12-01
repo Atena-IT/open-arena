@@ -810,15 +810,48 @@ def test_harbor_agents_are_for_harbor_0_27():
     #   on OpenCode's exit 1;
     # - openarena.harbor_hermes.Hermes: Harbor 0.27 installs Hermes from `main` and checks it with `hermes version`, gone;
     # - openarena.harbor_agents.Acp: Harbor 0.27 installs its ACP runner's SDK unpinned (1.x fails the runner's import of
-    #   `text_block`) and hands an ACP agent no key; it relies on a private name, `BaseAgent._extra_env` (the env
-    #   `BaseInstalledAgent` runs with), so check it still exists and means the same;
-    # - openarena.harbor_agents.PROVIDERS: Hermes's are read off Harbor's private `hermes._NATIVE_PROVIDERS` and
-    #   `_OPENAI_COMPATIBLE_PROVIDERS`, so check both still list the providers Hermes takes;
+    #   `text_block`) and hands an ACP agent no key;
+    # - openarena.harbor_agents.PROVIDERS: Hermes's are read off Harbor's own lists;
     # - openarena.harbor_versions: Harbor 0.27 reads the version after an install only when none was pinned
     #   (`BaseInstalledAgent.setup`); drop the module once it reads a pinned install too.
+    # Every private name of Harbor these reach is in `harbor_agents.HARBOR_PRIVATE`, with what it serves and its upstream
+    # source: each must still exist and mean the same, and no other engine module may reach one.
+    import importlib
+    import inspect
+    import re
     from importlib.metadata import version
+    from pathlib import Path
+
+    from openarena import harbor_agents
 
     assert version("harbor").startswith("0.27."), "Harbor moved: openarena.harbor_agents, harbor_hermes and harbor_versions were checked against 0.27"
+    for name, (serves, upstream) in harbor_agents.HARBOR_PRIVATE.items():
+        assert serves and upstream.startswith("https://github.com/harbor-framework/harbor/blob/v0.27.0/"), name
+        module, _, path = name.partition(":")
+        owner, _, attr = path.rpartition(".")
+        found = importlib.import_module(module)
+        if owner:
+            found = getattr(found, owner)
+            # An attribute set on the instance is found in the class's source.
+            assert hasattr(found, attr) or f"self.{attr}" in inspect.getsource(found) or any(
+                f"self.{attr}" in inspect.getsource(base) for base in found.__mro__[1:] if base.__module__.startswith("harbor.")
+            ), name
+        else:
+            assert hasattr(found, attr), name
+    from test_public_names import private_uses
+
+    # Imported or read off a Harbor module (`private_uses`, by the syntax tree), or an instance attribute listed above
+    # (`self._version`), which no import names.
+    names = {name.rpartition(".")[2].rpartition(":")[2] for name in harbor_agents.HARBOR_PRIVATE}
+    listed = re.compile(r"\.(" + "|".join(map(re.escape, sorted(names))) + r")\b")
+    src = Path(harbor_agents.__file__).parent
+    elsewhere = {
+        str(path.relative_to(src)): found
+        for path in sorted(src.rglob("*.py")) if path.name != "harbor_agents.py"
+        if (text := path.read_text(encoding="utf-8"))
+        and (found := private_uses(text, ("harbor",)) + listed.findall(text))
+    }
+    assert elsewhere == {}, f"Harbor's private names belong in openarena.harbor_agents only: {elsewhere}"
 
 
 def test_the_provider_tables_are_harbors_own_and_a_rename_is_one_change_here(monkeypatch):

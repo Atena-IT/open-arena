@@ -119,14 +119,10 @@ def enable_observability(experiment_name: str | None = None) -> bool:
 def _switch_off() -> None:
     """Undo `enable_observability()` for whatever is built from now on.
 
-    The framework has a switch on and none off: once a run has traced, every program built after it
-    would keep the MLflow hook, even after an admin turned tracing off in Settings. Its flag is the
-    one thing a new module and a new `evaluate` read, so clearing it is enough; this is the gap to
-    upstream as `disable_observability()`.
+    Once a run has traced, every program built after it would keep the MLflow hook, even after an
+    admin turned tracing off in Settings.
     """
-    from synalinks.src.backend import config
-
-    config._ENABLE_OBSERVABILITY = False
+    synalinks.disable_observability()
 
 
 def mlflow_reachable(uri: str | None = None, timeout: float = 3.0) -> str | None:

@@ -47,7 +47,7 @@ from opentelemetry.sdk.trace.id_generator import IdGenerator
 from opentelemetry.trace import SpanKind, Status, StatusCode
 from synalinks.src import tree
 from synalinks.src.backend import any_symbolic_data_models
-from synalinks.src.modules.language_models.language_model import _tool_to_wire
+from synalinks.src.modules.language_models.language_model import tool_to_wire
 
 from openarena import masking
 
@@ -279,8 +279,33 @@ def use_tracing(config: TraceConfig, *, run: str | None = None):
 
 # Open spans by call id, off the hook: synalinks deepcopies tracked state that reaches hooks.
 _SPANS: dict[str, tuple] = {}
-# What a call asked to be traced as its output instead of its whole output, by call id (`hooks.atif.trace_output`).
+# What a call asked to be traced as its output instead of its whole output, by call id (`set_call_output`).
 OWN_OUTPUTS: dict[str, object] = {}
+
+
+def active() -> _Active | None:
+    """The tracing `use_tracing` set for this task: its tracer, config, run and secrets; None outside it."""
+    return _ACTIVE.get()
+
+
+def call_span(call_id: str | None):
+    """The span the OtelHook opened for a module call (`synalinks.current_call_id()`), while it runs; else None."""
+    entry = _SPANS.get(call_id) if call_id else None
+    return entry[0] if entry else None
+
+
+def set_call_output(summary, call_id: str | None) -> None:
+    """Trace `summary` as a call's output, and as that of every call the OtelHook traces around it.
+
+    Only for calls it traces, which take theirs back at their end: else one would stay
+    for good. A span sampling left out records nothing, not even its parent: the walk
+    stops there.
+    """
+    calls = {(s.context.trace_id, s.context.span_id): c for c, (s, *_) in list(_SPANS.items()) if s.is_recording()}
+    while call_id in _SPANS:
+        OWN_OUTPUTS[call_id] = summary
+        span = _SPANS[call_id][0]
+        call_id = calls.get((span.context.trace_id, span.parent.span_id)) if span.is_recording() and span.parent else None
 _warned = False
 
 
@@ -395,7 +420,7 @@ _USAGE = (
 )
 
 
-def _usage_attributes(usage: dict) -> dict:
+def usage_attributes(usage: dict) -> dict:
     attributes = {
         name: usage[key]
         for name, key in _USAGE
@@ -442,7 +467,7 @@ def _chat_tools_of(kwargs):
     tools = []
     for tool in kwargs.get("tools") or []:
         try:
-            tools.append(_tool_to_wire(tool))
+            tools.append(tool_to_wire(tool))
         except Exception:
             continue
     tools.extend(kwargs.get("tool_schemas") or [])
@@ -559,7 +584,7 @@ class OtelHook(synalinks.hooks.Hook):
         try:
             usage = _usage(self.module)
             if usage:
-                span.set_attributes(_usage_attributes(usage))
+                span.set_attributes(usage_attributes(usage))
             elif op == "embeddings":
                 cost = getattr(self.module, "last_call_cost", None)
                 span.set_attributes(_cost_attributes(cost))

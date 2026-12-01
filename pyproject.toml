@@ -63,8 +63,9 @@ testpaths = ["tests"]
 
 
 # Synalinks comes from Atena-IT's fork (github.com/Atena-IT/synalinks), pinned to a
-# commit of its main branch: 7d016bc is synalinks 0.11.7, where every reward and metric carries a `description` (ABC-75),
+# commit of its main branch: 07c704f is synalinks 0.11.7, where every reward and metric carries a `description` (ABC-75)
+# and a call's traced output, live span and id are public (`synalinks.hooks.set_call_output`, `call_span`, ABC-254),
 # with the fork's own fixes upstream lacks: its seed leaves the process-wide `random` alone and a refused write out of the
 # branch base (ABC-129). Bump the commit to take a new framework; a fix lands on the fork first and goes upstream from there.
 [tool.uv.sources]
-synalinks = { url = "https://github.com/Atena-IT/synalinks/archive/7d016bc44f94944f78e51b138aeaaf15ba9bb6b7.tar.gz" }
+synalinks = { url = "https://github.com/Atena-IT/synalinks/archive/07c704f253d8c5805d2d5e4720ccbaff89689d70.tar.gz" }

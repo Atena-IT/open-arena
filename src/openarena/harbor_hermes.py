@@ -26,7 +26,7 @@ from pathlib import Path
 from harbor.agents.installed.hermes import Hermes as HarborHermes
 
 from openarena.config.entries import AGENT_VERSIONS
-from openarena.harbor_agents import _count, _priced
+from openarena.harbor_agents import _count, _priced, asked_version
 
 HOME = "/tmp/hermes"  # the root Harbor's run exports: here a link to the install on the sandbox's disk
 # E2B's /tmp is small: a 1 GiB sandbox ran out of space there cloning Hermes. The 3 GB install goes on the disk.
@@ -172,9 +172,10 @@ class Hermes(HarborHermes):
         await self.ensure_system_dependencies(environment, ("curl", "git", "ripgrep", "xz"))
         # A version asked for in the trial's config is a branch or tag, as in Harbor; else the pinned release. Not `_version`
         # alone: a first setup fills it with what `--version` printed, which a second setup would pass as a branch.
-        tree = f"--branch {shlex.quote(self._version)}" if self._version_was_pinned else f"--commit {COMMIT}"
+        pinned = asked_version(self)
+        tree = f"--branch {shlex.quote(pinned)}" if pinned else f"--commit {COMMIT}"
         # Already in the image, at the release asked for: linked and checked, nothing installed (seconds, not 30 minutes).
-        wanted = self._version if self._version_was_pinned else RELEASE
+        wanted = pinned or RELEASE
         found = ((await self.exec_as_agent(environment, command=FOUND)).stdout or "").strip()
         if re.search(rf"(?<![\w.]){re.escape(wanted)}(?![\w.])", found):
             self.logger.debug(f"Hermes {wanted} is in the image at {IMAGE}: its install is skipped")

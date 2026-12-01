@@ -638,15 +638,16 @@ def sandbox_not_installed(name: str) -> str | None:
     names Harbor's extra for the provider when it has one.
     """
     import importlib.util
-    import sys
 
-    from harbor.environments.factory import _ENVIRONMENT_REGISTRY, _load_environment_class
+    from harbor.environments.factory import EnvironmentFactory
     from harbor.models.environment_type import EnvironmentType
 
-    extra = next((e.pip_extra for t, e in _ENVIRONMENT_REGISTRY.items() if t.value == name), None)
+    from openarena.harbor_agents import pip_extra, sdk_flags
+
+    extra = pip_extra(name)
     hint = f" (pip install 'harbor[{extra}]')" if extra else ""
     try:
-        cls = _load_environment_class(EnvironmentType(name))
+        cls = EnvironmentFactory.get_environment_class(EnvironmentType(name))
     except Exception as e:  # noqa: BLE001 - an SDK the module imports as it loads, missing or broken, or a name Harbor does not have
         return f"{name} cannot be loaded: {e.__cause__ or e}{hint}"
     sdk = _LAZY_SDKS.get(name)
@@ -654,9 +655,7 @@ def sandbox_not_installed(name: str) -> str | None:
         found = sdk is None or importlib.util.find_spec(sdk) is not None
     except (ImportError, ValueError):  # a broken module, or a stub without a spec, under that name
         found = False
-    modules = {sys.modules[base.__module__] for base in cls.__mro__}
-    flags = [value for module in modules for key, value in vars(module).items() if key.startswith("_HAS_")]
-    return None if all(flags) and found else f"{name}'s SDK is not installed{hint}"
+    return None if all(sdk_flags(cls)) and found else f"{name}'s SDK is not installed{hint}"
 
 
 def sandbox_capabilities(name: str) -> dict[str, Any]:
@@ -669,12 +668,12 @@ def sandbox_capabilities(name: str) -> dict[str, Any]:
     to say. Each other flag is True, False, or None when the provider
     decides per sandbox (Docker's GPUs depend on the host).
     """
-    from harbor.environments.factory import _load_environment_class
+    from harbor.environments.factory import EnvironmentFactory
     from harbor.models.environment_type import EnvironmentType
 
     installed = sandbox_not_installed(name) is None
     try:
-        cls = _load_environment_class(EnvironmentType(name))
+        cls = EnvironmentFactory.get_environment_class(EnvironmentType(name))
     except Exception:  # noqa: BLE001 - not installed: `sandbox_not_installed` says why
         return {"installed": False, "gpus": None, "no_network": None, "allowlist": None}
     try:
