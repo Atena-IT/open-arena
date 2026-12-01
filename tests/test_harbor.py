@@ -825,6 +825,9 @@ def test_the_provider_tables_are_harbors_own_and_a_rename_is_one_change_here(mon
     from openarena import harbor_agents
     from openarena.harbor import LOCAL_PROVIDERS, agent_problem, agents, model_provider, provider_tables
 
+    # pi refuses a provider whose endpoint is set (`pi_problem`): none is, whatever the shell running this has.
+    for env in [e for e in os.environ if e.endswith(("_BASE_URL", "_API_BASE"))]:
+        monkeypatch.delenv(env)
     real = agent_auth_resolution.provider_aliases()
     assert provider_tables() == {"aliases": real, "local": list(LOCAL_PROVIDERS)} and real["google"] == "gemini"
     by_name = {a["name"]: a for a in agents()}
@@ -1460,8 +1463,8 @@ def test_pi_calls_only_the_providers_it_knows_and_takes_the_reasoning_effort(mon
     from openarena.config import HarborBlock
     from openarena.harbor import agent_problem, agents
 
-    for env in ("OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENROUTER_BASE_URL", "GOOGLE_BASE_URL"):
-        monkeypatch.delenv(env, raising=False)
+    for env in [e for e in os.environ if e.endswith(("_BASE_URL", "_API_BASE"))]:
+        monkeypatch.delenv(env)
     assert HarborBlock(agent="pi").agent == "pi"
     pi = next(a for a in agents() if a["name"] == "pi")
     assert pi == {"name": "pi", "runs": "sandbox", "provider": None, "providers": pi["providers"], "params": ["reasoning_effort"], "version": AGENT_VERSIONS["pi"]}
