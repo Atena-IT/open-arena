@@ -64,6 +64,60 @@ def test_a_connection_string_is_masked_by_its_password_under_any_name_or_none():
     )
 
 
+def test_a_url_password_with_any_characters_is_found_through_its_variable():
+    # `#`, `?`, `^`, `{}`, `|`, `/`: outside RFC 3986's userinfo, so the free-text pattern stops at them.
+    urls = {
+        "DATABASE_URL": "postgres://arena:p#ss^w0rd@db/arena",
+        "REPLICA_URL": "postgres://u:Ab?cd{12}@h/db",
+        "LEGACY_URL": "mysql://u:x/y|z@h",
+    }
+    secrets = masking.secrets_of(urls)
+    assert {"p#ss^w0rd", "Ab?cd{12}"} <= set(secrets)
+    printed = [*urls.values(), "x/y|z alone is not a URL's password"]
+    assert [masking.mask(line, secrets) for line in printed] == [
+        "postgres://arena:***@db/arena",
+        "postgres://u:***@h/db",
+        "mysql://u:***@h",
+        "x/y|z alone is not a URL's password",
+    ]
+
+
+def test_a_secret_name_is_a_whole_segment():
+    secret = {
+        "OPENAI_API_KEY",
+        "OPENAI_APIKEY",
+        "GITHUB_TOKEN",
+        "AWS_SECRET_ACCESS_KEY",
+        "SECRET_KEY_BASE",
+        "DB_PASSWORD",
+        "PGPASSWORD",
+        "MYSQL_PWD",
+        "SENTRY_DSN",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "NPM_AUTH",
+        "SMTP_PASS",
+    }
+    ordinary = {
+        "AUTHOR",
+        "OIDC_AUTHORITY",
+        "KEYCLOAK_URL",
+        "PASSTHROUGH",
+        "ARENA_AUTH_MODE",
+        "AUTH_MODE",
+        "KEY_FILE",
+        "MAX_TOKENS",
+        "TOKENIZER_NAME",
+        "PWD",
+        "OLDPWD",
+        "MONKEY_PATCH",
+    }
+    found = set(
+        masking.secrets_of({name: f"value-of-{name}" for name in secret | ordinary})
+    )
+    assert found >= {f"value-of-{name}" for name in secret}
+    assert not found & {f"value-of-{name}" for name in ordinary}
+
+
 def test_a_named_secret_is_masked_wherever_it_appears_and_as_json_spells_it():
     secret = 'pa"ss\\word-0123'
     text = f"export DB_PASSWORD={secret}\n" + json.dumps(
