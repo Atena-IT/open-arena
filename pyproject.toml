@@ -6,7 +6,7 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
-    "synalinks>=0.11.6",
+    "synalinks>=0.11.7",
     "keras-tuner>=1.4.8",
     "a2a-sdk>=1.2.1",
     "datasets>=5.0",
@@ -60,7 +60,7 @@ testpaths = ["tests"]
 
 
 # Synalinks comes from Atena-IT's fork (github.com/Atena-IT/synalinks), pinned to a
-# commit of its main branch: 84e7dfa is synalinks 0.11.6 whose seed leaves the process-wide `random` alone (ABC-129). Bump the commit to take a
+# commit of its main branch: 7d016bc is synalinks 0.11.7, where every reward and metric carries a `description` (ABC-75). Bump the commit to take a
 # new framework; a fix lands on the fork first and goes upstream from there.
 [tool.uv.sources]
-synalinks = { url = "https://github.com/Atena-IT/synalinks/archive/84e7dfacd2b6f4c2179e94138c1aa523eead719a.tar.gz" }
+synalinks = { url = "https://github.com/Atena-IT/synalinks/archive/7d016bc44f94944f78e51b138aeaaf15ba9bb6b7.tar.gz" }
