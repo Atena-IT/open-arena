@@ -521,6 +521,9 @@ def write_mlflow(specs: list[SpanSpec], parent) -> None:
             status="ERROR" if spec.error else "OK",
             end_time_ns=spec.end_ns,
         )
+    # MLflow uploads spans on worker threads in any order, and its server stops adding to a trace's cost once the
+    # root's end has finalized it: every step is stored before then.
+    mlflow.flush_trace_async_logging()
 
 
 def _parents():
@@ -540,12 +543,14 @@ OWN_OUTPUT = "arena.trace_output"
 
 
 def trace_output(summary: dict[str, Any], secrets: list[str]) -> None:
-    """Trace the current call's output as `summary` (masked, cut), not as the module's whole output.
+    """Trace the current call's output, and that of every traced call around it, as `summary` (masked, cut).
 
-    A Harbor call's output is the whole trajectory, unmasked: the Monitor and the
-    OtelHook would export it as the call's output. MLflow takes this one through
-    the `own_outputs` span processor, the destinations through `hooks.otel.OWN_OUTPUTS`.
+    A Harbor call's output is the whole trajectory, unmasked, and so is the program's
+    around it (a Harbor program is its one task): the Monitor and the OtelHook would
+    export it as each call's output. MLflow takes this one through the `own_outputs`
+    span processor, the destinations through `hooks.otel.OWN_OUTPUTS`.
     """
+    from synalinks.src.hooks.monitor import _GLOBAL_SPANS_REGISTRY
     from synalinks.src.modules.module import _CURRENT_CALL_ID
 
     clean = _Cleaner(secrets)
@@ -558,10 +563,18 @@ def trace_output(summary: dict[str, Any], secrets: list[str]) -> None:
         # Registered here, not once: MLflow drops its span processors whenever its tracking URI changes (the Monitor sets it).
         if own_outputs not in (processors := get_config().span_processors):
             mlflow.tracing.configure(span_processors=[*processors, own_outputs])
-        mlflow_parent.set_attribute(OWN_OUTPUT, summary)
-    # Only for a call the OtelHook traces, which takes it back at the call's end: else it would stay for good.
-    if (call_id := _CURRENT_CALL_ID.get()) in otel._SPANS:
+        spans = {(s.trace_id, s.span_id): s for s in list(_GLOBAL_SPANS_REGISTRY.values())}
+        span = mlflow_parent
+        while span is not None:
+            span.set_attribute(OWN_OUTPUT, summary)
+            span = spans.get((span.trace_id, span.parent_id))
+    # Only for calls the OtelHook traces, which takes each back at its call's end: else it would stay for good.
+    calls = {(e[0].context.trace_id, e[0].context.span_id): c for c, e in list(otel._SPANS.items())}
+    call_id = _CURRENT_CALL_ID.get()
+    while call_id in otel._SPANS:
         otel.OWN_OUTPUTS[call_id] = summary
+        span = otel._SPANS[call_id][0]
+        call_id = calls.get((span.context.trace_id, span.parent.span_id)) if span.parent else None
 
 
 def own_outputs(span) -> None:
