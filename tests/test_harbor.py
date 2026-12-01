@@ -838,15 +838,20 @@ def test_harbor_agents_are_for_harbor_0_27():
             ), name
         else:
             assert hasattr(found, attr), name
+    from test_public_names import private_uses
+
+    # Imported or read off a Harbor module (`private_uses`, by the syntax tree), or an instance attribute listed above
+    # (`self._version`), which no import names.
     names = {name.rpartition(".")[2].rpartition(":")[2] for name in harbor_agents.HARBOR_PRIVATE}
-    reach = re.compile(r"from harbor[\w.]* import .*\b_[A-Za-z]|\b(" + "|".join(map(re.escape, sorted(names))) + r")\b")
+    listed = re.compile(r"\.(" + "|".join(map(re.escape, sorted(names))) + r")\b")
     src = Path(harbor_agents.__file__).parent
-    elsewhere = [
-        f"{path.relative_to(src)}:{n}" for path in src.rglob("*.py") if path.name != "harbor_agents.py"
-        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if reach.search(line.split("#")[0]) and "harbor" in path.read_text(encoding="utf-8")
-    ]
-    assert elsewhere == [], f"Harbor's private names belong in openarena.harbor_agents only: {elsewhere}"
+    elsewhere = {
+        str(path.relative_to(src)): found
+        for path in sorted(src.rglob("*.py")) if path.name != "harbor_agents.py"
+        if (text := path.read_text(encoding="utf-8"))
+        and (found := private_uses(text, ("harbor",)) + listed.findall(text))
+    }
+    assert elsewhere == {}, f"Harbor's private names belong in openarena.harbor_agents only: {elsewhere}"
 
 
 def test_the_provider_tables_are_harbors_own_and_a_rename_is_one_change_here(monkeypatch):
