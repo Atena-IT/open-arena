@@ -660,11 +660,15 @@ async def run_trial(
         kwargs.setdefault("record_terminal_session", False)
     environment = environment_config(provider)
     environment.override_memory_mb = agent_memory_mb(agent, task)
+    if agent_kind(agent) == "acp":
+        # The engine's ACP runner (`harbor_agents.Acp`, by `agent_path`) is handed the id, as Harbor's own reads `acp:<id>`.
+        kwargs["registry_spec"] = agent.removeprefix("acp:")
     config = TrialConfig(
         task=TaskConfig(path=task),
         trial_name=name,
         trials_dir=trials,
-        # Harbor reads `acp:<id>[@version]` as its ACP runner and `module:Class` as an import path, imported here, in the trial.
+        # Harbor reads `module:Class` as an import path, imported here, in the trial; an ACP registry agent runs as the engine's
+        # ACP runner (`harbor_agents.Acp`).
         # A built-in agent Harbor installs runs as the engine's class, which writes down the version it ran
         # (openarena.harbor_versions), over the engine's own class where it has one (`OWN_AGENTS`).
         agent=AgentConfig(name=agent_path(agent), model_name=model, override_timeout_sec=timeout_sec, kwargs=dict(kwargs or {}), env=dict(env or {})),
