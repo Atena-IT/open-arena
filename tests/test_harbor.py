@@ -1921,6 +1921,32 @@ def test_terminus_2_records_no_terminal_session_unless_asked(monkeypatch, tmp_pa
     assert [a.kwargs for a in seen] == [{"record_terminal_session": False}, {"record_terminal_session": True}, {}]
 
 
+def test_openhands_runs_with_at_least_2_gib(monkeypatch, tmp_path):
+    import asyncio
+
+    from harbor.trial.trial import Trial
+    from openarena.programs.harbor_program import run_trial
+
+    seen = []
+
+    class Ran:
+        async def run(self):
+            return None
+
+    async def create(config):
+        seen.append(config.environment.override_memory_mb)
+        return Ran()
+
+    monkeypatch.setattr(Trial, "create", staticmethod(create))
+    monkeypatch.setenv("ARENA_HARBOR_SANDBOX", "e2b")
+    for name, memory in (("small", "memory_mb = 1024\n"), ("big", "memory_mb = 8192\n"), ("blank", "")):
+        _task(tmp_path / name, f"[environment]\n{memory}")
+    for agent, task in (("openhands", "small"), ("openhands", "blank"), ("openhands", "big"), ("terminus-2", "small")):
+        asyncio.run(run_trial(tmp_path / task, tmp_path / "trials", "t", agent, "openai/gpt-4o"))
+    # Its action server is killed in 1 GiB without swap; a task that asks for more keeps it, and other agents get the task's.
+    assert seen == [2048, 2048, None, None]
+
+
 def test_a_failed_commands_error_keeps_the_end_of_its_output_not_the_command(tmp_path):
     from types import SimpleNamespace
 
