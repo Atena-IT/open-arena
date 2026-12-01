@@ -621,6 +621,20 @@ OWN_AGENTS = {
     "opencode": "openarena.harbor_agents:OpenCode",
 }
 
+# OpenHands starts its own action server in the sandbox, beside itself: in 1 GiB with no swap (an E2B VM) the kernel
+# kills it before it answers, and the trial fails on "Connection refused". 2 GiB runs it.
+OPENHANDS_MEMORY_MB = 2048
+
+
+def agent_memory_mb(agent: str, task: Path) -> int | None:
+    """The memory a trial of `agent` gets instead of what `task` asks for, when the agent needs more; None to keep the task's."""
+    from harbor.models.task.config import TaskConfig
+
+    if agent != "openhands":
+        return None
+    asked = TaskConfig.model_validate_toml((task / "task.toml").read_text()).environment.memory_mb
+    return OPENHANDS_MEMORY_MB if (asked or 0) < OPENHANDS_MEMORY_MB else None
+
 
 async def run_trial(
     task: Path, trials: Path, name: str, agent: str, model: str | None, timeout_sec: float | None = None,
@@ -644,6 +658,8 @@ async def run_trial(
     if agent == "terminus-2":
         # Recording installs asciinema in the sandbox, which hangs a no-network task; the arena shows the trajectory instead.
         kwargs.setdefault("record_terminal_session", False)
+    environment = environment_config(provider)
+    environment.override_memory_mb = agent_memory_mb(agent, task)
     config = TrialConfig(
         task=TaskConfig(path=task),
         trial_name=name,
@@ -652,7 +668,7 @@ async def run_trial(
         # A built-in agent Harbor installs runs as the engine's class, which writes down the version it ran
         # (openarena.harbor_versions), over the engine's own class where it has one (`OWN_AGENTS`).
         agent=AgentConfig(name=agent_path(agent), model_name=model, override_timeout_sec=timeout_sec, kwargs=dict(kwargs or {}), env=dict(env or {})),
-        environment=environment_config(provider),
+        environment=environment,
         verifier=VerifierConfig(),
     )
     # On the local Docker, one trial at a time (`local_slot`): a batch's rows would otherwise start a container each.
