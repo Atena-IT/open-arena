@@ -191,7 +191,8 @@ class AnswerFields(synalinks.rewards.Reward):
     """
 
     def __init__(self, reward, fields, name=None):
-        super().__init__(name=name or reward.name, reduction=reward.reduction)
+        # Says what the scored reward says: the wrapper is plumbing, not what the user picked.
+        super().__init__(name=name or reward.name, description=reward.description, reduction=reward.reduction)
         self.reward = reward
         self.fields = list(fields)
         # Where the program's metrics look for the models a reward calls.

@@ -10,6 +10,7 @@ import pytest
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 from synalinks.src.backend import JsonDataModel
+from synalinks.src.utils.python_utils import docstring_summary
 
 from openarena.rewards.answer_accuracy import AnswerAccuracy
 
@@ -101,7 +102,7 @@ def test_no_prediction_scores_zero_and_the_reward_round_trips_through_its_config
 
     r = AnswerAccuracy(schema={"type": "object"}, in_mask=["a"], out_mask=["b"], in_mask_pattern="^a", out_mask_pattern="^b", name="acc")
     assert asyncio.run(r(_dm({"a": 1}), None)) == 0.0 and asyncio.run(r(None, _dm({"a": 1}))) == 0.0
-    assert r.get_config() == {"schema": {"type": "object"}, "in_mask": ["a"], "out_mask": ["b"], "in_mask_pattern": "^a", "out_mask_pattern": "^b", "name": "acc"}
+    assert r.get_config() == {"schema": {"type": "object"}, "in_mask": ["a"], "out_mask": ["b"], "in_mask_pattern": "^a", "out_mask_pattern": "^b", "name": "acc", "description": docstring_summary(AnswerAccuracy)}
     assert AnswerAccuracy.from_config(r.get_config()).get_config() == r.get_config()
     assert bounded(float("nan")) == 0.0 and bounded(1.5) == 1.0 and bounded(-0.1) == 0.0
     assert scalar(None) == 0.0 and scalar([1.0, 0.0]) == 0.5 and scalar([]) == 0.0 and scalar(0.25) == 0.25

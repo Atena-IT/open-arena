@@ -225,9 +225,7 @@ class MultiJudgePanelProgram(Program):
 
 
 class MultiJudgePanel(ProgramAsJudge):
-    """Small LMs vote, a smart LM breaks ties; use for open-ended answers, not ones a rule can check.
-
-    Judge panel: multiple small LMs vote, smart LM breaks ties.
+    """LM panel grades, a smart LM settles disagreements; use for open-ended answers, not rule-checkable ones.
 
     Each (y_true, y_pred) is scored in parallel by every model in
     `panel_language_models`. If the spread between the lowest and highest
@@ -269,6 +267,8 @@ class MultiJudgePanel(ProgramAsJudge):
             forwarded to every judge (same prompt, different LMs).
         name (str): Optional. string name of the reward instance
             (default `"multi_judge_panel"`).
+        description (str): Optional. What the reward is for; defaults to
+            this docstring's first line.
         in_mask (list): Optional. list of keys to keep to compute the
             reward.
         out_mask (list): Optional. list of keys to remove to compute the
@@ -291,6 +291,7 @@ class MultiJudgePanel(ProgramAsJudge):
         examples=None,
         instructions=None,
         name="multi_judge_panel",
+        description=None,
         in_mask=None,
         out_mask=None,
         reduction="mean",
@@ -313,6 +314,7 @@ class MultiJudgePanel(ProgramAsJudge):
         super().__init__(
             program=program,
             name=name,
+            description=description,
             reduction=reduction,
             in_mask=in_mask,
             out_mask=out_mask,

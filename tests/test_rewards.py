@@ -21,6 +21,7 @@ from synalinks.src.backend import config as backend_config
 from synalinks.src.utils.python_utils import docstring_summary
 
 from openarena.rewards import (
+    _LOCAL_REWARDS,
     _REWARD_TYPES,
     ANSWER_FIELDS,
     HIDDEN_KWARGS,
@@ -90,13 +91,39 @@ def test_an_entry_may_set_a_rewards_named_kwargs_less_the_hidden_ones_plus_the_m
 def test_each_reward_says_in_one_line_what_it_is_for_and_no_entry_overrides_it(name):
     # A front end shows `description` as the reward's summary: the docstring's first line, the framework's and ours alike.
     line = docstring_summary(_REWARD_TYPES[name])
-    assert line.endswith(".") and "\n" not in line and "`" not in line
+    assert line.endswith(".") and "\n" not in line
     assert "description" not in accepted_kwargs(name)
+
+
+@pytest.mark.parametrize("cls", _LOCAL_REWARDS, ids=lambda c: c.__name__)
+def test_our_rewards_say_it_in_plain_text(cls):
+    # Shown as is, so no reST marks; the framework's own lines are synalinks' to word.
+    assert "`" not in docstring_summary(cls)
 
 
 def test_a_built_reward_carries_its_docstrings_first_line_as_description():
     assert get("tool_calls_accuracy").description == docstring_summary(ToolCallsAccuracy)
     assert get("exact_match").description == docstring_summary(synalinks.rewards.ExactMatch)
+    # Scoped to some fields, a reward still says what it is: the wrapper is plumbing.
+    scoped = get({"name": "exact_match", ANSWER_FIELDS: ["answer"]})
+    assert isinstance(scoped, AnswerFields) and scoped.description == docstring_summary(synalinks.rewards.ExactMatch)
+
+
+@pytest.mark.parametrize("cls", [c for c in _LOCAL_REWARDS if c is not MultiJudgePanel], ids=lambda c: c.__name__)
+def test_our_rewards_take_a_description_and_keep_it_through_their_config(cls):
+    assert cls.from_config(cls(description="Ours.").get_config()).description == "Ours."
+    assert cls.from_config(cls().get_config()).description == docstring_summary(cls)
+
+
+def test_a_saved_judge_panel_is_rebuilt_with_its_description():
+    """synalinks puts `description` in a judge's config; the panel must take it back (it raised TypeError)."""
+    from synalinks.src.saving import serialization_lib
+
+    panel = get({"name": "multi_judge_panel", "panel_language_models": ["ollama/a", "ollama/b"], "smart_language_model": "ollama/c"})
+    assert "description" in panel.get_config()
+    with serialization_lib.SafeModeScope(False):  # the inner program is the engine's own class, not a registered one
+        rebuilt = MultiJudgePanel.from_config(panel.get_config())
+    assert isinstance(rebuilt, MultiJudgePanel) and rebuilt.description == docstring_summary(MultiJudgePanel)
 
 
 def test_get_builds_a_reward_from_a_name_or_a_mapping_and_names_the_known_ones_on_a_miss():
@@ -186,7 +213,7 @@ def test_the_score_is_the_matched_calls_over_the_longer_side():
     assert _run(reward, {"tool_calls": [{"name": "add", "arguments": {"a": 1}}]}, message) == 1.0
     assert _run(reward, {"tool_calls": []}, message) == 0.0 and _run(reward, {"tool_calls": []}, {"content": "no call"}) == 1.0
     assert asyncio.run(reward(_dm({}), None)) == 0.0
-    assert ToolCallsAccuracy.from_config(ToolCallsAccuracy(out_mask=["id"]).get_config()).get_config() == {"name": "tool_calls_accuracy", "in_mask": None, "out_mask": ["id"], "in_mask_pattern": None, "out_mask_pattern": None}
+    assert ToolCallsAccuracy.from_config(ToolCallsAccuracy(out_mask=["id"]).get_config()).get_config() == {"name": "tool_calls_accuracy", "description": docstring_summary(ToolCallsAccuracy), "in_mask": None, "out_mask": ["id"], "in_mask_pattern": None, "out_mask_pattern": None}
 
 
 # -- retrieval_recall ------------------------------------------------------------------

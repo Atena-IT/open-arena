@@ -82,7 +82,7 @@ def scalar(result) -> float:
 
 
 class AnswerAccuracy(Reward):
-    """Each field scored by the metric its type fits, averaged; use for structured answers, no judge.
+    """Fields scored by type, averaged; use when partial credit across fields counts, no judge.
 
     Grade each field of the answer with the deterministic metric that fits its type, and average.
 
@@ -94,11 +94,12 @@ class AnswerAccuracy(Reward):
         out_mask / out_mask_pattern: Names left out of the comparison, at
             every level.
         name: The reward instance's name.
+        description (str): What the reward is for; this docstring's first line by default.
     """
 
-    def __init__(self, schema=None, in_mask=None, out_mask=None, in_mask_pattern=None, out_mask_pattern=None, name="answer_accuracy"):
+    def __init__(self, schema=None, in_mask=None, out_mask=None, in_mask_pattern=None, out_mask_pattern=None, name="answer_accuracy", description=None):
         # The masks are applied here, not by the base class: it masks at every level, which would empty a nested answer.
-        super().__init__(name=name)
+        super().__init__(name=name, description=description)
         self.schema = schema
         self.keep, self.keep_pattern = in_mask, in_mask_pattern
         self.drop, self.drop_pattern = out_mask, out_mask_pattern
@@ -154,6 +155,7 @@ class AnswerAccuracy(Reward):
             "in_mask_pattern": self.keep_pattern,
             "out_mask_pattern": self.drop_pattern,
             "name": self.name,
+            "description": self.description,
         }
 
     @classmethod
