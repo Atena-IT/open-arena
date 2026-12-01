@@ -738,7 +738,8 @@ async def run_sweep(
     `on_event`, when given, receives progress dicts as the sweep advances:
     `sweep_start` (models, datasets), `dataset_start`, `dataset_resumed`
     (models already scored / queued for a retry, only when a previous
-    attempt left state behind), `dataset_ready` (batches), `cell_start`
+    attempt left state behind), `dataset_ready` (batches), `cell_build`
+    (model, just before the cell's program is built), `cell_start`
     (model), `batch` (batch, batches_total, running reward), `cell_end`
     (metrics), `dataset_end` (statuses per model) and `sweep_end` (what
     each model paid per token, `last_run_prices`, also in the result).
@@ -1130,6 +1131,9 @@ async def run_sweep(
             # The trace destinations' hook, on the program and its judges: idle outside `use_tracing`.
             callbacks = [OtelCallback(), _ProgressCallback(emit, item["name"], model_id, view)]
             # Built as the cell starts, not with the grid: a program and what it opens live for one cell.
+            # Announced first, built or not: what the caller sets process-wide (its MLflow experiment) is fixed in
+            # each module as it is built.
+            emit({"event": "cell_build", "dataset": item["name"], "model": model_id})
             if model_id not in item["programs"] and model_id not in item["broken"]:
                 await item["build"](model_id)
             # A cell none of whose rows got an answer fails, ahead of the progress callback's `cell_end`.
