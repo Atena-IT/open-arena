@@ -812,6 +812,8 @@ def test_harbor_agents_are_for_harbor_0_27():
     # - openarena.harbor_agents.Acp: Harbor 0.27 installs its ACP runner's SDK unpinned (1.x fails the runner's import of
     #   `text_block`) and hands an ACP agent no key; it relies on a private name, `BaseAgent._extra_env` (the env
     #   `BaseInstalledAgent` runs with), so check it still exists and means the same;
+    # - openarena.harbor_agents.PROVIDERS: Hermes's are read off Harbor's private `hermes._NATIVE_PROVIDERS` and
+    #   `_OPENAI_COMPATIBLE_PROVIDERS`, so check both still list the providers Hermes takes;
     # - openarena.harbor_versions: Harbor 0.27 reads the version after an install only when none was pinned
     #   (`BaseInstalledAgent.setup`); drop the module once it reads a pinned install too.
     from importlib.metadata import version
@@ -832,11 +834,17 @@ def test_the_provider_tables_are_harbors_own_and_a_rename_is_one_change_here(mon
     assert provider_tables() == {"aliases": real, "local": list(LOCAL_PROVIDERS)} and real["google"] == "gemini"
     by_name = {a["name"]: a for a in agents()}
     assert by_name["goose"]["providers"] == sorted(harbor_agents.GOOSE_PROVIDERS)
+    # One provider or many, `providers` are what model ids start with: Codex's `openai`, never `litellm_proxy` too.
     assert by_name["gemini-cli"]["providers"] == ["gemini"] and by_name["terminus-2"]["providers"] is None
+    assert by_name["codex"]["providers"] == ["openai"] and by_name["claude-code"]["providers"] == ["anthropic"]
+    # A Copilot id is read off its prefix: litellm's router would start GitHub's device login and wait minutes on it.
+    from harbor.agents.agent_auth_resolution import PROVIDERS as HARBOR_ACCESS
+
+    assert model_provider("github_copilot/gpt-4o") == real["github_copilot"] and real["github_copilot"] in HARBOR_ACCESS
     assert by_name["cursor-cli"]["providers"] == []
     public = EnvironmentSpec(docker_image="x")
     for name in ("goose", "hermes", "cline-cli", "pi"):
-        assert all(agent_problem(name, f"{p}/some-model", public) is None for p in by_name[name]["providers"] if p != "github_copilot"), name
+        assert all(agent_problem(name, f"{p}/some-model", public) is None for p in by_name[name]["providers"]), name
 
     # Harbor names Google's models `google` again: its table changes, and the one edit here is Goose's set. Every check
     # follows, and the prefixes an id is written with stay what they were.
@@ -1470,8 +1478,7 @@ def test_pi_calls_only_the_providers_it_knows_and_takes_the_reasoning_effort(mon
     assert pi == {"name": "pi", "runs": "sandbox", "provider": None, "providers": pi["providers"], "params": ["reasoning_effort"], "version": AGENT_VERSIONS["pi"]}
     # Harbor hands pi `gemini` for a `google/` or `gemini/` id, a name pi does not know: neither is offered.
     assert {"anthropic", "openai", "openrouter"} <= set(pi["providers"]) and not {"google", "gemini"} & set(pi["providers"])
-    # Not a Copilot id: litellm's router starts GitHub's device login for one and waits minutes on it.
-    assert all(agent_problem("pi", f"{p}/m", None) is None for p in pi["providers"] if p != "github_copilot")
+    assert all(agent_problem("pi", f"{p}/m", None) is None for p in pi["providers"])
     # pi's `thinking` answers to `reasoning_effort` too; the rest it does not take.
     assert agent_kwargs("pi", {"reasoning_effort": "high", "temperature": 0.2}) == {"reasoning_effort": "high"}
     assert agent_kwargs("pi", {"reasoning_effort": "disable"}) == {"reasoning_effort": "off"}

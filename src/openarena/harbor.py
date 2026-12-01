@@ -404,7 +404,7 @@ def _described(name: str, cls) -> dict[str, Any]:
         "name": name,
         "runs": "sandbox" if issubclass(cls, BaseInstalledAgent) else "host",
         "provider": provider,
-        "providers": [provider] if provider else None if known is None else driven_prefixes(known),
+        "providers": driven_prefixes({provider}) if provider else None if known is None else driven_prefixes(known),
         "params": params,
         "version": AGENT_VERSIONS.get(name),
     }
@@ -429,6 +429,9 @@ def model_provider(model_id: str) -> str | None:
     """The provider of a litellm id as Harbor names it (`google` is `gemini`), or None when litellm cannot route it."""
     import litellm
 
+    # litellm's router starts GitHub's device login for a Copilot id and waits minutes on it: its prefix says it all.
+    if model_id.split("/", 1)[0] == "github_copilot":
+        return provider_aliases().get("github_copilot", "github_copilot")
     try:
         provider = litellm.get_llm_provider(model_id)[1]
     except Exception:  # noqa: BLE001 - an id litellm cannot route has no provider to compare
