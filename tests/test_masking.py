@@ -148,3 +148,28 @@ def test_ordinary_text_paths_ids_and_names_are_left_alone(monkeypatch, tmp_path)
     )
     assert str(tmp_path) not in secrets
     assert masking.mask(text, secrets) == text
+
+
+def test_a_secret_that_starts_with_a_quote_or_ends_with_a_backslash_leaves_valid_json():
+    for secret in ('"quoted-secret-0123', "trailing-secret-0123\\"):
+        text = json.dumps({"stdout": f"key {secret} end"})
+        masked = masking.mask(text, [secret])
+        assert json.loads(masked) == {"stdout": "key *** end"}
+
+
+def test_a_secret_nested_in_json_inside_json_is_masked_at_every_level():
+    secret = 'pa"ss\\word-0123'
+    twice = json.dumps({"content": json.dumps({"stdout": f"key {secret}"})})
+    masked = masking.mask(twice, [secret])
+    assert json.loads(json.loads(masked)["content"]) == {"stdout": "key ***"}
+
+
+def test_an_apostrophe_inside_userinfo_is_part_of_it():
+    url = "postgres://o'brien:longpassword123@db/arena"
+    # Through the variable that holds it, and in free text where nobody named it.
+    assert "longpassword123" in masking.secrets_of({"DATABASE_URL": url})
+    assert masking.mask(f"connecting to {url}") == "connecting to postgres://o'brien:***@db/arena"
+    assert masking.mask("postgres://u:it's-a-secret@h/db") == "postgres://u:***@h/db"
+    # A quote that closes a code string still ends the userinfo.
+    code = "{'url': 'x://u:p', 'to': 'c@d'}"
+    assert masking.mask(code) == code
