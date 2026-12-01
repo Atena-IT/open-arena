@@ -328,6 +328,33 @@ PI_PROVIDERS = frozenset({
 })
 
 
+def provider_aliases() -> dict[str, str]:
+    """Harbor's name for each provider a litellm id prefix names otherwise (`google` is `gemini`, `together_ai` is
+    `together`): Harbor's own table, which every check here reads and `provider_tables` serves, so a rename upstream
+    needs no edit anywhere else."""
+    from harbor.agents.agent_auth_resolution import provider_aliases as harbors
+
+    return harbors()
+
+
+def provider_tables() -> dict[str, Any]:
+    """The tables a client holding the arena's drive rule reads (its backend and frontend, `GET /catalog/harbor-providers`):
+    `aliases` (`provider_aliases`) and `local`, the providers served from the arena's own machine (`LOCAL_PROVIDERS`)."""
+    return {"aliases": provider_aliases(), "local": list(LOCAL_PROVIDERS)}
+
+
+def driven_prefixes(providers) -> list[str]:
+    """The model id prefixes whose provider, as Harbor names it, is one of `providers`: the litellm providers Harbor names
+    so (`together_ai` for `together`; not `anthropic_text`, a second name of a provider litellm routes as itself), then
+    the names litellm does not route that an id reaches as written (`kimi`; not `google`, which Harbor reads `gemini`)."""
+    import litellm
+
+    aliases, routed = provider_aliases(), {str(getattr(p, "value", p)) for p in litellm.provider_list}
+    ids = {p for p in routed if (name := aliases.get(p, p)) in providers and (name == p or name not in routed)}
+    reached = {aliases.get(p, p) for p in ids}
+    return sorted(ids | {n for n in providers if n not in routed and aliases.get(n, n) == n and n not in reached})
+
+
 def option_names(options) -> set[str]:
     """The names a Harbor agent's options model takes: each field's, and the aliases it also answers to (pi's `thinking` is `reasoning_effort` too)."""
     names: set[str] = set()
@@ -338,12 +365,13 @@ def option_names(options) -> set[str]:
 
 
 def agents() -> list[dict[str, Any]]:
-    """Each agent a `harbor:` block may name: `{name, runs, provider, params, version}`.
+    """Each agent a `harbor:` block may name: `{name, runs, provider, providers, params, version}`.
 
     `runs` is `host` (it calls the model from the arena, typing into the
     sandbox) or `sandbox` (it is installed in the sandbox and calls the
     model from there); `provider` the one provider it calls, or None for
-    any; `params` the model settings it takes of `temperature`,
+    any; `providers` the model id prefixes it drives (`driven_prefixes`),
+    None for any; `params` the model settings it takes of `temperature`,
     `reasoning_effort` and `max_tokens`; `version` the one it installs when
     its dataset asks for none (`AGENT_VERSIONS`), None when it has no pin.
     """
@@ -366,14 +394,17 @@ def _described(name: str, cls) -> dict[str, Any]:
     from harbor.agents.installed.base import BaseInstalledAgent
 
     from openarena.config.entries import AGENT_VERSIONS
+    from openarena.harbor_agents import PROVIDERS
 
     fields = option_names(cls.options_model)
     params = [p for p in ("temperature", "reasoning_effort", "max_tokens") if p in fields or ("llm_call_kwargs" in fields and p == "max_tokens")]
-    connection = cls.MODEL_CONNECTION
+    provider = cls.MODEL_CONNECTION.default_provider if cls.MODEL_CONNECTION else None
+    known = {**PROVIDERS, "pi": PI_PROVIDERS}.get(name)
     return {
         "name": name,
         "runs": "sandbox" if issubclass(cls, BaseInstalledAgent) else "host",
-        "provider": connection.default_provider if connection else None,
+        "provider": provider,
+        "providers": [provider] if provider else None if known is None else driven_prefixes(known),
         "params": params,
         "version": AGENT_VERSIONS.get(name),
     }
@@ -390,20 +421,19 @@ def agent_info(agent: str) -> dict[str, Any] | None:
     if kind is None:
         return None
     if kind == "class":
-        return {"name": agent, "runs": None, "provider": None, "params": [], "version": None}
+        return {"name": agent, "runs": None, "provider": None, "providers": None, "params": [], "version": None}
     return _described(agent, _agent_class(agent))
 
 
 def model_provider(model_id: str) -> str | None:
     """The provider of a litellm id as Harbor names it (`google` is `gemini`), or None when litellm cannot route it."""
     import litellm
-    from harbor.agents.agent_auth_resolution import _PROVIDER_ALIASES
 
     try:
         provider = litellm.get_llm_provider(model_id)[1]
     except Exception:  # noqa: BLE001 - an id litellm cannot route has no provider to compare
         return None
-    return _PROVIDER_ALIASES.get(provider, provider)
+    return provider_aliases().get(provider, provider)
 
 
 def agent_problem(agent: str, model_id: str, environment: EnvironmentSpec | None) -> str | None:
@@ -466,10 +496,10 @@ def pi_problem(model_id: str) -> str | None:
     is set in the environment is a custom endpoint, which Harbor runs only
     with a `model_api` option the arena does not pass.
     """
-    from harbor.agents.agent_auth_resolution import _PROVIDER_ALIASES, PROVIDERS
+    from harbor.agents.agent_auth_resolution import PROVIDERS
 
     prefix = model_id.split("/", 1)[0]
-    provider = _PROVIDER_ALIASES.get(prefix, prefix)
+    provider = provider_aliases().get(prefix, prefix)
     if provider not in PI_PROVIDERS:
         return f"Harbor agent 'pi' knows no provider {provider!r}; it calls only its own, such as openai, anthropic, google or openrouter, under its own names (fireworks, not fireworks_ai)"
     access = PROVIDERS.get(provider)
