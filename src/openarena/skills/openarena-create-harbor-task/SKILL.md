@@ -213,7 +213,8 @@ without a provider's key or its SDK, trials fall back to this machine's Docker.
 With neither, every trial fails and the cell fails with `none of the N Harbor
 task(s) got an answer` (an app may refuse to launch instead). On the local
 Docker, trials run one at a time unless
-`ARENA_HARBOR_LOCAL_TRIALS` says otherwise.
+`ARENA_HARBOR_LOCAL_TRIALS` says otherwise. A run keeps its `batch_size`
+trials going at once (8 by default), each starting as another ends.
 Each trial's logs land under the run's `harbor/trials/<trial>/` (under
 `ARENA_HARBOR_WORKDIR` when that is set), one line per
 trial in `harbor/trials.jsonl` (openarena-read-results). A failed trial is

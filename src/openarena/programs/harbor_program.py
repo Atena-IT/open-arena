@@ -67,11 +67,17 @@ before a cell's first trial `HarborTask` reads what earlier attempts of the cell
 
 A row is known on its line by `row` (`row_key`): its task, or a hash of its whole question. `run_sweep(no_cache=True)`
 sets `trials.jsonl` aside, so starting over replays nothing.
+
+Trials run in a sliding window (ABC-266): the sweep hands a Harbor cell all its rows at once, and each trial holds
+one of the run's `slots` (`openarena.harbor.Slots`) and one of its sandbox provider's (`sandbox_slot`), so a new trial
+starts as soon as one ends. A row whose trial the provider rate-limited halves the run's slots and runs once more, at
+the back of the queue (`rate_limited`). `on_trial` hears each row's outcome as it ends.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -79,6 +85,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -101,10 +108,10 @@ from openarena.harbor import (
     final_answer,
     find_trajectory,
     local_limits,
-    local_slot,
     option_names,
     sandbox_not_installed,
     sandbox_options,
+    sandbox_slot,
     trajectory_messages,
 )
 from openarena.programs.utils import safe_name
@@ -698,9 +705,22 @@ async def run_trial(
         environment=environment,
         verifier=VerifierConfig(),
     )
-    # On the local Docker, one trial at a time (`local_slot`): a batch's rows would otherwise start a container each.
-    async with local_slot(provider):
+    # Never more trials on a provider than its cap (`sandbox_slot`): on the local Docker one at a time, by default.
+    async with sandbox_slot(provider):
         return await (await Trial.create(config)).run()
+
+
+# What a rate-limited trial says: the provider's 429, as litellm, an agent or its stderr put it.
+RATE_LIMITED = re.compile(r"\b429\b|rate[ _-]?limit|too many requests", re.I)
+
+
+def rate_limited(error: str | None) -> bool:
+    """Whether a trial failed because the model's provider rate-limited it."""
+    return bool(error and RATE_LIMITED.search(error))
+
+
+# `trials.jsonl` is written by the cells of a run at once, each on its own thread.
+_LOG_LOCK = threading.Lock()
 
 
 def model_calls(trajectory: dict[str, Any]) -> int:
@@ -875,6 +895,10 @@ class HarborTask(Module):
         self.sandbox_cost = 0.0
         # The answered trials earlier attempts of this cell left, by row (`row_key`): read once, before the first trial.
         self._kept: dict[str, list[dict[str, Any]]] | None = None
+        # The run's trial slots, set by the sweep (`Slots`): each trial holds one; None runs every row at once.
+        self.slots = None
+        # Told each row's outcome (its answer's json, or None) as the row ends, set by the sweep.
+        self.on_trial = None
         # The agent calls the model itself, not through the framework, so the cell's token and cost metrics would read
         # nothing. This model is never called: each trial's usage is added to its counters (`_book`), which those
         # metrics sum like any program's.
@@ -894,7 +918,7 @@ class HarborTask(Module):
     def _append(self, line: dict[str, Any]) -> None:
         path = Path(self.work_dir) / TRIALS_LOG
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a+b") as f:
+        with _LOG_LOCK, path.open("a+b") as f:
             if f.seek(0, os.SEEK_END):
                 f.seek(-1, os.SEEK_END)
                 if f.read(1) != b"\n":
@@ -971,9 +995,6 @@ class HarborTask(Module):
     async def call(self, inputs, training=False):
         if inputs is None:
             return None
-        work = Path(self.work_dir)
-        # Tasks and trials where the sandbox can reach them; the trials' log stays in the run's state.
-        space = work_root(work, spec_sandbox(self.spec))
         row = inputs.get_json()
         self._take_over()
         key = row_key(row, bool(self.spec.get("tasks")))
@@ -981,7 +1002,31 @@ class HarborTask(Module):
             if (kept := self._reuse(self._kept[key].pop(0))) is not None:
                 for spare in self._kept.pop(key):
                     self._book_line(spare)  # the row answered again by a resume before ABC-258: its spend counts, not its answer
+                self._report(kept)
                 return kept
+        # A trial the provider rate-limited halves the run's slots and runs once more, at the back of the queue.
+        for retry in (False, True):
+            async with self.slots.hold() if self.slots is not None else contextlib.nullcontext():
+                began = time.monotonic()
+                output, error = await self._trial(row, key)
+                if output is not None or retry or not rate_limited(error):
+                    if output is None:
+                        self.rows_unanswered += 1
+                        self.first_failure = self.first_failure or error
+                    self._report(output)  # in its slot: a drain the report starts lets no other trial take it first
+                    return output
+            if self.slots is not None and (limit := self.slots.halve(began)) is not None:
+                log.warning("Harbor: %s was rate-limited; the run now runs %d trial(s) at once.", self.model_name, limit)
+
+    def _report(self, output: JsonDataModel | None) -> None:
+        if self.on_trial is not None:
+            self.on_trial(output.get_json() if output is not None else None)
+
+    async def _trial(self, row: dict[str, Any], key: str) -> tuple[JsonDataModel | None, str | None]:
+        """One trial of `row`: its answer, or None and why it gave none."""
+        work = Path(self.work_dir)
+        # Tasks and trials where the sandbox can reach them; the trials' log stays in the run's state.
+        space = work_root(work, spec_sandbox(self.spec))
         # A task folder's row names it: its name says which task in the trial's name too.
         label = row.get("task") if self.spec.get("tasks") else self.spec.get("dataset")
         name = f"{safe_name(label or 'harbor')}__{safe_name(self.model_name)}__{uuid.uuid4().hex[:8]}"
@@ -1038,12 +1083,10 @@ class HarborTask(Module):
             raise
         except Exception as e:  # noqa: BLE001 - a row that could not be answered scores 0; the cell goes on
             log.warning("Harbor task for %s answered nothing: %s", self.model, e)
-            self.rows_unanswered += 1
-            self.first_failure = self.first_failure or str(e) or type(e).__name__
             self._record({**line, "status": "failed", "error": str(e), "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {}), **spent, **effort})
             if result is not None:
                 await asyncio.to_thread(self._trace, space / "trials" / name, result, line, error=str(e) or type(e).__name__)
-            return None
+            return None, str(e) or type(e).__name__
         finally:
             shutil.rmtree(task, ignore_errors=True)
         self.rows_answered += 1
@@ -1058,7 +1101,7 @@ class HarborTask(Module):
         })
         # Off the loop (it waits for MLflow's uploads), and awaited: the call's span, and the root's, end after it.
         await asyncio.to_thread(self._trace, space / "trials" / name, result, {**line, "steps": len(predicted.get("steps") or [])}, rewards=predicted.get("rewards"), answer=predicted.get("answer"))
-        return JsonDataModel(json=predicted, schema=OUTPUT_SCHEMA, name=self.name)
+        return JsonDataModel(json=predicted, schema=OUTPUT_SCHEMA, name=self.name), None
 
     def _trace(self, trial_dir: Path, result, line: dict[str, Any], rewards: dict[str, float] | None = None, **kwargs) -> None:
         """The trial's trajectory as spans under this call's, in MLflow and the trace destinations (`hooks.atif`)."""
@@ -1082,6 +1125,11 @@ class HarborTask(Module):
             "model": self.model, "spec": self.spec, "contexts": self.contexts, "work_dir": self.work_dir,
             "params": self.params, "model_name": self.model_name, "name": self.name,
         }
+
+
+def harbor_tasks(program) -> list[HarborTask]:
+    """The Harbor tasks `program` runs."""
+    return [m for m in program._flatten_modules() if isinstance(m, HarborTask)]
 
 
 class NoAnswerGuard(synalinks.callbacks.Callback):
@@ -1117,7 +1165,7 @@ class SandboxCost(synalinks.metrics.ProgramOperationalMetric):
         self._baseline = 0.0
 
     def bind_program(self, program):
-        self._tasks = [m for m in program._flatten_modules() if isinstance(m, HarborTask)]
+        self._tasks = harbor_tasks(program)
         super().bind_program(program)
 
     def _spent(self) -> float:
@@ -1133,7 +1181,7 @@ class SandboxCost(synalinks.metrics.ProgramOperationalMetric):
 
 def no_answer_guard(program) -> NoAnswerGuard | None:
     """The guard for `program`'s Harbor tasks, or None when it runs none."""
-    tasks = [m for m in program._flatten_modules() if isinstance(m, HarborTask)]
+    tasks = harbor_tasks(program)
     return NoAnswerGuard(tasks) if tasks else None
 
 
