@@ -3252,7 +3252,7 @@ wheels = [
 
 [[package]]
 name = "openarena"
-version = "0.2.0"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "a2a-sdk" },
@@ -3330,7 +3330,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich", specifier = ">=15.0.0" },
-    { name = "synalinks", url = "https://github.com/Atena-IT/synalinks/archive/2d9d2c47c35dc38b284ff60a8f3dcc64124f5374.tar.gz" },
+    { name = "synalinks", specifier = "==0.11.10" },
 ]
 provides-extras = ["langfuse", "langsmith", "opik", "phoenix", "braintrust", "unity-catalog", "all"]
 
@@ -5046,8 +5046,8 @@ wheels = [
 
 [[package]]
 name = "synalinks"
-version = "0.11.7"
-source = { url = "https://github.com/Atena-IT/synalinks/archive/2d9d2c47c35dc38b284ff60a8f3dcc64124f5374.tar.gz" }
+version = "0.11.10"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "absl-py" },
     { name = "asyncio" },
@@ -5085,50 +5085,10 @@ dependencies = [
     { name = "synaops" },
     { name = "tenacity" },
 ]
-sdist = { hash = "sha256:c060ad202b0df556c7ceceb048cef43285479fa22467a2643cc0727ab0eccf20" }
-
-[package.metadata]
-requires-dist = [
-    { name = "absl-py" },
-    { name = "asyncio" },
-    { name = "click" },
-    { name = "datasets" },
-    { name = "dill" },
-    { name = "docstring-parser" },
-    { name = "duckdb", specifier = ">=2.0.0" },
-    { name = "e2b-charts", specifier = ">=1.0.0" },
-    { name = "fastmcp", specifier = ">=4" },
-    { name = "graphviz" },
-    { name = "greenlet" },
-    { name = "httpx2" },
-    { name = "inquirer" },
-    { name = "jinja2" },
-    { name = "jsonschema" },
-    { name = "ladybug", specifier = ">=0.19.1,<0.20" },
-    { name = "lancedb", specifier = ">=0.30.2" },
-    { name = "litellm", specifier = ">=1.106.0" },
-    { name = "markdown-it-py" },
-    { name = "matplotlib" },
-    { name = "mcp", specifier = ">=2" },
-    { name = "mirage-ai", extras = ["fuse"], specifier = ">=0.0.8" },
-    { name = "mlflow", specifier = ">=3.16.1" },
-    { name = "namex" },
-    { name = "networkx", marker = "extra == 'relate'", specifier = ">=3.0" },
-    { name = "numpy" },
-    { name = "openai-codex-cli-bin", marker = "extra == 'codex'", specifier = ">=0.162.0" },
-    { name = "optree" },
-    { name = "orjson" },
-    { name = "pillow" },
-    { name = "pydantic" },
-    { name = "pydotplus" },
-    { name = "relate-db", marker = "extra == 'relate'", specifier = ">=1.0.2" },
-    { name = "rich" },
-    { name = "skills-ref", specifier = ">=0.1.1" },
-    { name = "soundfile", specifier = ">=0.12" },
-    { name = "synaops", specifier = ">=0.2.2" },
-    { name = "tenacity" },
+sdist = { url = "https://files.pythonhosted.org/packages/e2/25/82c4f00eae3083757df1e25c4241236d1c255229207475c3042e3913b628/synalinks-0.11.10.tar.gz", hash = "sha256:f9b31e0b8b25b70c8d71ca8769d9fb8312fc764917c45ad0fe40cbc9003ef114", size = 1377674, upload-time = "2026-12-03T17:03:07.61Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/76/d0/4a6672513987a745dfa5c867562303c116d3dd8d27b6f51f200a9135581a/synalinks-0.11.10-py3-none-any.whl", hash = "sha256:5bde0e082b59b77bc712cc584160408ec04705489f248695ad223e968d5eb82d", size = 1700413, upload-time = "2026-12-03T17:03:05.786Z" },
 ]
-provides-extras = ["codex", "relate"]
 
 [[package]]
 name = "synaops"
