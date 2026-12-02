@@ -365,11 +365,11 @@ def _scope_to_answer(spec: dict, target: list[str]) -> dict:
 
 def _leaving_out_trace(spec: dict) -> dict:
     """`spec`, a reward's, with `thinking` masked out of what it reads, unless it is scoped to fields or masked already."""
-    from openarena.rewards import ANSWER_FIELDS, SELF_SCORED
+    from openarena.rewards import ANSWER_FIELDS, SELF_SCORED, output_field
 
     if spec.get("name") in SELF_SCORED or ANSWER_FIELDS in spec or any(k in spec for k in _MASK_KEYS):
         return spec
-    return {**spec, "out_mask": ["thinking"]}
+    return {**spec, "out_mask": [output_field(spec.get("name"), "thinking")]}
 
 
 def _beside(entry: dict, base: Path) -> dict:

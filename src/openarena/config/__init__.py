@@ -445,13 +445,15 @@ class Config(BaseModel):
         spec = self._resolve({"name": reward.type, **reward.config}, f"rewards.{ds.reward}.config")
         masks = ("in_mask", "out_mask", "in_mask_pattern", "out_mask_pattern")
         if not any(spec.get(k) for k in masks):
-            from openarena.rewards import SELF_SCORED
+            from openarena.rewards import SELF_SCORED, output_field
 
             if ds.kind == "agent":
-                spec["out_mask"] = ["messages"]
+                spec["out_mask"] = [output_field(reward.type, "messages")]
             # A Harbor trial's prediction is its whole trajectory: a reward reads its `answer`, the verifier's its `rewards`.
             elif ds.kind == "harbor" and reward.type not in SELF_SCORED:
-                spec["in_mask"] = ["answer"]
+                spec["in_mask"] = [output_field(reward.type, "answer")]
+                if spec["in_mask"] != ["answer"]:
+                    spec["in_mask_pattern"] = "^(input|gold)_"  # a judge keeps the question and the reference
         return spec
 
     def reward_direction(self, ds_name: str) -> Direction:

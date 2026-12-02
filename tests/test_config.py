@@ -52,8 +52,31 @@ def test_a_reward_spec_carries_the_kinds_mask_unless_the_entry_sets_one():
     assert agent.reward_spec("qa") == {"name": "exact_match", "out_mask": ["messages"]}  # the trajectory stays out
     own = _config(rewards={"exact": {"type": "exact_match", "config": {"in_mask": ["answer"]}}}, datasets=_dataset(agent={"mcp_servers": ["calc"]}))
     assert own.reward_spec("qa") == {"name": "exact_match", "in_mask": ["answer"]}  # a mask the user set is theirs
+    judged = _config(rewards={"exact": {"type": "lm_as_judge", "config": {"language_model": "judge"}}}, datasets=_dataset(agent={"mcp_servers": ["calc"]}))
+    assert judged.reward_spec("qa")["out_mask"] == ["output_messages"]  # a judge's masks name the record's prefixed fields
     assert _config(rewards={"exact": {"type": "exact_match", "direction": "min"}}).reward_direction("qa") == "min"
     assert _config().reward_direction("qa") == "max"
+
+
+def test_a_harbor_reward_reads_the_answer_and_a_judge_the_question_and_reference_too():
+    import synalinks
+
+    from openarena.rewards import get
+
+    def spec(reward):
+        harbor = _dataset(harbor={"agent": "terminus-2", "environment": "box"})
+        return _config(rewards={"exact": reward}, datasets=harbor, environments={"box": {"dockerfile": "FROM python:3.12-slim"}}).reward_spec("qa")
+
+    assert spec({"type": "exact_match"}) == {"name": "exact_match", "in_mask": ["answer"]}
+    assert spec({"type": "harbor_verifier"}) == {"name": "harbor_verifier"}  # it reads the trajectory's `rewards`
+    judge = get(spec({"type": "lm_as_judge", "config": {"language_model": "judge"}}))
+
+    def model(**fields):
+        return synalinks.JsonDataModel(json=fields, schema={"type": "object", "properties": {k: {} for k in fields}})
+
+    trial = model(answer="4", steps=[{"source": "agent"}], rewards={"reward": 1.0})
+    seen = [m.get_json() for m in judge.mask(model(answer="4"), trial, model(question="2+2?"))]
+    assert seen == [{"answer": "4"}, {"answer": "4"}, {"question": "2+2?"}]  # the trajectory and the verifier's score stay out
 
 
 def test_a_model_a_reward_or_a_metric_names_is_its_id_or_its_entry_with_params():

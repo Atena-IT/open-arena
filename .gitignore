@@ -20,3 +20,6 @@ build/
 # The documentation site, built by zensical
 site/
 .cache/
+
+# MLflow runs a test or a local run leaves
+mlruns/

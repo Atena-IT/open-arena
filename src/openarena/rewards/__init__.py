@@ -165,6 +165,16 @@ def category(name: str) -> str:
     return "lm_judge" if needs(cls) == "language_model" else "deterministic"
 
 
+def output_field(name: str, field: str) -> str:
+    """The program's `field` as the masks of the reward registered as `name` name it.
+
+    A judge's masks name the fields of the record it grades, prefixed by side
+    (`input_`, `output_`, `gold_`): the program's `thinking` is `output_thinking`.
+    """
+    cls = _REWARD_TYPES.get(name)
+    return f"output_{field}" if cls is not None and issubclass(cls, synalinks.rewards.ProgramAsJudge) else field
+
+
 # The spec key naming the answer's fields a reward is scoped to (`AnswerFields`); not a constructor kwarg.
 ANSWER_FIELDS = "answer_fields"
 
