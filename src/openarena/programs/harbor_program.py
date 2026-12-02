@@ -979,6 +979,8 @@ class HarborTask(Module):
         key = row_key(row, bool(self.spec.get("tasks")))
         while self._kept.get(key):
             if (kept := self._reuse(self._kept[key].pop(0))) is not None:
+                for spare in self._kept.pop(key):
+                    self._book_line(spare)  # the row answered again by a resume before ABC-258: its spend counts, not its answer
                 return kept
         # A task folder's row names it: its name says which task in the trial's name too.
         label = row.get("task") if self.spec.get("tasks") else self.spec.get("dataset")

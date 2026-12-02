@@ -2556,10 +2556,14 @@ def test_an_answer_recorded_before_rows_were_named_is_kept(monkeypatch, tmp_path
         for x in log_path.read_text().splitlines()
         if '"started"' not in x
     ]
+    # A resume before this version ran the task again: a second answer, whose spend counts once.
+    [answered] = old
+    old.append({**answered, "trial": answered["trial"] + "-again", "cost_usd": 0.02})
     log_path.write_text("".join(json.dumps(x) + "\n" for x in old))
     again = new_task()
     assert asyncio.run(again.call(_row(tmp_path, "a"))).get_json()["answer"] == "hello"
     assert len(runs) == 1
+    assert again.language_model.inference_cumulated_cost == pytest.approx(0.01 + 0.02)
     # A question row is told by its question while the line kept it whole, not once it was cut.
     short = {"question": "Say hi."}
     assert harbor_program.legacy_row(short) == harbor_program.row_key(short, False)
