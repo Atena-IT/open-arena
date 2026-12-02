@@ -11,6 +11,7 @@ import copy
 import json
 import logging
 import os
+import random
 import time
 
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
@@ -470,6 +471,26 @@ def test_a_sweep_inside_use_tracing_sends_every_row(tmp_path, exported, mocked_m
     }
     assert all(s.attributes["langsmith.trace.session_name"] == RUN for s in spans)
 
+
+def test_back_to_back_seeded_runs_each_send_every_call(tmp_path, exported, mocked_models):
+    """Each run of a seeded evaluation is one trace per call, never another run's ids (ABC-166).
+
+    synalinks 0.10 reseeded the global `random` at import and in `set_seed`, as any
+    library may: ids drawn from it repeated the last run's, and LangSmith, which keys
+    a span by its id, kept 4 traces of 24 calls.
+    """
+
+    def seeded(raw):
+        raw["evaluation"]["seed"] = 42
+
+    for n in (1, 2):
+        random.seed(42)
+        _sweep(tmp_path / f"run{n}", config=seeded, config_trace=_config())
+    spans = exported.get_finished_spans()
+    chats = _chat_spans(exported)
+    assert len(chats) == 2 * 3 * 2  # runs x rows x models, in batches of 2 rows
+    assert len({s.context.trace_id for s in chats}) == len(chats)
+    assert len({(s.context.trace_id, s.context.span_id) for s in spans}) == len(spans)
 
 def test_a_judge_reward_is_traced(tmp_path, exported, mocked_models):
     def judged(raw):
