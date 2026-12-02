@@ -2541,6 +2541,47 @@ def test_two_long_questions_that_share_their_first_characters_are_two_rows():
     assert row_key({"task": "a", "question": "q"}, True) != row_key({"task": "b", "question": "q"}, True)
 
 
+def test_an_answer_recorded_before_rows_were_named_is_kept(monkeypatch, tmp_path):
+    """The deploy of ABC-258 interrupts runs whose lines have no `row`: their answered task trials are kept all the same."""
+    import asyncio
+
+    from openarena.programs import harbor_program
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    asyncio.run(new_task().call(_row(tmp_path, "a")))
+    log_path = tmp_path / "work" / harbor_program.TRIALS_LOG
+    old = [
+        {k: v for k, v in json.loads(x).items() if k != "row"}
+        for x in log_path.read_text().splitlines()
+        if '"started"' not in x
+    ]
+    log_path.write_text("".join(json.dumps(x) + "\n" for x in old))
+    again = new_task()
+    assert asyncio.run(again.call(_row(tmp_path, "a"))).get_json()["answer"] == "hello"
+    assert len(runs) == 1
+    # A question row is told by its question while the line kept it whole, not once it was cut.
+    short = {"question": "Say hi."}
+    assert harbor_program.legacy_row(short) == harbor_program.row_key(short, False)
+    assert harbor_program.legacy_row({"question": "x" * harbor_program.MAX_QUESTION}) is None
+
+
+def test_a_line_a_crash_cut_short_is_not_glued_to_the_next(monkeypatch, tmp_path):
+    import asyncio
+
+    from openarena.programs import harbor_program
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    log_path = tmp_path / "work" / harbor_program.TRIALS_LOG
+    log_path.parent.mkdir(parents=True)
+    log_path.write_text('{"trial": "x", "status": "ans')
+    asyncio.run(new_task().call(_row(tmp_path, "a")))
+    [torn, *rest] = log_path.read_text().splitlines()
+    assert torn == '{"trial": "x", "status": "ans'
+    assert [json.loads(x)["status"] for x in rest] == ["started", "answered"]
+
+
 def test_a_kept_trial_whose_folder_is_gone_runs_again_and_its_spend_still_counts(
     monkeypatch, tmp_path
 ):

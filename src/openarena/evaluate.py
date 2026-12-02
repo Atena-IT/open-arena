@@ -801,7 +801,10 @@ async def run_sweep(
     trials = Path(state_dir) / "harbor" / TRIALS_LOG
     if no_cache and trials.is_file():
         # Starting over replays no Harbor trial of an earlier run either (ABC-258): its lines are set aside, kept.
-        trials.rename(trials.with_suffix(f".{int(trials.stat().st_mtime)}.jsonl"))
+        stamp, n = int(trials.stat().st_mtime), 0
+        while (aside := trials.with_suffix(f".{stamp}.{n}.jsonl" if n else f".{stamp}.jsonl")).exists():
+            n += 1  # two starts over in the same second: the earlier archive is never overwritten
+        trials.rename(aside)
     emit = on_event or (lambda _event: None)
 
     # One anonymous usage event, in the background (README "Telemetry"; off with ARENA_TELEMETRY=0).

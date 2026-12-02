@@ -293,6 +293,14 @@ def test_a_second_run_on_the_same_state_reads_the_scores_back_and_no_cache_runs_
     assert len(calls) == 12 and fresh["rows"] == first["rows"]
     assert not (state / "harbor" / "trials.jsonl").exists()
     assert [p.read_text() for p in (state / "harbor").glob("trials.*.jsonl")] == ['{"trial": "t", "status": "answered"}\n']
+    # Starting over again within the same second keeps both: an archive's name is never reused.
+    (state / "harbor" / "trials.jsonl").write_text('{"trial": "u", "status": "answered"}\n')
+    [aside] = (state / "harbor").glob("trials.*.jsonl")
+    os.utime(state / "harbor" / "trials.jsonl", (aside.stat().st_mtime, aside.stat().st_mtime))
+    asyncio.run(run_sweep(config, state_dir=state, no_cache=True))
+    assert sorted(p.read_text() for p in (state / "harbor").glob("trials.*.jsonl")) == [
+        '{"trial": "t", "status": "answered"}\n', '{"trial": "u", "status": "answered"}\n',
+    ]
 
 
 def test_a_plain_metric_scores_the_answer_alone_when_the_model_thinks_first(tmp_path, monkeypatch):

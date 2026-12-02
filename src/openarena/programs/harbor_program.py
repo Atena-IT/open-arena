@@ -793,6 +793,15 @@ def row_key(row: dict[str, Any], tasks: bool) -> str:
     return hashlib.sha256(said.encode()).hexdigest()[:16]
 
 
+def legacy_row(line: dict[str, Any]) -> str | None:
+    """The `row` of a line written before lines kept one: its task, or its question when the line kept it whole (shorter
+    than `MAX_QUESTION`); None when a longer question was cut, and two rows could share it."""
+    if line.get("task") is not None:
+        return row_key(line, True)
+    question = line.get("question")
+    return row_key(line, False) if isinstance(question, str) and len(question) < MAX_QUESTION else None
+
+
 def trial_sandbox(result, task: Path) -> dict[str, Any] | None:
     """What the sandbox of a finished trial of `task` cost (`sandbox_spend`, `unpriced` when the rates cannot tell), or
     None when the trial has no timing (it never started).
@@ -885,8 +894,12 @@ class HarborTask(Module):
     def _append(self, line: dict[str, Any]) -> None:
         path = Path(self.work_dir) / TRIALS_LOG
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a") as f:
-            f.write(json.dumps(line, default=str) + "\n")
+        with path.open("a+b") as f:
+            if f.seek(0, os.SEEK_END):
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    f.write(b"\n")  # a crash cut the last line short: it stays unreadable on its own, not glued to this one
+            f.write((json.dumps(line, default=str) + "\n").encode())
 
     def _cell_lines(self) -> list[dict[str, Any]]:
         """This cell's trials (its dataset, model and agent) as `trials.jsonl` last recorded each, in the order they began."""
@@ -921,9 +934,9 @@ class HarborTask(Module):
                     line = {**line, "status": "failed", "error": CUT, "cut": True, **cut_usage(trial_dir), **({"sandbox": sandbox} if sandbox else {})}
                     self._record(line)
                     shutil.rmtree(task, ignore_errors=True)  # the task folder its row's `finally` never removed
-                # A line from before `row` was written has no answer to give back: its row runs again, its spend counted.
-                if line.get("status") == "answered" and line.get("row"):
-                    self._kept.setdefault(line["row"], []).append(line)
+                # A line from before `row` was written (`legacy_row`) whose row cannot be told runs again, its spend counted.
+                if line.get("status") == "answered" and (row := line.get("row") or legacy_row(line)):
+                    self._kept.setdefault(row, []).append(line)
                 else:
                     self._book_line(line)
             except Exception as e:  # noqa: BLE001 - one unreadable trial costs its own spend, not the cell's takeover
