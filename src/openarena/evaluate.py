@@ -21,14 +21,17 @@ Run a sweep with:
 """
 
 import asyncio
+import contextlib
+import contextvars
 import copy
 import functools
 import inspect
 import sys
+import threading
 import traceback
 import warnings
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
 
 import numpy as np
 import synalinks
@@ -47,12 +50,13 @@ from openarena.callbacks.otel import OtelCallback  # noqa: E402
 from openarena.config import Config, MetricEntry  # noqa: E402
 from openarena.config.model_types import MODEL_TYPES  # noqa: E402
 from openarena.datasets import load_dataset_from_config  # noqa: E402
+from openarena.harbor import Slots  # noqa: E402
 from openarena.lookups.prices import ensure_priced  # noqa: E402
 from openarena import list_price  # noqa: E402, F401 (a call billed at $0 costs its tokens, ABC-264)
 from openarena import telemetry  # noqa: E402
 from openarena.run_prices import RunPrices, judge_keys  # noqa: E402
 from openarena.programs import build_a2a, build_agent, build_embedding, build_harbor, build_program, build_tools  # noqa: E402
-from openarena.programs.harbor_program import TRIALS_LOG, SandboxCost, no_answer_guard  # noqa: E402
+from openarena.programs.harbor_program import TRIALS_LOG, SandboxCost, harbor_tasks, no_answer_guard  # noqa: E402
 from openarena.programs.a2a_program import A2aAgent  # noqa: E402
 from synalinks.src.modules.module import release_resource  # noqa: E402
 from openarena.programs.agent_program import McpToolsUnavailable  # noqa: E402
@@ -116,14 +120,16 @@ def _scalars(metrics: dict, where: str) -> dict[str, float]:
 
 
 class _ProgressCallback(synalinks.callbacks.Callback):
-    """Forward `program.evaluate` batch events to `on_event` for one cell."""
+    """Forward `program.evaluate` batch events to `on_event` for one cell; not `per_batch`, only its end (a Harbor
+    cell is one batch, and tells each row as it ends: `_trial_events`)."""
 
-    def __init__(self, on_event, ds_name, model, ds):
+    def __init__(self, on_event, ds_name, model, ds, per_batch=True):
         super().__init__()
         self._on_event = on_event
         self._ds_name = ds_name
         self._model = model
         self._ds = ds
+        self._per_batch = per_batch
         self._batches_total = None
 
     def _emit(self, event, **fields):
@@ -135,6 +141,8 @@ class _ProgressCallback(synalinks.callbacks.Callback):
         self._batches_total = _num_batches(self._ds)
 
     def on_test_batch_end(self, batch, logs=None):
+        if not self._per_batch:
+            return
         logs = logs or {}
         reward = logs.get("reward")
         self._emit(
@@ -627,6 +635,10 @@ def _hand_out(oracle, models):
     oracle.populate_space = populate_space
 
 
+# keras-tuner writes a tuner's state file as each trial begins and ends, and Harbor cells end on threads of their own.
+_TUNER = threading.Lock()
+
+
 async def _run_cell(tuner, trial, **fit_kwargs) -> None:
     """One trial, awaited: what `Tuner._try_run_and_update_trial` does, without the synchronous run.
 
@@ -645,7 +657,8 @@ async def _run_cell(tuner, trial, **fit_kwargs) -> None:
     A list-valued *objective* is not covered: with several objectives the
     framework adds them up inside `run_trial_async`, ahead of this.
     """
-    tuner.on_trial_begin(trial)
+    with _TUNER:
+        tuner.on_trial_begin(trial)
     try:
         results = await run_trial_async(tuner, trial, **fit_kwargs)
         objective = tuner.oracle.objective
@@ -669,7 +682,84 @@ async def _run_cell(tuner, trial, **fit_kwargs) -> None:
             else trial_module.TrialStatus.INVALID
         )
         trial.message = traceback.format_exc()
-    tuner.on_trial_end(trial)
+    with _TUNER:
+        tuner.on_trial_end(trial)
+
+
+# Trials at once in a Harbor run whose run and evaluation set no `batch_size` (ABC-266).
+HARBOR_TRIALS = 8
+
+
+def _trial_events(task, emit, dataset: str, model: str, total: int | None, slots: Slots):
+    """What a Harbor cell's `task` tells as each of its rows ends: a `trial` event with the rows done of its rows (in a
+    batch event's fields), the running reward of the rows its verifier scored and what the cell has spent so far. A
+    sweep stopped meanwhile (`SweepCancelled`: a drain, a cancel) stops the run's slots instead: the trials in flight
+    finish, and no other starts."""
+    done = scored = 0
+    rewards = 0.0
+
+    def on_trial(answer: dict | None) -> None:
+        nonlocal done, scored, rewards
+        done += 1
+        reward = ((answer or {}).get("rewards") or {}).get("reward")
+        if isinstance(reward, (int, float)):
+            scored, rewards = scored + 1, rewards + float(reward)
+        ledger = task.language_model
+        usage = {
+            "cost": getattr(ledger, "inference_cumulated_cost", 0.0),
+            "input_tokens": getattr(ledger, "inference_cumulated_prompt_tokens", 0),
+            "output_tokens": getattr(ledger, "inference_cumulated_completion_tokens", 0),
+            "sandbox_cost": task.sandbox_cost,
+        }
+        try:
+            emit({
+                "event": "trial", "dataset": dataset, "model": model, "batch": done, "batches_total": total,
+                "reward": rewards / scored if scored else None, "usage": usage,
+            })
+        except SweepCancelled as e:
+            slots.stop(e)
+
+    return on_trial
+
+
+async def _on_own_thread(make: Callable[[], Awaitable], name: str):
+    """Await `make()` on an event loop of a thread of its own, with this task's context; cancelling the wait cancels it
+    there, and waits for it to end.
+
+    A Harbor cell runs so (ABC-266): MLflow keeps one active run per thread, and each cell's run holds its traces.
+    """
+    loop = asyncio.get_running_loop()
+    done = loop.create_future()
+    inner: list = []  # the thread's loop and task, once it runs
+
+    async def main():
+        inner.extend([asyncio.get_running_loop(), asyncio.current_task()])
+        return await make()
+
+    def settle(outcome, value):
+        if not done.done():
+            outcome(value)
+
+    def target():
+        try:
+            result = asyncio.run(main())
+        except BaseException as e:  # noqa: BLE001 - handed to the awaiting task, which raises it
+            loop.call_soon_threadsafe(settle, done.set_exception, e)
+        else:
+            loop.call_soon_threadsafe(settle, done.set_result, result)
+
+    threading.Thread(target=contextvars.copy_context().run, args=(target,), name=name, daemon=True).start()
+    try:
+        return await asyncio.shield(done)
+    except asyncio.CancelledError:
+        while not inner and not done.done():
+            await asyncio.sleep(0.01)
+        if inner:
+            with contextlib.suppress(RuntimeError):  # its loop has closed: it is ending anyway
+                inner[0].call_soon_threadsafe(inner[1].cancel)
+        with contextlib.suppress(BaseException):
+            await done
+        raise
 
 
 def _resume_grid(oracle):
@@ -745,7 +835,8 @@ async def run_sweep(
     (models already scored / queued for a retry, only when a previous
     attempt left state behind), `dataset_ready` (batches), `cell_build`
     (model, just before the cell's program is built), `cell_start`
-    (model), `batch` (batch, batches_total, running reward), `cell_end`
+    (model), `batch` (batch, batches_total, running reward; a Harbor cell
+    sends a `trial` with the same fields as each row ends), `cell_end`
     (metrics), `dataset_end` (statuses per model) and `sweep_end` (what
     each model paid per token, `last_run_prices`, also in the result).
     Raising `SweepCancelled` from it aborts the sweep.
@@ -780,6 +871,12 @@ async def run_sweep(
     The cells run in turn, model-major, on this event loop (`_run_cell`),
     each with a view of its dataset batched to the run's `batch_size` (else
     the dataset's own): the batch is what the framework sends at once. A
+    Harbor cell is one batch, its rows' trials in a sliding window of the
+    run's slots (`Slots`: its `batch_size`, else its evaluation's, else
+    `HARBOR_TRIALS`), and runs on a thread of its own, started once the cell
+    before it is built: every Harbor cell runs at once, sharing those slots
+    (ABC-266). Stopped by `on_event`, the run lets its trials in flight
+    finish and starts no other. A
     cell's program, with its own reward and metrics, is built as the cell
     starts and closed when its trial ends (the tuner's `Program.close`), so
     what it opens (an agent judge's sandbox, an A2A agent's client) lives for
@@ -806,7 +903,17 @@ async def run_sweep(
         while (aside := trials.with_suffix(f".{stamp}.{n}.jsonl" if n else f".{stamp}.jsonl")).exists():
             n += 1  # two starts over in the same second: the earlier archive is never overwritten
         trials.rename(aside)
-    emit = on_event or (lambda _event: None)
+    # Events and samples come from the Harbor cells' threads too: one at a time.
+    told = threading.Lock()
+
+    def emit(event: dict) -> None:
+        if on_event is not None:
+            with told:
+                on_event(event)
+
+    def sample(row: dict) -> None:
+        with told:
+            on_sample(row)
 
     # One anonymous usage event, in the background (README "Telemetry"; off with ARENA_TELEMETRY=0).
     telemetry.capture_run(cfg)
@@ -1072,7 +1179,7 @@ async def run_sweep(
                     if on_sample is not None and samples_per_cell > 0:
                         _tee_samples(
                             programs[model_id],
-                            lambda row, d=ds_name, m=model_id: on_sample(
+                            lambda row, d=ds_name, m=model_id: sample(
                                 {**row, "dataset": d, "model": m}
                             ),
                             limit=samples_per_cell,
@@ -1134,54 +1241,106 @@ async def run_sweep(
                     }
                 )
         work.sort(key=lambda c: (model_ids.index(c["model"]), prepared.index(c["item"])))
+        # A Harbor run's trial slots, shared by its cells: its `batch_size`, else its evaluation's, else `HARBOR_TRIALS`.
+        slots = Slots(batch_size or cfg.batch_size or HARBOR_TRIALS)
 
-        async def run_cell(cell: dict) -> None:
+        async def run_cell(cell: dict, ready: threading.Event | None = None) -> None:
+            """Build the cell and run it; `ready` is set once it is built (or could not be)."""
             item, model_id = cell["item"], cell["model"]
+            harbor = item["kind"] == "harbor"
             view = copy.copy(item["ds"])
-            # The run's `batch_size` (else its evaluation's) overrides the dataset's own; with neither, one row.
-            view.batch_size = batch_size or cfg.batch_size or view.batch_size or 1
+            # A Harbor cell is one batch, its trials in the run's slots. Elsewhere the run's `batch_size` (else its
+            # evaluation's) overrides the dataset's own; with neither, one row.
+            view.batch_size = None if harbor else batch_size or cfg.batch_size or view.batch_size or 1
+            rows = copy.copy(item["ds"])
+            rows.batch_size = 1
+            total = _num_batches(rows if harbor else view)
             # The trace destinations' hook, on the program and its judges: idle outside `use_tracing`.
-            callbacks = [OtelCallback(), _ProgressCallback(emit, item["name"], model_id, view)]
-            # Built as the cell starts, not with the grid: a program and what it opens live for one cell.
-            # Announced first, built or not: what the caller sets process-wide (its MLflow experiment) is fixed in
-            # each module as it is built.
-            emit({"event": "cell_build", "dataset": item["name"], "model": model_id})
-            if model_id not in item["programs"] and model_id not in item["broken"]:
-                await item["build"](model_id)
-            # A cell none of whose rows got an answer fails, ahead of the progress callback's `cell_end`.
-            # A cell whose program could not be built has no program: its trial raises why.
-            if (program := item["programs"].get(model_id)) is not None:
-                callbacks.insert(0, no_answer_guard(program) or _NoAnswerGuard(program))
-            # The billed calls of the cell's model and of its judges, for what each paid per token.
-            if (watch := prices.callback(model_id, item["kind"])) is not None:
-                callbacks.append(watch)
-            if mlflow_experiment and synalinks.is_observability_enabled():
-                callbacks.append(
-                    _RunMonitor(
-                        mlflow_experiment,
-                        mlflow_tracking_uri,
-                        item["name"],
-                        model_id,
-                        mlflow_tags or {},
-                        on_event=emit,
+            callbacks = [OtelCallback(), _ProgressCallback(emit, item["name"], model_id, view, per_batch=not harbor)]
+            try:
+                # Built as the cell starts, not with the grid: a program and what it opens live for one cell.
+                # Announced first, built or not: what the caller sets process-wide (its MLflow experiment) is fixed in
+                # each module as it is built.
+                emit({"event": "cell_build", "dataset": item["name"], "model": model_id})
+                if model_id not in item["programs"] and model_id not in item["broken"]:
+                    await item["build"](model_id)
+                # A cell none of whose rows got an answer fails, ahead of the progress callback's `cell_end`.
+                # A cell whose program could not be built has no program: its trial raises why.
+                if (program := item["programs"].get(model_id)) is not None:
+                    callbacks.insert(0, no_answer_guard(program) or _NoAnswerGuard(program))
+                    for task in harbor_tasks(program):
+                        task.slots, task.on_trial = slots, _trial_events(task, emit, item["name"], model_id, total, slots)
+                # The billed calls of the cell's model and of its judges, for what each paid per token.
+                if (watch := prices.callback(model_id, item["kind"])) is not None:
+                    callbacks.append(watch)
+                if mlflow_experiment and synalinks.is_observability_enabled():
+                    callbacks.append(
+                        _RunMonitor(
+                            mlflow_experiment,
+                            mlflow_tracking_uri,
+                            item["name"],
+                            model_id,
+                            mlflow_tags or {},
+                            on_event=emit,
+                        )
                     )
+                emit(
+                    {
+                        "event": "cell_start",
+                        "dataset": item["name"],
+                        "model": model_id,
+                        "batches_total": total,
+                    }
                 )
-            emit(
-                {
-                    "event": "cell_start",
-                    "dataset": item["name"],
-                    "model": model_id,
-                    "batches_total": _num_batches(view),
-                }
-            )
+            except SweepCancelled as e:
+                if not harbor:
+                    raise
+                # Stopped while the run's other Harbor cells have trials in flight: those finish first.
+                slots.stop(e)
+                if ready is not None:
+                    ready.set()
+                await slots.drained()
+                raise
+            finally:
+                if ready is not None:
+                    ready.set()
             await _run_cell(
                 item["tuner"], cell["trial"], x=view, verbose=verbose, callbacks=callbacks
             )
 
-        for cell in work:
-            await run_cell(cell)
+        async def in_turn(cell: dict, ready: threading.Event | None = None) -> None:
+            await run_cell(cell, ready)
             # The tuner closed the cell's program when its trial ended; let it go.
             cell["item"]["programs"].pop(cell["model"], None)
+
+        # The cells in turn, model-major, on this loop; a Harbor cell on a thread of its own, the next cell started
+        # once it is built (builds stay one at a time, as the caller's setup lock expects): every Harbor cell runs at once.
+        threads: list[asyncio.Future] = []
+        try:
+            for cell in work:
+                if cell["item"]["kind"] != "harbor":
+                    await in_turn(cell)
+                    continue
+                ready = threading.Event()
+                threads.append(asyncio.ensure_future(_on_own_thread(
+                    functools.partial(in_turn, cell, ready), f"harbor {cell['item']['name']} {cell['model']}"
+                )))
+                while not ready.is_set() and not threads[-1].done():
+                    await asyncio.sleep(0.01)
+                if threads[-1].done():
+                    threads[-1].result()  # raises what stopped it
+            await asyncio.gather(*threads)
+            # A stop no waiting row raised (it came with the last rows, each already in a slot) stops the sweep too.
+            await slots.drained()
+        except SweepCancelled as e:
+            # Stopped (a drain, a cancel): the Harbor cells' trials in flight finish, and none starts.
+            slots.stop(e)
+            await asyncio.gather(*threads, return_exceptions=True)
+            raise
+        finally:
+            for thread in threads:
+                thread.cancel()
+            await asyncio.gather(*threads, return_exceptions=True)
         for item in active:
             item["tuner"].on_search_end()
     finally:

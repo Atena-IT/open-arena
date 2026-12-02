@@ -138,6 +138,8 @@ in the YAML and never by you unasked:
 - Local Docker, for fields the entry leaves blank: `ARENA_HARBOR_LOCAL_CPUS`
   (2, at most the machine's), `ARENA_HARBOR_LOCAL_MEMORY_MB` (2048);
   `ARENA_HARBOR_LOCAL_TRIALS` trials at once (1).
+- A cloud provider: `ARENA_HARBOR_<PROVIDER>_TRIALS` trials at once, every
+  run together (8; `ARENA_HARBOR_E2B_TRIALS` on E2B).
 - `ARENA_HARBOR_WORKDIR`: where task folders and trials go, when Docker
   cannot read the default (a snap Docker uses `~/arena-harbor/`).
 

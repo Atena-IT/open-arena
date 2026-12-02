@@ -507,12 +507,19 @@ rows only ([Environments](environments.md#one-environment-on-its-own-provider-sa
 | `ARENA_HARBOR_SANDBOX` | `e2b` | the sandbox provider |
 | `ARENA_HARBOR_SANDBOX_OPTIONS` | none | the provider's own settings, a JSON object Harbor hands its environment |
 | `ARENA_HARBOR_LOCAL_TRIALS` | `1` | trials at once on the local Docker |
+| `ARENA_HARBOR_<PROVIDER>_TRIALS` | `8` | trials at once on a cloud provider (`ARENA_HARBOR_E2B_TRIALS` on E2B), every run of the process together, started a second apart; keep it under the provider's plan |
 | `ARENA_HARBOR_LOCAL_CPUS`, `ARENA_HARBOR_LOCAL_MEMORY_MB` | `2`, `2048` | default limits for a dataset over an environment, on the local Docker |
 | `ARENA_HARBOR_WORKDIR` | the run's state folder | where task copies and trials are written |
 
-On the local Docker, trials run one at a time unless
-`ARENA_HARBOR_LOCAL_TRIALS` says otherwise, whatever the `batch_size`. A few
-containers at once, with a local model loading, can freeze the machine.
+A run keeps `batch_size` trials going at once (8 when neither the run
+nor its evaluation sets one), every model and harness together: each Harbor
+cell runs on a thread of its own, its rows share the run's slots, and a new
+trial starts as soon as one ends. A trial the model's provider rate-limited
+(a 429) halves them for the rest of the run and runs once more, at the back of
+the queue. Each provider also caps the trials of every run together: on the
+local Docker one at a time unless `ARENA_HARBOR_LOCAL_TRIALS` says otherwise,
+whatever the `batch_size`. A few containers at once, with a local model
+loading, can freeze the machine.
 
 ??? details "Docker installed as a snap"
     A snap Docker reads neither hidden folders (the run's state is under

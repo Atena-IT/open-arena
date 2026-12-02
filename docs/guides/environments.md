@@ -578,6 +578,7 @@ options. A `harbor_tasks` dataset has no environment, so it always runs on
 | `ARENA_HARBOR_LOCAL_CPUS` | `2` | CPUs a local Docker sandbox gets when the entry leaves `cpus` blank (no more than the machine has) |
 | `ARENA_HARBOR_LOCAL_MEMORY_MB` | `2048` | memory a local Docker sandbox gets when the entry leaves `memory_mb` blank |
 | `ARENA_HARBOR_LOCAL_TRIALS` | `1` | local Docker trials at once |
+| `ARENA_HARBOR_<PROVIDER>_TRIALS` | `8` | trials at once on a cloud provider (`ARENA_HARBOR_E2B_TRIALS` on E2B), every run of the process together, started a second apart; keep it under the provider's plan |
 | `ARENA_HARBOR_WORKDIR` | the run's state | where task folders and trials are written; set it when Docker cannot read the default folder |
 
 Raise `ARENA_HARBOR_LOCAL_TRIALS` only when the machine has room for that

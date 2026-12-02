@@ -33,12 +33,15 @@ the provider, with its own settings (`ARENA_HARBOR_SANDBOX_OPTIONS`).
 from __future__ import annotations
 
 import asyncio
+import copy
+import itertools
 import json
 import os
 import posixpath
 import re
 import shlex
 import threading
+import time
 import tomllib
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -524,9 +527,6 @@ LOCAL_MEMORY_MB = 2048
 # Trials there at once, environment checks included.
 LOCAL_TRIALS = 1
 
-_local_gate: tuple[int, threading.BoundedSemaphore] | None = None
-_local_gate_lock = threading.Lock()
-
 
 def _setting(name: str, default: int) -> int:
     """A positive integer from the environment, else `default`."""
@@ -550,32 +550,128 @@ def local_limits(spec: EnvironmentSpec, sandbox: str) -> EnvironmentSpec:
     return spec.model_copy(update={"cpus": spec.cpus or cpus, "memory_mb": spec.memory_mb or memory})
 
 
-def _gate() -> threading.BoundedSemaphore:
-    global _local_gate
-    size = _setting("ARENA_HARBOR_LOCAL_TRIALS", LOCAL_TRIALS)
-    with _local_gate_lock:
-        if _local_gate is None or _local_gate[0] != size:
-            _local_gate = (size, threading.BoundedSemaphore(size))
-        return _local_gate[1]
+# -- trial slots ---------------------------------------------------------------------
+
+# Trials at once on a cloud sandbox provider, across every run of the process (ABC-266): under the provider's plan
+# (E2B's Hobby plan runs 10 to 20 sandboxes at once, depending on the source; Pro 100). `ARENA_HARBOR_<PROVIDER>_TRIALS`.
+CLOUD_TRIALS = 8
+# Seconds between two sandboxes starting on one cloud provider: E2B's Hobby plan creates one a second.
+START_SPACING = 1.0
+# How often a wait for a slot looks again.
+POLL = 0.5
+
+
+class Stopped(Exception):
+    """A trial's wait for its sandbox provider's slot gave up: the run it is part of stopped (`Slots.hold(watch=...)`)."""
+
+
+class Slots:
+    """`limit` holders at a time, first come first served, across threads and their event loops.
+
+    Polled: sweeps, their Harbor cells and environment checks run on event loops of their own threads, and a cancelled
+    wait never holds a slot or a turn. Two holders start `spacing` seconds apart at least. `halve` lowers the limit
+    for the holders still to come; `stop` lets none more in, and each wait then raises why once no slot is held.
+    """
+
+    def __init__(self, limit: int, spacing: float = 0.0):
+        self.limit = max(1, limit)
+        self.spacing = spacing
+        self.held = 0
+        self._lock = threading.Lock()
+        self._tickets = itertools.count()
+        self._queue: list[int] = []
+        self._last = float("-inf")
+        self._halved = float("-inf")
+        self._stop: BaseException | None = None
+
+    # Shared by every copy of the program pieces that hold it: synalinks deep-copies them while it evaluates.
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def halve(self, since: float) -> int | None:
+        """Half the slots from now on, never below one, for a holder that began at `since` (`time.monotonic`): the new
+        limit, or None when one that began after it already halved them (one burst halves once) or they are at one."""
+        with self._lock:
+            if since < self._halved or self.limit == 1:
+                return None
+            self.limit //= 2
+            self._halved = time.monotonic()
+            return self.limit
+
+    def stop(self, why: BaseException) -> None:
+        """Let no holder in from now on; every wait raises `why` once the holders in are done."""
+        with self._lock:
+            self._stop = self._stop or why
+
+    async def drained(self) -> None:
+        """Return at once unless the slots stopped; then wait for the last holder and raise why they stopped."""
+        while self._stop is not None:
+            if not self.held:
+                raise copy.copy(self._stop)
+            await asyncio.sleep(POLL)
+
+    def _take(self, ticket: int) -> bool:
+        with self._lock:
+            now = time.monotonic()
+            if self._stop or self._queue[0] != ticket or self.held >= self.limit or now - self._last < self.spacing:
+                return False
+            self._queue.pop(0)
+            self.held += 1
+            self._last = now
+            return True
+
+    @asynccontextmanager
+    async def hold(self, watch: "Slots | None" = None):
+        """Hold one slot; with `watch` (a run's slots, while one of them is held), give up with `Stopped` once it stops,
+        waiting or as the slot comes, these slots left as they are."""
+        with self._lock:
+            ticket = next(self._tickets)
+            self._queue.append(ticket)
+        try:
+            while not self._take(ticket):
+                if watch is not None and watch._stop is not None:
+                    raise Stopped()
+                await self.drained()
+                await asyncio.sleep(POLL)
+        except BaseException:
+            with self._lock:
+                if ticket in self._queue:
+                    self._queue.remove(ticket)
+            raise
+        try:
+            if watch is not None and watch._stop is not None:
+                raise Stopped()
+            yield
+        finally:
+            with self._lock:
+                self.held -= 1
+
+
+_provider_slots: dict[str, Slots] = {}
+_provider_slots_lock = threading.Lock()
+
+
+def provider_slots(sandbox: str) -> Slots:
+    """The process's slots on `sandbox`: `ARENA_HARBOR_LOCAL_TRIALS` on the local Docker (one by default), else
+    `ARENA_HARBOR_<PROVIDER>_TRIALS` (`CLOUD_TRIALS`), read again each time so a changed setting applies."""
+    local = sandbox == LOCAL_SANDBOX
+    name = "ARENA_HARBOR_LOCAL_TRIALS" if local else f"ARENA_HARBOR_{re.sub(r'[^A-Z0-9]', '_', sandbox.upper())}_TRIALS"
+    with _provider_slots_lock:
+        slots = _provider_slots.setdefault(sandbox, Slots(1))
+        slots.limit = _setting(name, LOCAL_TRIALS if local else CLOUD_TRIALS)
+        slots.spacing = 0.0 if local else START_SPACING
+        return slots
 
 
 @asynccontextmanager
-async def local_slot(sandbox: str):
-    """Hold one of the local Docker's trial slots (`ARENA_HARBOR_LOCAL_TRIALS`, one by default); free on other providers.
-
-    A thread semaphore, polled: sweeps and environment checks run on event
-    loops of their own threads, and a cancelled wait never holds a slot.
-    """
-    if sandbox != LOCAL_SANDBOX:
+async def sandbox_slot(sandbox: str, run: Slots | None = None):
+    """Hold one of `sandbox`'s trial slots (`provider_slots`) while a trial or an environment check runs there; a trial
+    of a `run` that stops meanwhile gives up with `Stopped`, before its sandbox starts."""
+    async with provider_slots(sandbox).hold(watch=run):
         yield
-        return
-    gate = _gate()
-    while not gate.acquire(blocking=False):
-        await asyncio.sleep(0.5)
-    try:
-        yield
-    finally:
-        gate.release()
 
 
 # -- sandbox providers -------------------------------------------------------------
@@ -842,7 +938,7 @@ async def probe(spec: EnvironmentSpec, servers: dict[str, dict[str, Any]], conte
             environment=environment_config(sandbox),
             verifier=VerifierConfig(disable=True),
         )
-        async with local_slot(sandbox):
+        async with sandbox_slot(sandbox):
             result = await (await Trial.create(config)).run()
         out =work / "trials" / name / "agent" / "oracle.txt"
         facts = probe_facts(out.read_text() if out.is_file() else "")
