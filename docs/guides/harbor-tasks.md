@@ -552,7 +552,7 @@ the task, the model and a short id. One line per trial goes to
 | `dataset`, `task`, `model`, `agent` | what ran |
 | `question` | the instruction |
 | `status` | `started` as the trial begins, then `answered` or `failed`: read each trial's last line |
-| `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial |
+| `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial. Its usage is Harbor's count when Harbor stopped it; for a trial the backend was killed under, the calls of an agent that runs in the arena (Terminus 2: every call, written down as it returns), else its trajectory so far. An agent in a cloud sandbox leaves no usage then, its logs never downloaded, and its `sandbox` runs only to the last write in its folder |
 | `answer`, `steps`, `rewards` | for an answered trial |
 | `error` | why it failed, or why an answered trial stopped early |
 | `seconds`, `input_tokens`, `output_tokens`, `cost_usd` | time and usage, as the agent reported them |
