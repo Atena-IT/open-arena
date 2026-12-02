@@ -286,8 +286,21 @@ def test_a_second_run_on_the_same_state_reads_the_scores_back_and_no_cache_runs_
     [resumed] = [e for e in events if e["event"] == "dataset_resumed"]
     assert resumed == {"event": "dataset_resumed", "dataset": "qa", "scored": ["right", "wrong"], "retrying": []}
     assert not any(e["event"] == "cell_start" for e in events)
+    # A Harbor trial of the earlier run would be kept by a resume (ABC-258); starting over sets the log aside instead.
+    (state / "harbor").mkdir()
+    (state / "harbor" / "trials.jsonl").write_text('{"trial": "t", "status": "answered"}\n')
     fresh = asyncio.run(run_sweep(config, state_dir=state, no_cache=True))
     assert len(calls) == 12 and fresh["rows"] == first["rows"]
+    assert not (state / "harbor" / "trials.jsonl").exists()
+    assert [p.read_text() for p in (state / "harbor").glob("trials.*.jsonl")] == ['{"trial": "t", "status": "answered"}\n']
+    # Starting over again within the same second keeps both: an archive's name is never reused.
+    (state / "harbor" / "trials.jsonl").write_text('{"trial": "u", "status": "answered"}\n')
+    [aside] = (state / "harbor").glob("trials.*.jsonl")
+    os.utime(state / "harbor" / "trials.jsonl", (aside.stat().st_mtime, aside.stat().st_mtime))
+    asyncio.run(run_sweep(config, state_dir=state, no_cache=True))
+    assert sorted(p.read_text() for p in (state / "harbor").glob("trials.*.jsonl")) == [
+        '{"trial": "t", "status": "answered"}\n', '{"trial": "u", "status": "answered"}\n',
+    ]
 
 
 def test_a_plain_metric_scores_the_answer_alone_when_the_model_thinks_first(tmp_path, monkeypatch):

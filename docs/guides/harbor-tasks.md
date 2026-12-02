@@ -544,7 +544,8 @@ the task, the model and a short id. One line per trial goes to
 | `trial`, `dir` | the trial's name and its logs folder |
 | `dataset`, `task`, `model`, `agent` | what ran |
 | `question` | the instruction |
-| `status` | `answered` or `failed` |
+| `status` | `started` as the trial begins, then `answered` or `failed`: read each trial's last line |
+| `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial |
 | `answer`, `steps`, `rewards` | for an answered trial |
 | `error` | why it failed, or why an answered trial stopped early |
 | `seconds`, `input_tokens`, `output_tokens`, `cost_usd` | time and usage, as the agent reported them |
