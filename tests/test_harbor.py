@@ -2501,11 +2501,11 @@ def test_a_resumed_harbor_cell_keeps_its_answered_trials_and_records_the_cut_one
         pytest.approx(0.005),
     )
     assert not (tmp_path / "work" / "tasks" / cut).exists()
-    # The resumed cell counts every trial once: the kept one, the cut one and the new one; latency only from the new one.
+    # The resumed cell counts every trial once: the kept one, the cut one and the new one, and the calls of both answered.
     ledger = second.language_model
     assert ledger.inference_cumulated_cost == pytest.approx(0.01 + 0.005 + 0.01)
     assert ledger.inference_cumulated_tokens == 15 + 350 + 15
-    assert ledger.inference_cumulated_calls == 2  # the new trial's two agent steps
+    assert ledger.inference_cumulated_calls == 4  # each answered trial's two agent steps; the cut one's are not known
     assert (second.rows_answered, second.rows_unanswered) == (2, 0)
     # A third attempt finds every row answered: no trial runs, and nothing is recorded as cut again.
     third = new_task()
@@ -2527,6 +2527,18 @@ def test_a_resumed_harbor_cell_keeps_its_answered_trials_and_records_the_cut_one
     assert third.language_model.inference_cumulated_cost == pytest.approx(
         0.01 + 0.005 + 0.01
     )
+    # Nothing ran, and the cell still has the calls of its two answers: its latency and per-call metrics are not 0.
+    assert third.language_model.inference_cumulated_calls == 4
+
+
+def test_two_long_questions_that_share_their_first_characters_are_two_rows():
+    from openarena.programs.harbor_program import MAX_QUESTION, row_key
+
+    document = "x" * MAX_QUESTION
+    first, second = {"question": document + " first?"}, {"question": document + " second?"}
+    assert row_key(first, False) != row_key(second, False)
+    assert row_key(first, False) == row_key(dict(first), False)
+    assert row_key({"task": "a", "question": "q"}, True) != row_key({"task": "b", "question": "q"}, True)
 
 
 def test_a_kept_trial_whose_folder_is_gone_runs_again_and_its_spend_still_counts(

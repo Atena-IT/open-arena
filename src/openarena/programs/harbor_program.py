@@ -61,8 +61,12 @@ before a cell's first trial `HarborTask` reads what earlier attempts of the cell
 - a trial cut short (a cancelled sweep, whose trial Harbor stopped and recorded, or a `started` line with no
   end, the backend killed under it) is recorded as failed with what it spent, read from Harbor's
   `result.json`, else from its trajectory (`cut_usage`), and its row runs again;
-- every trial not kept has its spend added to this attempt's counters (`_book_line`): the cell's `cost` and
-  `sandbox_cost` count what earlier attempts paid as well, since a resumed cell's metrics replace theirs.
+- every trial has its spend, model calls and their time added to this attempt's counters (`_book_line`): the cell's
+  `cost`, `sandbox_cost` and latency count what earlier attempts did as well, since a resumed cell's metrics replace
+  theirs.
+
+A row is known on its line by `row` (`row_key`): its task, or a hash of its whole question. `run_sweep(no_cache=True)`
+sets `trials.jsonl` aside, so starting over replays nothing.
 """
 
 from __future__ import annotations
@@ -709,8 +713,9 @@ def _seconds(timing) -> float:
     return max((end - start).total_seconds(), 0.0) if start and end else 0.0
 
 
-def _book(ledger, result, trial_dir: Path | None = None) -> None:
-    """Add a trial's usage, as Harbor's agent reported it, to the ledger model's inference counters.
+def _book(ledger, result, trial_dir: Path | None = None) -> dict[str, Any]:
+    """Add a trial's usage, as Harbor's agent reported it, to the ledger model's inference counters; its `calls` and
+    `agent_seconds`, which its line keeps for a later attempt to book.
 
     Tokens and cost as the agent counted them. Calls are the trajectory's
     model calls, and their time the agent's whole run: a Harbor cell's
@@ -718,7 +723,7 @@ def _book(ledger, result, trial_dir: Path | None = None) -> None:
     between included, which is what a task costs in waiting.
     """
     if ledger is None or result is None:
-        return
+        return {}
     ctx = getattr(result, "agent_result", None)
     prompt = (ctx.n_input_tokens or 0) if ctx else 0
     completion = (ctx.n_output_tokens or 0) if ctx else 0
@@ -726,10 +731,9 @@ def _book(ledger, result, trial_dir: Path | None = None) -> None:
         calls = model_calls(find_trajectory(trial_dir / "agent")) if trial_dir is not None else 0
     except (OSError, ValueError):
         calls = 0
-    _add(
-        ledger, prompt_tokens=prompt, completion_tokens=completion, cost=(ctx.cost_usd or 0.0) if ctx else 0.0, calls=calls,
-        elapsed_s=_seconds(getattr(result, "agent_execution", None)) if calls else 0.0,
-    )
+    elapsed = _seconds(getattr(result, "agent_execution", None)) if calls else 0.0
+    _add(ledger, prompt_tokens=prompt, completion_tokens=completion, cost=(ctx.cost_usd or 0.0) if ctx else 0.0, calls=calls, elapsed_s=elapsed)
+    return {"calls": calls, "agent_seconds": round(elapsed, 3)}
 
 
 def _add(ledger, *, prompt_tokens: int, completion_tokens: int, cost: float, calls: int = 0, elapsed_s: float = 0.0) -> None:
@@ -782,9 +786,11 @@ def cut_usage(trial_dir: Path) -> dict[str, Any]:
     return {k: v for k, v in usage.items() if v is not None}
 
 
-def _row_key(line: dict[str, Any]) -> tuple[str, str]:
-    """Which row a trial's line is of: its task, for a task folder's row, else its question (as the line keeps it)."""
-    return ("task", str(line["task"])) if line.get("task") is not None else ("question", str(line.get("question") or "")[:MAX_QUESTION])
+def row_key(row: dict[str, Any], tasks: bool) -> str:
+    """Which row a trial is of, on its line as `row`: its task for a task folder's row, else a hash of its whole question
+    (the line keeps only its first `MAX_QUESTION` characters, which two long questions can share)."""
+    said = f"task:{row.get('task')}" if tasks else f"question:{row.get('question') or ''}"
+    return hashlib.sha256(said.encode()).hexdigest()[:16]
 
 
 def trial_sandbox(result, task: Path) -> dict[str, Any] | None:
@@ -858,8 +864,8 @@ class HarborTask(Module):
         self.first_failure: str | None = None
         # What the rows' sandboxes cost so far, USD: `SandboxCost` reads it.
         self.sandbox_cost = 0.0
-        # The answered trials earlier attempts of this cell left, by row (`_row_key`): read once, before the first trial.
-        self._kept: dict[tuple[str, str], list[dict[str, Any]]] | None = None
+        # The answered trials earlier attempts of this cell left, by row (`row_key`): read once, before the first trial.
+        self._kept: dict[str, list[dict[str, Any]]] | None = None
         # The agent calls the model itself, not through the framework, so the cell's token and cost metrics would read
         # nothing. This model is never called: each trial's usage is added to its counters (`_book`), which those
         # metrics sum like any program's.
@@ -906,23 +912,30 @@ class HarborTask(Module):
             return
         self._kept = {}
         for line in self._cell_lines():
-            if line.get("status") == "started":
-                trial_dir = Path(line["dir"])
-                result = trial_result(trial_dir)
-                task = trial_dir.parent.parent / "tasks" / line["trial"]
-                sandbox = trial_sandbox(result, task) if result is not None else None
-                line = {**line, "status": "failed", "error": CUT, "cut": True, **cut_usage(trial_dir), **({"sandbox": sandbox} if sandbox else {})}
-                self._record(line)
-                shutil.rmtree(task, ignore_errors=True)  # the task folder its row's `finally` never removed
-            if line.get("status") == "answered":
-                self._kept.setdefault(_row_key(line), []).append(line)
-            else:
-                self._book_line(line)
+            try:
+                if line.get("status") == "started":
+                    trial_dir = Path(line["dir"])
+                    result = trial_result(trial_dir)
+                    task = trial_dir.parent.parent / "tasks" / line["trial"]
+                    sandbox = trial_sandbox(result, task) if result is not None else None
+                    line = {**line, "status": "failed", "error": CUT, "cut": True, **cut_usage(trial_dir), **({"sandbox": sandbox} if sandbox else {})}
+                    self._record(line)
+                    shutil.rmtree(task, ignore_errors=True)  # the task folder its row's `finally` never removed
+                # A line from before `row` was written has no answer to give back: its row runs again, its spend counted.
+                if line.get("status") == "answered" and line.get("row"):
+                    self._kept.setdefault(line["row"], []).append(line)
+                else:
+                    self._book_line(line)
+            except Exception as e:  # noqa: BLE001 - one unreadable trial costs its own spend, not the cell's takeover
+                log.warning("Harbor trial %s of an earlier attempt could not be read: %s", line.get("trial"), e)
 
     def _book_line(self, line: dict[str, Any]) -> None:
-        """Add what an earlier attempt's trial spent, as its line says, to this attempt's counters: tokens and cost, its sandbox.
-        Not its calls nor their time: the cell's latency is read off the trials this attempt ran."""
-        _add(self.language_model, prompt_tokens=line.get("input_tokens") or 0, completion_tokens=line.get("output_tokens") or 0, cost=line.get("cost_usd") or 0.0)
+        """Add what an earlier attempt's trial spent, as its line says, to this attempt's counters: tokens, cost, the model
+        calls and their time (a cut trial's are not known), its sandbox."""
+        _add(
+            self.language_model, prompt_tokens=line.get("input_tokens") or 0, completion_tokens=line.get("output_tokens") or 0,
+            cost=line.get("cost_usd") or 0.0, calls=line.get("calls") or 0, elapsed_s=line.get("agent_seconds") or 0.0,
+        )
         self.sandbox_cost += (line.get("sandbox") or {}).get("usd") or 0.0
 
     def _reuse(self, line: dict[str, Any]) -> JsonDataModel | None:
@@ -950,7 +963,7 @@ class HarborTask(Module):
         space = work_root(work, spec_sandbox(self.spec))
         row = inputs.get_json()
         self._take_over()
-        key = ("task", str(row.get("task"))) if self.spec.get("tasks") else ("question", str(row.get("question") or "")[:MAX_QUESTION])
+        key = row_key(row, bool(self.spec.get("tasks")))
         while self._kept.get(key):
             if (kept := self._reuse(self._kept[key].pop(0))) is not None:
                 return kept
@@ -966,11 +979,13 @@ class HarborTask(Module):
             "agent": self.spec.get("agent") or "terminus-2",
             "question": str(row.get("question") or "")[:MAX_QUESTION],
             **({"task": row.get("task")} if self.spec.get("tasks") else {}),
+            "row": key,
             "started_at": datetime.now(timezone.utc).isoformat(),
         }
         began = time.monotonic()
         result = None
         spent: dict[str, Any] = {}
+        effort: dict[str, Any] = {}
         try:
             if self.spec.get("tasks"):
                 copy_task(Path(str(row.get("path") or "")), task)
@@ -985,7 +1000,7 @@ class HarborTask(Module):
             if sandbox := trial_sandbox(result, task):
                 spent = {"sandbox": sandbox}
                 self.sandbox_cost += sandbox["usd"] or 0.0  # an unpriced sandbox is said on its line, not counted
-            _book(self.language_model, result, space / "trials" / name)
+            effort = _book(self.language_model, result, space / "trials" / name)
             predicted = prediction(space / "trials" / name, result, self.spec.get("answer_file"), bool(self.spec.get("tasks")))
             # A task scored by the arena's reward system: its tests collected the answer, its reward scores it here.
             scoring = (self.spec.get("task_rewards") or {}).get(str(row.get("task"))) if self.spec.get("tasks") else None
@@ -1010,7 +1025,7 @@ class HarborTask(Module):
             log.warning("Harbor task for %s answered nothing: %s", self.model, e)
             self.rows_unanswered += 1
             self.first_failure = self.first_failure or str(e) or type(e).__name__
-            self._record({**line, "status": "failed", "error": str(e), "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {}), **spent})
+            self._record({**line, "status": "failed", "error": str(e), "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {}), **spent, **effort})
             if result is not None:
                 await asyncio.to_thread(self._trace, space / "trials" / name, result, line, error=str(e) or type(e).__name__)
             return None
@@ -1024,7 +1039,7 @@ class HarborTask(Module):
         self._record({
             **line, "status": "answered", "answer": predicted["answer"][:MAX_QUESTION], "steps": len(predicted.get("steps") or []),
             **({"rewards": predicted["rewards"]} if predicted.get("rewards") else {}),
-            "seconds": round(time.monotonic() - began, 1), **({"error": said} if said else {}), **_usage(result), **spent,
+            "seconds": round(time.monotonic() - began, 1), **({"error": said} if said else {}), **_usage(result), **spent, **effort,
         })
         # Off the loop (it waits for MLflow's uploads), and awaited: the call's span, and the root's, end after it.
         await asyncio.to_thread(self._trace, space / "trials" / name, result, {**line, "steps": len(predicted.get("steps") or [])}, rewards=predicted.get("rewards"), answer=predicted.get("answer"))

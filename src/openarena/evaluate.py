@@ -51,7 +51,7 @@ from openarena.lookups.prices import ensure_priced  # noqa: E402
 from openarena import telemetry  # noqa: E402
 from openarena.run_prices import RunPrices, judge_keys  # noqa: E402
 from openarena.programs import build_a2a, build_agent, build_embedding, build_harbor, build_program, build_tools  # noqa: E402
-from openarena.programs.harbor_program import SandboxCost, no_answer_guard  # noqa: E402
+from openarena.programs.harbor_program import TRIALS_LOG, SandboxCost, no_answer_guard  # noqa: E402
 from openarena.programs.a2a_program import A2aAgent  # noqa: E402
 from synalinks.src.modules.module import release_resource  # noqa: E402
 from openarena.programs.agent_program import McpToolsUnavailable  # noqa: E402
@@ -798,6 +798,10 @@ async def run_sweep(
     1 progress bar, 2 per-batch).
     """
     cfg = Config.load(config_path)
+    trials = Path(state_dir) / "harbor" / TRIALS_LOG
+    if no_cache and trials.is_file():
+        # Starting over replays no Harbor trial of an earlier run either (ABC-258): its lines are set aside, kept.
+        trials.rename(trials.with_suffix(f".{int(trials.stat().st_mtime)}.jsonl"))
     emit = on_event or (lambda _event: None)
 
     # One anonymous usage event, in the background (README "Telemetry"; off with ARENA_TELEMETRY=0).
