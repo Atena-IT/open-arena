@@ -561,6 +561,10 @@ START_SPACING = 1.0
 POLL = 0.5
 
 
+class Stopped(Exception):
+    """A trial's wait for its sandbox provider's slot gave up: the run it is part of stopped (`Slots.hold(watch=...)`)."""
+
+
 class Slots:
     """`limit` holders at a time, first come first served, across threads and their event loops.
 
@@ -620,12 +624,16 @@ class Slots:
             return True
 
     @asynccontextmanager
-    async def hold(self):
+    async def hold(self, watch: "Slots | None" = None):
+        """Hold one slot; with `watch` (a run's slots, while one of them is held), give up with `Stopped` once it stops,
+        waiting or as the slot comes, these slots left as they are."""
         with self._lock:
             ticket = next(self._tickets)
             self._queue.append(ticket)
         try:
             while not self._take(ticket):
+                if watch is not None and watch._stop is not None:
+                    raise Stopped()
                 await self.drained()
                 await asyncio.sleep(POLL)
         except BaseException:
@@ -634,6 +642,8 @@ class Slots:
                     self._queue.remove(ticket)
             raise
         try:
+            if watch is not None and watch._stop is not None:
+                raise Stopped()
             yield
         finally:
             with self._lock:
@@ -657,9 +667,10 @@ def provider_slots(sandbox: str) -> Slots:
 
 
 @asynccontextmanager
-async def sandbox_slot(sandbox: str):
-    """Hold one of `sandbox`'s trial slots (`provider_slots`) while a trial or an environment check runs there."""
-    async with provider_slots(sandbox).hold():
+async def sandbox_slot(sandbox: str, run: Slots | None = None):
+    """Hold one of `sandbox`'s trial slots (`provider_slots`) while a trial or an environment check runs there; a trial
+    of a `run` that stops meanwhile gives up with `Stopped`, before its sandbox starts."""
+    async with provider_slots(sandbox).hold(watch=run):
         yield
 
 

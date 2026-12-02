@@ -102,6 +102,8 @@ from synalinks.src.modules.module import Module
 from openarena.config.entries import AGENT_VERSIONS, LATEST, EnvironmentSpec, sandbox_types
 from openarena.harbor import (
     LOCAL_SANDBOX,
+    Slots,
+    Stopped,
     arm_task,
     environment_config,
     environment_toml,
@@ -669,8 +671,10 @@ def agent_memory_mb(agent: str, task: Path) -> int | None:
 async def run_trial(
     task: Path, trials: Path, name: str, agent: str, model: str | None, timeout_sec: float | None = None,
     kwargs: dict[str, Any] | None = None, provider: str | None = None, env: dict[str, str] | None = None,
+    run: Slots | None = None,
 ):
     """One Harbor trial of `task`, named `name` under `trials`, on sandbox `provider` (the configured one when None); its `TrialResult`.
+    Part of a `run` that stops while it waits for the provider, it raises `Stopped` instead of starting.
 
     Its verifier runs the task's `tests/`.
     """
@@ -706,12 +710,15 @@ async def run_trial(
         verifier=VerifierConfig(),
     )
     # Never more trials on a provider than its cap (`sandbox_slot`): on the local Docker one at a time, by default.
-    async with sandbox_slot(provider):
+    async with sandbox_slot(provider, run):
         return await (await Trial.create(config)).run()
 
 
 # What a rate-limited trial says: the provider's 429, as litellm, an agent or its stderr put it.
-RATE_LIMITED = re.compile(r"\b429\b|rate[ _-]?limit|too many requests", re.I)
+# A word of its own: `RateLimitError`, `rate_limit_exceeded` and `rate-limited` are, `tests/test_rate_limit.py` is not.
+RATE_LIMITED = re.compile(
+    r"\b429\b|(?<![a-z0-9_])rate[ _-]?limit(?:ed|ing|s|error|_exceeded)?(?![a-z0-9_])|too many requests", re.I
+)
 
 
 def rate_limited(error: str | None) -> bool:
@@ -1006,15 +1013,19 @@ class HarborTask(Module):
                 return kept
         # A trial the provider rate-limited halves the run's slots and runs once more, at the back of the queue.
         for retry in (False, True):
-            async with self.slots.hold() if self.slots is not None else contextlib.nullcontext():
-                began = time.monotonic()
-                output, error = await self._trial(row, key)
-                if output is not None or retry or not rate_limited(error):
-                    if output is None:
-                        self.rows_unanswered += 1
-                        self.first_failure = self.first_failure or error
-                    self._report(output)  # in its slot: a drain the report starts lets no other trial take it first
-                    return output
+            try:
+                async with self.slots.hold() if self.slots is not None else contextlib.nullcontext():
+                    began = time.monotonic()
+                    output, error = await self._trial(row, key)
+                    if output is not None or retry or not rate_limited(error):
+                        if output is None:
+                            self.rows_unanswered += 1
+                            self.first_failure = self.first_failure or error
+                        self._report(output)  # in its slot: a drain the report starts lets no other trial take it first
+                        return output
+            except Stopped:
+                await self.slots.drained()  # the run stopped while the row waited for its sandbox: why, once none runs
+                raise
             if self.slots is not None and (limit := self.slots.halve(began)) is not None:
                 log.warning("Harbor: %s was rate-limited; the run now runs %d trial(s) at once.", self.model_name, limit)
 
@@ -1055,7 +1066,7 @@ class HarborTask(Module):
             self._append({**line, "status": "started"})
             result = await run_trial(
                 task, space / "trials", name, line["agent"], self.model, self.spec.get("timeout_sec"), self.agent_kwargs,
-                spec_sandbox(self.spec), self.spec.get("agent_env"),
+                spec_sandbox(self.spec), self.spec.get("agent_env"), run=self.slots,
             )
             if sandbox := trial_sandbox(result, task):
                 spent = {"sandbox": sandbox}
@@ -1070,7 +1081,7 @@ class HarborTask(Module):
                 except Exception as e:  # noqa: BLE001 - a reward that cannot score leaves the row at 0, and says why
                     scores, line["error"] = {"reward": 0.0}, f"the task's rewards.yaml could not score: {e}"
                 predicted["rewards"] = {**(predicted.get("rewards") or {}), **scores}
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, Stopped):
             # The sweep was stopped (a drain at the backend's shutdown, a cancel): Harbor stopped the sandbox and wrote what
             # the trial spent into its result.json. Recorded as cut, so a resume books it and runs the row again.
             trial_dir = space / "trials" / name

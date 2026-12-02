@@ -1329,6 +1329,8 @@ async def run_sweep(
                 if threads[-1].done():
                     threads[-1].result()  # raises what stopped it
             await asyncio.gather(*threads)
+            # A stop no waiting row raised (it came with the last rows, each already in a slot) stops the sweep too.
+            await slots.drained()
         except SweepCancelled as e:
             # Stopped (a drain, a cancel): the Harbor cells' trials in flight finish, and none starts.
             slots.stop(e)

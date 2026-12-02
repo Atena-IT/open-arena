@@ -336,6 +336,13 @@ def test_what_a_rate_limit_says():
     ) and rate_limited("too many requests")
     assert not rate_limited(None) and not rate_limited("exit 1: stderr: no such file")
     assert not rate_limited("error 4290: unrelated")
+    # Forms a provider's limit takes, and a file an installer could not write that only names one.
+    assert rate_limited("openai.RateLimitError: rate_limit_exceeded") and rate_limited(
+        "the model was rate-limited"
+    )
+    assert not rate_limited(
+        "exit 1: error: unable to write file tests/test_rate_limit.py\n  web UI build failed: exited 137"
+    )
 
 
 def test_rows_an_earlier_attempt_answered_are_reported_and_take_no_slot(
@@ -527,3 +534,83 @@ def test_a_drain_lets_the_trials_in_flight_finish_and_starts_no_other(
     assert sorted(
         (x["task"], x["status"]) for x in lines if x["status"] != "started"
     ) == [("t0", "answered"), ("t1", "answered")]
+
+
+def test_a_stop_on_a_runs_last_row_still_stops_the_sweep(monkeypatch, tmp_path):
+    """No row is left waiting for a slot to raise it: the sweep says it stopped all the same."""
+    from openarena.evaluate import SweepCancelled, run_sweep
+
+    timeline: list = []
+    _fake_trials(monkeypatch, timeline)
+    tasks = _tasks(tmp_path, ["t0"])
+
+    def on_event(event):
+        if event["event"] == "trial":
+            raise SweepCancelled("stops with the backend")
+
+    with pytest.raises(SweepCancelled, match="stops with the backend"):
+        asyncio.run(
+            run_sweep(
+                str(
+                    _harbor_config(
+                        tmp_path, tasks, models=("gpt-4o-mini",), batch_size=2
+                    )
+                ),
+                state_dir=tmp_path / "state",
+                on_event=on_event,
+            )
+        )
+    assert [(e, t) for e, t, _ in timeline] == [("start", "t0"), ("end", "t0")]
+
+
+def test_rows_waiting_for_the_sandbox_cap_see_the_runs_stop(monkeypatch, tmp_path):
+    """Eight run slots, a provider that runs one trial at a time: a stop while the first trial runs starts no other,
+    and the provider's slots, shared with other runs, are left as they were."""
+    from openarena.programs import harbor_program
+
+    timeline: list = []
+    _fake_trials(monkeypatch, timeline, delays={"t0": 0.3})
+    monkeypatch.setenv("ARENA_HARBOR_E2B_TRIALS", "1")
+    names = ["t0", "t1", "t2", "t3"]
+    _tasks(tmp_path, names)
+    slots = Slots(8)
+    task = _task(tmp_path, slots)
+
+    async def stop_once_t0_runs():
+        while not timeline:
+            await asyncio.sleep(0.005)
+        slots.stop(RuntimeError("stops with the backend"))
+
+    async def cell():
+        rows = asyncio.gather(
+            *(task.call(_row(tmp_path, n)) for n in names), return_exceptions=True
+        )
+        await stop_once_t0_runs()
+        return await rows
+
+    first, *others = asyncio.run(cell())
+    assert first.get_json()["answer"] == "hello"
+    assert all(
+        isinstance(o, RuntimeError) and str(o) == "stops with the backend"
+        for o in others
+    )
+    assert [(e, t) for e, t, _ in timeline] == [("start", "t0"), ("end", "t0")]
+    provider = harbor.provider_slots("e2b")
+    assert provider._stop is None and provider.held == 0 and slots.held == 0
+    lines = [
+        json.loads(x)
+        for x in (tmp_path / "work" / harbor_program.TRIALS_LOG)
+        .read_text()
+        .splitlines()
+    ]
+    # The rows that never started are cut, so a resume runs them.
+    assert sorted(
+        (x["task"], x["status"], x.get("cut", False))
+        for x in lines
+        if x["status"] != "started"
+    ) == [
+        ("t0", "answered", False),
+        ("t1", "failed", True),
+        ("t2", "failed", True),
+        ("t3", "failed", True),
+    ]
