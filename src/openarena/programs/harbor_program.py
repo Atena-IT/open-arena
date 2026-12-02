@@ -52,6 +52,17 @@ What a trial's sandbox cost is on its line too (`sandbox`, `trial_sandbox`): the
 its size at its provider's rate (`openarena.lookups.sandbox_prices`), with each of those, so it can be
 recomputed, or `unpriced` with why when the rates cannot tell. A cell's sandboxes are its `sandbox_cost`
 metric (`SandboxCost`), beside the models' `cost`; an unpriced one adds nothing to it.
+
+A resumed cell never pays twice for a trial (ABC-258). Each trial writes a `started` line as it begins, and
+before a cell's first trial `HarborTask` reads what earlier attempts of the cell left in `trials.jsonl`:
+
+- an answered trial is kept: the row it answered gets its answer back from the trial's folder, and runs no
+  trial (`_reuse`);
+- a trial cut short (a cancelled sweep, whose trial Harbor stopped and recorded, or a `started` line with no
+  end, the backend killed under it) is recorded as failed with what it spent, read from Harbor's
+  `result.json`, else from its trajectory (`cut_usage`), and its row runs again;
+- every trial not kept has its spend added to this attempt's counters (`_book_line`): the cell's `cost` and
+  `sandbox_cost` count what earlier attempts paid as well, since a resumed cell's metrics replace theirs.
 """
 
 from __future__ import annotations
@@ -122,6 +133,8 @@ MAX_QUESTION = 2000
 _NO_THINKING = {"pi": "off"}
 # How much of the end of an agent's own log is read for what went wrong: the log of a run with images is hundreds of MB.
 LOG_TAIL = 64 * 1024
+# What a trial stopped before its end says on its line.
+CUT = "cut short: the sweep stopped while the trial ran (a restart of the backend, or a cancel); its row runs again on resume"
 
 log = logging.getLogger("uvicorn.error")
 
@@ -713,10 +726,17 @@ def _book(ledger, result, trial_dir: Path | None = None) -> None:
         calls = model_calls(find_trajectory(trial_dir / "agent")) if trial_dir is not None else 0
     except (OSError, ValueError):
         calls = 0
+    _add(
+        ledger, prompt_tokens=prompt, completion_tokens=completion, cost=(ctx.cost_usd or 0.0) if ctx else 0.0, calls=calls,
+        elapsed_s=_seconds(getattr(result, "agent_execution", None)) if calls else 0.0,
+    )
+
+
+def _add(ledger, *, prompt_tokens: int, completion_tokens: int, cost: float, calls: int = 0, elapsed_s: float = 0.0) -> None:
+    """Add usage to the ledger model's inference counters, which the cell's token, cost and latency metrics sum."""
     for suffix, value in (
-        ("prompt_tokens", prompt), ("completion_tokens", completion), ("tokens", prompt + completion),
-        ("cost", (ctx.cost_usd or 0.0) if ctx else 0.0), ("calls", calls),
-        ("elapsed_s", _seconds(getattr(result, "agent_execution", None)) if calls else 0.0),
+        ("prompt_tokens", prompt_tokens), ("completion_tokens", completion_tokens), ("tokens", prompt_tokens + completion_tokens),
+        ("cost", cost), ("calls", calls), ("elapsed_s", elapsed_s),
     ):
         attr = f"inference_cumulated_{suffix}"
         setattr(ledger, attr, getattr(ledger, attr, 0) + value)
@@ -728,6 +748,43 @@ def _usage(result) -> dict[str, Any]:
         return {}
     usage = {"input_tokens": ctx.n_input_tokens, "output_tokens": ctx.n_output_tokens, "cost_usd": ctx.cost_usd}
     return {k: v for k, v in usage.items() if v is not None}
+
+
+def trial_result(trial_dir: Path):
+    """Harbor's `TrialResult` of a trial, from its `result.json` (written as the trial ends, a cancelled one's too), or None."""
+    from harbor.models.trial.result import TrialResult
+
+    try:
+        return TrialResult.model_validate_json((trial_dir / "result.json").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def cut_usage(trial_dir: Path) -> dict[str, Any]:
+    """What a trial stopped before its end spent, as `_usage` reads it: Harbor's `result.json`, else the agent's
+    trajectory so far (its `final_metrics`, else its steps' metrics summed); empty when neither is on disk (the
+    backend was killed while the agent ran in a cloud sandbox, whose logs it never downloaded)."""
+    if (result := trial_result(trial_dir)) is not None and (usage := _usage(result)):
+        return usage
+    try:
+        raw = find_trajectory(trial_dir / "agent")
+    except (OSError, ValueError):
+        return {}
+    final = raw.get("final_metrics") or {}
+    if final:
+        usage = {"input_tokens": final.get("total_prompt_tokens"), "output_tokens": final.get("total_completion_tokens"), "cost_usd": final.get("total_cost_usd")}
+    else:
+        metrics = [s.get("metrics") or {} for s in agent_steps(raw)]
+        usage = {
+            key: sum(m[field] for m in metrics if m.get(field) is not None) if any(m.get(field) is not None for m in metrics) else None
+            for key, field in (("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens"), ("cost_usd", "cost_usd"))
+        }
+    return {k: v for k, v in usage.items() if v is not None}
+
+
+def _row_key(line: dict[str, Any]) -> tuple[str, str]:
+    """Which row a trial's line is of: its task, for a task folder's row, else its question (as the line keeps it)."""
+    return ("task", str(line["task"])) if line.get("task") is not None else ("question", str(line.get("question") or "")[:MAX_QUESTION])
 
 
 def trial_sandbox(result, task: Path) -> dict[str, Any] | None:
@@ -801,6 +858,8 @@ class HarborTask(Module):
         self.first_failure: str | None = None
         # What the rows' sandboxes cost so far, USD: `SandboxCost` reads it.
         self.sandbox_cost = 0.0
+        # The answered trials earlier attempts of this cell left, by row (`_row_key`): read once, before the first trial.
+        self._kept: dict[tuple[str, str], list[dict[str, Any]]] | None = None
         # The agent calls the model itself, not through the framework, so the cell's token and cost metrics would read
         # nothing. This model is never called: each trial's usage is added to its counters (`_book`), which those
         # metrics sum like any program's.
@@ -815,10 +874,73 @@ class HarborTask(Module):
 
         if version := version_line(self.version_asked, self.version_origin, Path(line["dir"]) / "agent"):
             line = {**line, "agent_version": version}
+        self._append(line)
+
+    def _append(self, line: dict[str, Any]) -> None:
         path = Path(self.work_dir) / TRIALS_LOG
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a") as f:
             f.write(json.dumps(line, default=str) + "\n")
+
+    def _cell_lines(self) -> list[dict[str, Any]]:
+        """This cell's trials (its dataset, model and agent) as `trials.jsonl` last recorded each, in the order they began."""
+        path = Path(self.work_dir) / TRIALS_LOG
+        cell = (self.spec.get("dataset"), self.model_name, self.spec.get("agent") or "terminus-2")
+        last: dict[str, dict[str, Any]] = {}
+        for text in path.read_text().splitlines() if path.is_file() else []:
+            try:
+                line = json.loads(text)
+            except ValueError:
+                continue  # a line cut short by a crash
+            if isinstance(line, dict) and (line.get("dataset"), line.get("model"), line.get("agent")) == cell:
+                last[str(line.get("trial"))] = line
+        return list(last.values())
+
+    def _take_over(self) -> None:
+        """What earlier attempts of this cell left, read before its first trial: no await, so the batch's rows read it once.
+
+        Answered trials are kept for their rows; a trial with no end is recorded as cut, with what it spent; what every
+        trial not kept spent is added to this attempt's counters.
+        """
+        if self._kept is not None:
+            return
+        self._kept = {}
+        for line in self._cell_lines():
+            if line.get("status") == "started":
+                trial_dir = Path(line["dir"])
+                result = trial_result(trial_dir)
+                task = trial_dir.parent.parent / "tasks" / line["trial"]
+                sandbox = trial_sandbox(result, task) if result is not None else None
+                line = {**line, "status": "failed", "error": CUT, "cut": True, **cut_usage(trial_dir), **({"sandbox": sandbox} if sandbox else {})}
+                self._record(line)
+                shutil.rmtree(task, ignore_errors=True)  # the task folder its row's `finally` never removed
+            if line.get("status") == "answered":
+                self._kept.setdefault(_row_key(line), []).append(line)
+            else:
+                self._book_line(line)
+
+    def _book_line(self, line: dict[str, Any]) -> None:
+        """Add what an earlier attempt's trial spent, as its line says, to this attempt's counters: tokens and cost, its sandbox.
+        Not its calls nor their time: the cell's latency is read off the trials this attempt ran."""
+        _add(self.language_model, prompt_tokens=line.get("input_tokens") or 0, completion_tokens=line.get("output_tokens") or 0, cost=line.get("cost_usd") or 0.0)
+        self.sandbox_cost += (line.get("sandbox") or {}).get("usd") or 0.0
+
+    def _reuse(self, line: dict[str, Any]) -> JsonDataModel | None:
+        """The answer an earlier attempt's trial gave, read back from its folder with its spend booked; None when its folder is gone."""
+        from types import SimpleNamespace
+
+        self._book_line(line)
+        try:
+            # What `prediction` reads off Harbor's result: an answered trial raised nothing, and its rewards are its line's.
+            done = SimpleNamespace(exception_info=None, agent_result=None, verifier_result=None)
+            predicted = prediction(Path(line["dir"]), done, self.spec.get("answer_file"), bool(self.spec.get("tasks")))
+        except ValueError as e:
+            log.warning("Harbor trial %s of an earlier attempt cannot be read back (%s); its row runs again.", line["trial"], e)
+            return None
+        if line.get("rewards"):
+            predicted["rewards"] = line["rewards"]
+        self.rows_answered += 1
+        return JsonDataModel(json=predicted, schema=OUTPUT_SCHEMA, name=self.name)
 
     async def call(self, inputs, training=False):
         if inputs is None:
@@ -827,6 +949,11 @@ class HarborTask(Module):
         # Tasks and trials where the sandbox can reach them; the trials' log stays in the run's state.
         space = work_root(work, spec_sandbox(self.spec))
         row = inputs.get_json()
+        self._take_over()
+        key = ("task", str(row.get("task"))) if self.spec.get("tasks") else ("question", str(row.get("question") or "")[:MAX_QUESTION])
+        while self._kept.get(key):
+            if (kept := self._reuse(self._kept[key].pop(0))) is not None:
+                return kept
         # A task folder's row names it: its name says which task in the trial's name too.
         label = row.get("task") if self.spec.get("tasks") else self.spec.get("dataset")
         name = f"{safe_name(label or 'harbor')}__{safe_name(self.model_name)}__{uuid.uuid4().hex[:8]}"
@@ -849,6 +976,8 @@ class HarborTask(Module):
                 copy_task(Path(str(row.get("path") or "")), task)
             else:
                 write_task(task, row, self.spec, Path(self.contexts) if self.contexts else None)
+            # Said before it runs: a trial the backend is killed under leaves this line alone, and a resume records it as cut.
+            self._append({**line, "status": "started"})
             result = await run_trial(
                 task, space / "trials", name, line["agent"], self.model, self.spec.get("timeout_sec"), self.agent_kwargs,
                 spec_sandbox(self.spec), self.spec.get("agent_env"),
@@ -866,6 +995,17 @@ class HarborTask(Module):
                 except Exception as e:  # noqa: BLE001 - a reward that cannot score leaves the row at 0, and says why
                     scores, line["error"] = {"reward": 0.0}, f"the task's rewards.yaml could not score: {e}"
                 predicted["rewards"] = {**(predicted.get("rewards") or {}), **scores}
+        except asyncio.CancelledError:
+            # The sweep was stopped (a drain at the backend's shutdown, a cancel): Harbor stopped the sandbox and wrote what
+            # the trial spent into its result.json. Recorded as cut, so a resume books it and runs the row again.
+            trial_dir = space / "trials" / name
+            stopped = trial_result(trial_dir)
+            sandbox = trial_sandbox(stopped, task) if stopped is not None else None
+            self._record({
+                **line, "status": "failed", "error": CUT, "cut": True, "seconds": round(time.monotonic() - began, 1),
+                **cut_usage(trial_dir), **({"sandbox": sandbox} if sandbox else {}),
+            })
+            raise
         except Exception as e:  # noqa: BLE001 - a row that could not be answered scores 0; the cell goes on
             log.warning("Harbor task for %s answered nothing: %s", self.model, e)
             self.rows_unanswered += 1

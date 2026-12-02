@@ -501,7 +501,7 @@ def test_a_trial_says_which_version_was_asked_for_and_which_ran(monkeypatch, tmp
     task = harbor_program.HarborTask(model="openai/gpt-4o", spec=spec, work_dir=str(tmp_path / "work"))
     row = JsonDataModel(json={"question": "What is 2+2?"}, schema={"type": "object", "properties": {}})
     assert asyncio.run(task.call(row)) is None
-    [line] = [json.loads(x) for x in (tmp_path / "work" / harbor_program.TRIALS_LOG).read_text().splitlines()]
+    [line] = [json.loads(x) for x in (tmp_path / "work" / harbor_program.TRIALS_LOG).read_text().splitlines() if '"started"' not in x]
     assert line["agent_version"] == {
         "requested": AGENT_VERSIONS["openhands"], "detected": "1.5.0", "origin": "arena",
         "warning": f"{AGENT_VERSIONS['openhands']} was asked for, 1.5.0 ran",
@@ -2241,7 +2241,7 @@ def test_a_trial_whose_model_never_answered_fails_and_a_cell_of_them_fails_with_
     guard = harbor_program.NoAnswerGuard([task])
 
     assert asyncio.run(task.call(row)) is None and asyncio.run(task.call(row)) is None
-    lines = [json.loads(line) for line in (tmp_path / "work" / harbor_program.TRIALS_LOG).read_text().splitlines()]
+    lines = [json.loads(line) for line in (tmp_path / "work" / harbor_program.TRIALS_LOG).read_text().splitlines() if '"started"' not in line]
     assert [line["status"] for line in lines] == ["failed", "failed"]
     assert lines[0]["error"].startswith("BadRequestError: ") and "not a valid model ID" in lines[0]["error"]
     with pytest.raises(keras_tuner.errors.FailedTrialError, match=r"none of the 2 Harbor task\(s\) got an answer; the first: BadRequestError: .*not a valid model ID"):
@@ -2353,7 +2353,7 @@ def test_a_trial_records_its_sandboxs_cost_and_the_cell_sums_it(monkeypatch, tmp
         [task] = [m for m in program._flatten_modules() if isinstance(m, harbor_program.HarborTask)]
         row = JsonDataModel(json={"task": "hello", "path": str(source)}, schema={"type": "object", "properties": {}})
         assert asyncio.run(task.call(row)).get_json()["answer"] == "hello"
-        [line] = [json.loads(x) for x in (work / harbor_program.TRIALS_LOG).read_text().splitlines()]
+        [line] = [json.loads(x) for x in (work / harbor_program.TRIALS_LOG).read_text().splitlines() if '"started"' not in x]
         # The sandbox lived from the environment's setup to the trial's end: 600 s, at the task's 2 CPUs and its memory,
         # OpenHands' 2 GiB floor included, with what it was computed from.
         usd = 600 * (2 * RATES["e2b"].vcpu_second + gib * RATES["e2b"].gib_second)
@@ -2376,3 +2376,223 @@ def test_a_trial_records_its_sandboxs_cost_and_the_cell_sums_it(monkeypatch, tmp
     )
     line = harbor_program.trial_sandbox(timed, source)
     assert (line["gpus"], line["gpu_type"], line["usd"], line["why"]) == (1, "H100", None, "the sandbox's size is not known")
+
+def _resumable_task(monkeypatch, tmp_path, runs: list):
+    """A `HarborTask` over task folders whose trials are faked: each answers `hello` for 10 + 5 tokens and 0.01 USD.
+
+    `runs` gets each trial's name as it starts; a name in `cancel` raises `CancelledError` instead, as a stopped sweep does.
+    """
+    from types import SimpleNamespace
+
+    from harbor.trial.trial import Trial
+    from openarena.programs import harbor_program
+
+    async def create(config):
+        class Ran:
+            async def run(self):
+                runs.append(config.trial_name)
+                logs = Path(config.trials_dir) / config.trial_name / "agent"
+                logs.mkdir(parents=True)
+                (logs / "trajectory.json").write_text(json.dumps(_trajectory()))
+                return SimpleNamespace(
+                    exception_info=None,
+                    verifier_result=SimpleNamespace(rewards={"reward": 1.0}),
+                    agent_result=SimpleNamespace(
+                        n_input_tokens=10, n_output_tokens=5, cost_usd=0.01
+                    ),
+                )
+
+        return Ran()
+
+    monkeypatch.setattr(Trial, "create", staticmethod(create))
+    monkeypatch.setattr(harbor_program, "ready", lambda name: True)
+    monkeypatch.setenv("ARENA_HARBOR_SANDBOX", "e2b")
+    for name in ("a", "b"):
+        source = tmp_path / "source" / name
+        (source / "environment").mkdir(parents=True)
+        (source / "task.toml").write_text(
+            '[environment]\ndocker_image = "python:3.12-slim"\n'
+        )
+        (source / "instruction.md").write_text("Say hi.\n")
+    return lambda: harbor_program.HarborTask(
+        model="openai/gpt-4o",
+        spec={"agent": "terminus-2", "dataset": "d", "tasks": True},
+        work_dir=str(tmp_path / "work"),
+    )
+
+
+def _row(tmp_path, name):
+    from synalinks.src.backend import JsonDataModel
+
+    return JsonDataModel(
+        json={"task": name, "path": str(tmp_path / "source" / name)},
+        schema={"type": "object", "properties": {}},
+    )
+
+
+def test_a_resumed_harbor_cell_keeps_its_answered_trials_and_records_the_cut_ones(
+    monkeypatch, tmp_path
+):
+    """ABC-258: a resume runs only the rows with no answer, and the cut trial's spend is counted once."""
+    import asyncio
+
+    from openarena.programs import harbor_program
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    first = new_task()
+    assert asyncio.run(first.call(_row(tmp_path, "a"))).get_json()["answer"] == "hello"
+    assert len(runs) == 1
+    # Row b began, and the backend was killed under it: a `started` line, a trajectory with two calls so far, no end.
+    cut = "b__openai_gpt-4o__deadbeef"
+    trial_dir = tmp_path / "work" / "trials" / cut
+    (trial_dir / "agent").mkdir(parents=True)
+    partial = _trajectory()
+    for step, (prompt, completion, usd) in zip(
+        partial["steps"][1:], ((100, 20, 0.002), (200, 30, 0.003))
+    ):
+        step["metrics"] = {
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "cost_usd": usd,
+        }
+    (trial_dir / "agent" / "trajectory.json").write_text(json.dumps(partial))
+    (tmp_path / "work" / "tasks" / cut).mkdir(parents=True)
+    with (tmp_path / "work" / harbor_program.TRIALS_LOG).open("a") as f:
+        f.write(
+            json.dumps(
+                {
+                    "trial": cut,
+                    "dir": str(trial_dir),
+                    "dataset": "d",
+                    "model": "openai/gpt-4o",
+                    "agent": "terminus-2",
+                    "task": "b",
+                    "question": "",
+                    "status": "started",
+                }
+            )
+            + "\n"
+        )
+
+    # The resumed attempt: row a reads its answer back, its rewards with it, and runs no trial; row b runs again.
+    second = new_task()
+    kept = asyncio.run(second.call(_row(tmp_path, "a"))).get_json()
+    assert (kept["answer"], kept["rewards"]) == ("hello", {"reward": 1.0})
+    assert len(runs) == 1
+    assert asyncio.run(second.call(_row(tmp_path, "b"))).get_json()["answer"] == "hello"
+    assert len(runs) == 2 and runs[-1].startswith("b__")
+    lines = [
+        json.loads(x)
+        for x in (tmp_path / "work" / harbor_program.TRIALS_LOG)
+        .read_text()
+        .splitlines()
+    ]
+    # The cut trial is recorded as failed with what it spent, and its leftover task folder is gone.
+    [ended] = [x for x in lines if x["trial"] == cut and x["status"] != "started"]
+    assert (ended["status"], ended["cut"], ended["error"]) == (
+        "failed",
+        True,
+        harbor_program.CUT,
+    )
+    assert (ended["input_tokens"], ended["output_tokens"], ended["cost_usd"]) == (
+        300,
+        50,
+        pytest.approx(0.005),
+    )
+    assert not (tmp_path / "work" / "tasks" / cut).exists()
+    # The resumed cell counts every trial once: the kept one, the cut one and the new one; latency only from the new one.
+    ledger = second.language_model
+    assert ledger.inference_cumulated_cost == pytest.approx(0.01 + 0.005 + 0.01)
+    assert ledger.inference_cumulated_tokens == 15 + 350 + 15
+    assert ledger.inference_cumulated_calls == 2  # the new trial's two agent steps
+    assert (second.rows_answered, second.rows_unanswered) == (2, 0)
+    # A third attempt finds every row answered: no trial runs, and nothing is recorded as cut again.
+    third = new_task()
+    assert [
+        asyncio.run(third.call(_row(tmp_path, n))).get_json()["answer"]
+        for n in ("a", "b")
+    ] == ["hello", "hello"]
+    assert len(runs) == 2
+    assert (
+        sum(
+            1
+            for x in (tmp_path / "work" / harbor_program.TRIALS_LOG)
+            .read_text()
+            .splitlines()
+            if '"cut": true' in x
+        )
+        == 1
+    )
+    assert third.language_model.inference_cumulated_cost == pytest.approx(
+        0.01 + 0.005 + 0.01
+    )
+
+
+def test_a_kept_trial_whose_folder_is_gone_runs_again_and_its_spend_still_counts(
+    monkeypatch, tmp_path
+):
+    import asyncio
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    asyncio.run(new_task().call(_row(tmp_path, "a")))
+    shutil.rmtree(tmp_path / "work" / "trials")
+    again = new_task()
+    assert asyncio.run(again.call(_row(tmp_path, "a"))).get_json()["answer"] == "hello"
+    assert len(runs) == 2
+    assert again.language_model.inference_cumulated_cost == pytest.approx(0.02)
+
+
+def test_a_trial_stopped_by_its_sweep_records_what_it_spent_and_its_row_runs_again(
+    monkeypatch, tmp_path
+):
+    """A drain cancels the sweep: Harbor stops the trial (its trajectory so far on disk), the line says cut, the next attempt books it."""
+    import asyncio
+
+    from harbor.trial.trial import Trial
+    from openarena.programs import harbor_program
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    finished = Trial.create
+
+    async def stopped(config):
+        class Ran:
+            async def run(self):
+                logs = Path(config.trials_dir) / config.trial_name / "agent"
+                logs.mkdir(parents=True)
+                partial = {
+                    **_trajectory(),
+                    "final_metrics": {
+                        "total_prompt_tokens": 40,
+                        "total_completion_tokens": 4,
+                        "total_cost_usd": 0.004,
+                    },
+                }
+                (logs / "trajectory.json").write_text(json.dumps(partial))
+                raise asyncio.CancelledError
+
+        return Ran()
+
+    monkeypatch.setattr(Trial, "create", staticmethod(stopped))
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(new_task().call(_row(tmp_path, "a")))
+    [started, ended] = [
+        json.loads(x)
+        for x in (tmp_path / "work" / harbor_program.TRIALS_LOG)
+        .read_text()
+        .splitlines()
+    ]
+    assert started["status"] == "started"
+    assert (
+        ended["status"],
+        ended["cut"],
+        ended["input_tokens"],
+        ended["cost_usd"],
+    ) == ("failed", True, 40, 0.004)
+    monkeypatch.setattr(Trial, "create", finished)
+    again = new_task()
+    assert asyncio.run(again.call(_row(tmp_path, "a"))).get_json()["answer"] == "hello"
+    assert len(runs) == 1
+    assert again.language_model.inference_cumulated_cost == pytest.approx(0.004 + 0.01)
