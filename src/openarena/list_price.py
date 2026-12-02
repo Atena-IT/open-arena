@@ -10,7 +10,8 @@ call's trace and the run's spend all count it. A model litellm lists as free kee
 comes: synalinks prices a stream that reports no cost itself, once it completes, and pricing it here too would count
 it twice.
 
-Installed on import; `evaluate` imports it.
+Installed on import; `evaluate` imports it, so a process prices this way from its first run on (a platform's
+calls before that, a model check, keep litellm's cost).
 
 shortcut: list price on prompt and completion tokens only (no cache discount), as synalinks prices a stream; pass
 the usage to `litellm.completion_cost` if cached prompts matter here.

@@ -107,6 +107,17 @@ def test_a_model_litellm_cannot_price_keeps_what_it_reported():
     )
 
 
+def test_a_stream_is_left_to_the_framework():
+    reply = _reply("Hel", None)
+
+    async def acompletion(**kwargs):
+        return reply
+
+    assert (
+        asyncio.run(priced(acompletion)(model=MODEL, stream=True))._hidden_params == {}
+    )
+
+
 def test_a_stream_is_priced_once_by_the_framework(monkeypatch):
     class Stream:
         def __init__(self, chunks):
