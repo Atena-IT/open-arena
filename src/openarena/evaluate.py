@@ -52,6 +52,7 @@ from openarena.config.model_types import MODEL_TYPES  # noqa: E402
 from openarena.datasets import load_dataset_from_config  # noqa: E402
 from openarena.harbor import Slots  # noqa: E402
 from openarena.lookups.prices import ensure_priced  # noqa: E402
+from openarena import list_price  # noqa: E402, F401 (a call billed at $0 costs its tokens, ABC-264)
 from openarena import telemetry  # noqa: E402
 from openarena.run_prices import RunPrices, judge_keys  # noqa: E402
 from openarena.programs import build_a2a, build_agent, build_embedding, build_harbor, build_program, build_tools  # noqa: E402

@@ -433,7 +433,10 @@ and the judges, from the first source that knows it:
 3. OpenRouter's catalogue, which also prices many vendors' direct ids when
    OpenRouter serves the same model.
 
-An `openrouter/` model's answers carry their own cost.
+An `openrouter/` model's answers carry their own cost. An answer that used
+tokens but carries a cost of 0 or none (OpenRouter reports $0 for some
+truncated replies) costs its tokens at litellm's list price; a model litellm
+lists as free stays at 0.
 
 !!! warning "A cost of 0 is not always free"
     A model that no source prices still runs, but its spend reads 0. If a
