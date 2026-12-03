@@ -3330,7 +3330,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich", specifier = ">=15.0.0" },
-    { name = "synalinks", url = "https://github.com/Atena-IT/synalinks/archive/bbbdc2e7dc1faa8b7949e1e31d9ff9b40f62fd84.tar.gz" },
+    { name = "synalinks", url = "https://github.com/Atena-IT/synalinks/archive/2d9d2c47c35dc38b284ff60a8f3dcc64124f5374.tar.gz" },
 ]
 provides-extras = ["langfuse", "langsmith", "opik", "phoenix", "braintrust", "unity-catalog", "all"]
 
@@ -5047,7 +5047,7 @@ wheels = [
 [[package]]
 name = "synalinks"
 version = "0.11.7"
-source = { url = "https://github.com/Atena-IT/synalinks/archive/bbbdc2e7dc1faa8b7949e1e31d9ff9b40f62fd84.tar.gz" }
+source = { url = "https://github.com/Atena-IT/synalinks/archive/2d9d2c47c35dc38b284ff60a8f3dcc64124f5374.tar.gz" }
 dependencies = [
     { name = "absl-py" },
     { name = "asyncio" },
@@ -5085,7 +5085,7 @@ dependencies = [
     { name = "synaops" },
     { name = "tenacity" },
 ]
-sdist = { hash = "sha256:d1d9da331decfadd4a169d52149ac3fef5a4d0d11ed38eabe30cc7d32402d0b5" }
+sdist = { hash = "sha256:c060ad202b0df556c7ceceb048cef43285479fa22467a2643cc0727ab0eccf20" }
 
 [package.metadata]
 requires-dist = [
