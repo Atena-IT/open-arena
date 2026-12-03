@@ -60,7 +60,9 @@ before a cell's first trial `HarborTask` reads what earlier attempts of the cell
   trial (`_reuse`);
 - a trial cut short (a cancelled sweep, whose trial Harbor stopped and recorded, or a `started` line with no
   end, the backend killed under it) is recorded as failed with what it spent, read from Harbor's
-  `result.json`, else from its trajectory (`cut_usage`), and its row runs again;
+  `result.json`, else from the calls an agent in the arena's process wrote down (`CALLS`), else from its
+  trajectory (`cut_usage`), and its row runs again. A killed trial's sandbox is priced up to the last write
+  in its folder (`killed_result`);
 - every trial has its spend, model calls and their time added to this attempt's counters (`_book_line`): the cell's
   `cost`, `sandbox_cost` and latency count what earlier attempts did as well, since a resumed cell's metrics replace
   theirs.
@@ -146,6 +148,8 @@ MAX_QUESTION = 2000
 _NO_THINKING = {"pi": "off"}
 # How much of the end of an agent's own log is read for what went wrong: the log of a run with images is hundreds of MB.
 LOG_TAIL = 64 * 1024
+# Each model call an agent made in the arena's process (Terminus 2), one line a call, in its trial's folder (`CALLS_LOG`).
+CALLS = "calls.jsonl"
 # What a trial stopped before its end says on its line.
 CUT = "cut short: the sweep stopped while the trial ran (a restart of the backend, or a cancel); its row runs again on resume"
 
@@ -683,6 +687,7 @@ async def run_trial(
 
     from openarena.config.entries import AGENT_MODULES, agent_kind, agent_module_allowed
     from openarena.harbor_versions import agent_path
+    from openarena.list_price import CALLS_LOG  # here: importing it prices the process's calls, as a run does
 
     # The class itself was checked at the program's build; its module is checked again here, by name, at no cost.
     if agent_kind(agent) == "class" and not agent_module_allowed(agent):
@@ -709,9 +714,14 @@ async def run_trial(
         environment=environment,
         verifier=VerifierConfig(),
     )
-    # Never more trials on a provider than its cap (`sandbox_slot`): on the local Docker one at a time, by default.
-    async with sandbox_slot(provider, run):
-        return await (await Trial.create(config)).run()
+    # An agent that calls the model in this process writes each call's spend into the trial's folder as it goes.
+    logged = CALLS_LOG.set(trials / name / CALLS)
+    try:
+        # Never more trials on a provider than its cap (`sandbox_slot`): on the local Docker one at a time, by default.
+        async with sandbox_slot(provider, run):
+            return await (await Trial.create(config)).run()
+    finally:
+        CALLS_LOG.reset(logged)
 
 
 # What a rate-limited trial says: the provider's 429, as litellm, an agent or its stderr put it.
@@ -792,10 +802,13 @@ def trial_result(trial_dir: Path):
 
 
 def cut_usage(trial_dir: Path) -> dict[str, Any]:
-    """What a trial stopped before its end spent, as `_usage` reads it: Harbor's `result.json`, else the agent's
-    trajectory so far (its `final_metrics`, else its steps' metrics summed); empty when neither is on disk (the
+    """What a trial stopped before its end spent, as `_usage` reads it: Harbor's `result.json`, else the calls an agent
+    in the arena's process wrote down (`logged_usage`: every call, the one whose commands still ran included), else the
+    agent's trajectory so far (its `final_metrics`, else its steps' metrics summed); empty when none is on disk (the
     backend was killed while the agent ran in a cloud sandbox, whose logs it never downloaded)."""
     if (result := trial_result(trial_dir)) is not None and (usage := _usage(result)):
+        return usage
+    if usage := logged_usage(trial_dir):
         return usage
     try:
         raw = find_trajectory(trial_dir / "agent")
@@ -811,6 +824,50 @@ def cut_usage(trial_dir: Path) -> dict[str, Any]:
             for key, field in (("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens"), ("cost_usd", "cost_usd"))
         }
     return {k: v for k, v in usage.items() if v is not None}
+
+
+def logged_usage(trial_dir: Path) -> dict[str, Any]:
+    """What the model calls the trial's agent made in the arena's process spent, summed from its `CALLS`; empty without."""
+    try:
+        text = (trial_dir / CALLS).read_text()
+    except OSError:
+        return {}
+    calls = []
+    for raw in text.splitlines():
+        with contextlib.suppress(ValueError):  # the last line, torn by the kill
+            calls.append(json.loads(raw))
+    calls = [c for c in calls if isinstance(c, dict)]
+    if not calls:
+        return {}
+    costs = [c["cost_usd"] for c in calls if c.get("cost_usd") is not None]
+    return {
+        "input_tokens": sum(int(c.get("prompt_tokens") or 0) for c in calls),
+        "output_tokens": sum(int(c.get("completion_tokens") or 0) for c in calls),
+        **({"cost_usd": sum(costs)} if costs else {}),
+    }
+
+
+def killed_result(trial_dir: Path):
+    """What `trial_sandbox` reads off a trial killed before Harbor wrote its result.json: the trial's config, begun when
+    Harbor wrote it and ended at the last write under the trial's folder; None when the trial never began.
+
+    shortcut: the last write is a lower bound of the end: an agent in a cloud sandbox may write nothing on the host for
+    minutes, and E2B keeps a sandbox whose host died until its own timeout; ask the provider if that matters.
+    """
+    from types import SimpleNamespace
+
+    from harbor.models.trial.config import TrialConfig
+
+    try:
+        config = TrialConfig.model_validate_json((trial_dir / "config.json").read_text())
+        began = (trial_dir / "config.json").stat().st_mtime
+        ended = max(p.stat().st_mtime for p in trial_dir.rglob("*") if p.is_file())
+    except (OSError, ValueError):
+        return None
+    return SimpleNamespace(
+        config=config, environment_setup=None,
+        started_at=datetime.fromtimestamp(began, timezone.utc), finished_at=datetime.fromtimestamp(ended, timezone.utc),
+    )
 
 
 def row_key(row: dict[str, Any], tasks: bool) -> str:
@@ -959,7 +1016,7 @@ class HarborTask(Module):
             try:
                 if line.get("status") == "started":
                     trial_dir = Path(line["dir"])
-                    result = trial_result(trial_dir)
+                    result = trial_result(trial_dir) or killed_result(trial_dir)
                     task = trial_dir.parent.parent / "tasks" / line["trial"]
                     sandbox = trial_sandbox(result, task) if result is not None else None
                     line = {**line, "status": "failed", "error": CUT, "cut": True, **cut_usage(trial_dir), **({"sandbox": sandbox} if sandbox else {})}
@@ -1085,7 +1142,7 @@ class HarborTask(Module):
             # The sweep was stopped (a drain at the backend's shutdown, a cancel): Harbor stopped the sandbox and wrote what
             # the trial spent into its result.json. Recorded as cut, so a resume books it and runs the row again.
             trial_dir = space / "trials" / name
-            stopped = trial_result(trial_dir)
+            stopped = trial_result(trial_dir) or killed_result(trial_dir)
             sandbox = trial_sandbox(stopped, task) if stopped is not None else None
             self._record({
                 **line, "status": "failed", "error": CUT, "cut": True, "seconds": round(time.monotonic() - began, 1),
