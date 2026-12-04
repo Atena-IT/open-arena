@@ -14,6 +14,9 @@ theme:
   name: material
   logo: assets/openarena-mark-dark.svg
   favicon: assets/openarena-mark-dark.svg
+  font:
+    text: Geist
+    code: Geist Mono
   icon:
     repo: fontawesome/brands/github
   features:
@@ -26,13 +29,13 @@ theme:
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
+      primary: black
       toggle:
         icon: material/weather-night
         name: Dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
+      primary: black
       toggle:
         icon: material/weather-sunny
         name: Light mode
