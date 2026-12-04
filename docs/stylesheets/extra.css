@@ -8,3 +8,31 @@
 .md-typeset table:not([class]) td:first-child code {
   white-space: nowrap;
 }
+
+/* The public landing's look: diagrams as white cards with a hairline on dotted paper, in the app's neutral ink. */
+[data-md-color-scheme="default"] {
+  --oa-dot: #DBDBDB;
+  --oa-border: #E5E5E5;
+  --md-mermaid-node-bg-color: #FFFFFF;
+  --md-mermaid-node-fg-color: #D4D4D4;
+  --md-mermaid-edge-color: #737373;
+  --md-mermaid-label-fg-color: #0A0A0A;
+  --md-mermaid-label-bg-color: var(--md-default-bg-color);
+}
+
+[data-md-color-scheme="slate"] {
+  --oa-dot: #2E2E2E;
+  --oa-border: #27272A;
+  --md-mermaid-node-bg-color: #18181B;
+  --md-mermaid-node-fg-color: #3F3F46;
+  --md-mermaid-edge-color: #A1A1AA;
+  --md-mermaid-label-fg-color: #FAFAFA;
+  --md-mermaid-label-bg-color: var(--md-default-bg-color);
+}
+
+.md-typeset .mermaid {
+  padding: 1.5rem;
+  border: 1px solid var(--oa-border);
+  border-radius: 0.75rem;
+  background: radial-gradient(circle, var(--oa-dot) 1px, transparent 1.25px) 0 0 / 14px 14px, var(--md-default-bg-color);
+}

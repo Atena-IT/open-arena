@@ -1,7 +1,7 @@
 <div align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Atena-IT/open-arena/main/img/openarena-logo-dark.svg">
-  <img height="160" alt="Open Arena by Atena" src="https://raw.githubusercontent.com/Atena-IT/open-arena/main/img/openarena-logo-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Atena-IT/open-arena/main/img/banner-dark.svg">
+  <img width="100%" alt="Open Arena by Atena Reply: choose your model on evidence, not on guesswork." src="https://raw.githubusercontent.com/Atena-IT/open-arena/main/img/banner-light.svg">
 </picture>
 </div>
 

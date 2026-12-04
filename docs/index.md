@@ -1,8 +1,8 @@
 # Quickstart
 
 <p align="center">
-  <img src="assets/openarena-logo-light.svg#only-light" alt="Open Arena by Atena" height="160">
-  <img src="assets/openarena-logo-dark.svg#only-dark" alt="Open Arena by Atena" height="160">
+  <img src="assets/banner-light.svg#only-light" alt="Open Arena by Atena Reply: choose your model on evidence, not on guesswork." width="100%">
+  <img src="assets/banner-dark.svg#only-dark" alt="Open Arena by Atena Reply: choose your model on evidence, not on guesswork." width="100%">
 </p>
 
 **openarena** compares language models, and agents, on datasets. It runs every
