@@ -9,10 +9,30 @@
   white-space: nowrap;
 }
 
-/* The public landing's look: diagrams as white cards with a hairline on dotted paper, in the app's neutral ink. */
-[data-md-color-scheme="default"] {
+/*
+ * The public landing's look: Geist, the app's neutral ink, a column of plain paper between two thin rails with a dot
+ * grid in the margins outside it, and diagrams as cards with a hairline on dotted paper.
+ */
+[data-md-color-scheme="default"][data-md-color-primary] {
   --oa-dot: #DBDBDB;
   --oa-border: #E5E5E5;
+  --oa-muted: #F5F5F5;
+  --md-default-bg-color: #FFFFFF;
+  --md-default-fg-color: #0A0A0A;
+  --md-default-fg-color--light: #737373;
+  --md-default-fg-color--lighter: #A3A3A3;
+  --md-default-fg-color--lightest: #F0F0F0;
+  --md-typeset-color: #0A0A0A;
+  --md-typeset-a-color: #0A0A0A;
+  --md-primary-fg-color: #0A0A0A;
+  --md-primary-fg-color--light: #525252;
+  --md-primary-fg-color--dark: #000000;
+  --md-primary-bg-color: #FFFFFF;
+  --md-accent-fg-color: #525252;
+  --md-accent-fg-color--transparent: #0A0A0A0D;
+  --md-code-bg-color: #F5F5F5;
+  --md-code-fg-color: #262626;
+  --md-typeset-table-color: #E5E5E5;
   --md-mermaid-node-bg-color: #FFFFFF;
   --md-mermaid-node-fg-color: #D4D4D4;
   --md-mermaid-edge-color: #737373;
@@ -20,14 +40,115 @@
   --md-mermaid-label-bg-color: var(--md-default-bg-color);
 }
 
-[data-md-color-scheme="slate"] {
+[data-md-color-scheme="slate"][data-md-color-primary] {
   --oa-dot: #2E2E2E;
   --oa-border: #27272A;
+  --oa-muted: #18181B;
+  --md-default-bg-color: #000000;
+  --md-default-bg-color--light: #000000B3;
+  --md-default-fg-color: #FAFAFA;
+  --md-default-fg-color--light: #A1A1AA;
+  --md-default-fg-color--lighter: #71717A;
+  --md-default-fg-color--lightest: #1C1C1F;
+  --md-typeset-color: #E4E4E7;
+  --md-typeset-a-color: #FAFAFA;
+  --md-primary-fg-color: #FAFAFA;
+  --md-primary-fg-color--light: #D4D4D8;
+  --md-primary-fg-color--dark: #FFFFFF;
+  --md-primary-bg-color: #000000;
+  --md-accent-fg-color: #D4D4D8;
+  --md-accent-fg-color--transparent: #FAFAFA14;
+  --md-code-bg-color: #18181B;
+  --md-code-fg-color: #E4E4E7;
+  --md-typeset-table-color: #27272A;
+  --md-footer-bg-color: #000000;
+  --md-footer-bg-color--dark: #000000;
   --md-mermaid-node-bg-color: #18181B;
   --md-mermaid-node-fg-color: #3F3F46;
   --md-mermaid-edge-color: #A1A1AA;
   --md-mermaid-label-fg-color: #FAFAFA;
   --md-mermaid-label-bg-color: var(--md-default-bg-color);
+}
+
+/* The page: dots in the margins, the column on plain paper between two rails. */
+body {
+  background: radial-gradient(circle, var(--oa-dot) 1px, transparent 1.25px) 0 0 / 14px 14px, var(--md-default-bg-color);
+}
+
+.md-header {
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  border-bottom: 1px solid var(--oa-border);
+  box-shadow: none;
+}
+
+.md-main__inner {
+  position: relative;
+  margin-top: 0;
+  padding-top: 1.5rem;
+  background: var(--md-default-bg-color);
+  border-inline: 1px solid var(--oa-border);
+}
+
+/* A small cross where the header's line meets a rail, as on the landing. */
+.md-main__inner::before,
+.md-main__inner::after {
+  content: "";
+  position: absolute;
+  top: -6px;
+  width: 11px;
+  height: 11px;
+  background: linear-gradient(var(--md-default-fg-color--lighter), var(--md-default-fg-color--lighter)) center / 1px 100% no-repeat,
+    linear-gradient(var(--md-default-fg-color--lighter), var(--md-default-fg-color--lighter)) center / 100% 1px no-repeat;
+}
+
+.md-main__inner::before {
+  left: -6px;
+}
+
+.md-main__inner::after {
+  right: -6px;
+}
+
+.md-footer,
+.md-footer-meta {
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color--light);
+  border-top: 1px solid var(--oa-border);
+}
+
+/* Type: tight bold headings, ink links underlined with a hairline. */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 {
+  color: var(--md-default-fg-color);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.md-typeset a {
+  text-decoration: underline;
+  text-decoration-color: var(--md-default-fg-color--lighter);
+  text-underline-offset: 0.2em;
+}
+
+.md-typeset a:hover {
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .headerlink {
+  text-decoration: none;
+}
+
+/* Code and tables: muted paper with a hairline and soft corners. */
+.md-typeset pre > code {
+  border: 1px solid var(--oa-border);
+  border-radius: 0.75rem;
+}
+
+.md-typeset table:not([class]) {
+  border: 1px solid var(--oa-border);
+  border-radius: 0.75rem;
 }
 
 .md-typeset .mermaid {
