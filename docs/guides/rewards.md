@@ -148,6 +148,12 @@ Masks apply to both sides, the answer and the expected answer, and at every
 level of nesting: `in_mask: [answer]` on `{"answer": {"value": 1}}` keeps
 `{"answer": {}}`.
 
+A judge's masks work differently: they name the top-level fields of the
+record it grades, prefixed by side: `input_` for the program's inputs,
+`output_` for the answer, `gold_` for the expected answer. To hide a chain of
+thought from a judge, write `out_mask: [output_thinking]`; a bare `thinking`
+matches nothing, and the run log warns.
+
 !!! warning "Masks and nested values"
     Because masks reach into nested objects, keeping a field whose value is an
     object or a list of objects empties it, and every answer then scores the
@@ -461,8 +467,8 @@ rewards:
 They grade what the judge can see. `faithfulness` needs the context in the
 answer or in the reference. Agent checks such as `step_efficiency` need the
 agent's steps, which an MCP agent dataset hides from rewards by default: set a
-mask that keeps them (`out_mask: [thinking]` turns the default off and leaves
-`messages` in).
+mask that keeps them (`out_mask: [output_thinking]` turns the default off and
+leaves `messages` in).
 
 !!! warning "Check which way a preset scores"
     Each preset is one criterion written as a task ("indicate whether each

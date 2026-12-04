@@ -49,7 +49,8 @@ setting naming an id instead of a `models` key (or a model of the wrong
 
 Every type also takes the masks `in_mask`, `out_mask`, `in_mask_pattern`,
 `out_mask_pattern` (field names or regexes, applied to both sides at every
-nesting level). Setting any mask turns off the automatic field choice: a
+nesting level; a judge's name the graded record's top-level fields, prefixed
+`input_`, `output_` or `gold_`: `out_mask: [output_thinking]`). Setting any mask turns off the automatic field choice: a
 deterministic reward otherwise sees only the top-level fields the
 `output_template` renders, each value compared whole (nested objects and
 lists included), and a judge sees everything the program returns, except an
@@ -136,7 +137,7 @@ reproducible.
   `generator: {return_inputs: true}` in the dataset when grading needs it
   (relevancy, instruction following).
 - Agent presets (`step_efficiency`, ...) on an MCP agent dataset need the
-  `messages` the default hides: set a mask such as `out_mask: [thinking]`.
+  `messages` the default hides: set a mask such as `out_mask: [output_thinking]`.
 - Safety and hallucination presets do not say whether high means clean or
   bad: run ~5 rows whose answer you know, read the scores, then set
   `direction`. Or use `rubrics_as_judge` with a criterion that states the good

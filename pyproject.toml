@@ -1,6 +1,6 @@
 [project]
 name = "openarena"
-version = "0.2.0"
+version = "1.0.0"
 description = "Compare language models and agents on datasets, score them, and rank them on leaderboards."
 readme = "README.md"
 license = "Apache-2.0"
@@ -9,7 +9,8 @@ license = "Apache-2.0"
 # `uv tool install` off 3.15. Raise it once ladybug ships them.
 requires-python = ">=3.12,<3.15"
 dependencies = [
-    "synalinks>=0.11.7",
+    # Pinned: SynaLinks 0.11.10 holds every fix the Atena-IT fork had; until the fork ships on PyPI as `atena-synalinks`.
+    "synalinks==0.11.10",
     "keras-tuner>=1.4.8",
     "a2a-sdk>=1.2.1",
     "datasets>=5.0",
@@ -60,13 +61,3 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-
-
-# Synalinks comes from Atena-IT's fork (github.com/Atena-IT/synalinks), pinned to a
-# commit of its main branch: 2d9d2c4 is synalinks 0.11.7, where every reward and metric carries a `description` (ABC-75)
-# and a call's traced output, live span and id are public (`synalinks.hooks.set_call_output`, `call_span`, ABC-254;
-# a call that set its output is not serialized whole, Atena-IT/synalinks#16; #17's pricing of a reply billed at $0 reverted by #19, the engine prices it: `list_price`, ABC-264),
-# with the fork's own fixes upstream lacks: a key the provider refuses (401, 402, 403) is not retried (Atena-IT/synalinks#20, ABC-261), its seed leaves the process-wide `random` alone and a refused write out of the
-# branch base (ABC-129). Bump the commit to take a new framework; a fix lands on the fork first and goes upstream from there.
-[tool.uv.sources]
-synalinks = { url = "https://github.com/Atena-IT/synalinks/archive/2d9d2c47c35dc38b284ff60a8f3dcc64124f5374.tar.gz" }
