@@ -30,7 +30,7 @@ Run what CI runs, and the docs build:
 
 ```shell
 uv run pytest                                          # no network and no keys needed
-uvx ruff check .
+uvx ruff@0.15.18 check .                               # the Ruff CI runs
 uv run --group docs zensical build --clean --strict    # the docs site, into site/
 ```
 

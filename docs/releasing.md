@@ -34,7 +34,8 @@ Nothing here touches PyPI: try as often as you like.
 1. Set the version in `pyproject.toml` (`uv version 0.3.0`), and in
    [`CHANGELOG.md`](https://github.com/Atena-IT/open-arena/blob/main/CHANGELOG.md)
    write what changed since the last version, from the pull requests merged
-   since then, under `0.3.0` with today's date. Merge both into `main`.
+   since then, under `0.3.0` with the day you publish it. Merge both into
+   `main` right before you publish.
 2. On GitHub, draft a release with a new tag `v0.3.0` on `main`, the version
    with a `v` in front. Leave **Set as a pre-release** unticked.
 3. Publish it. The workflow builds the tag, refuses it if the tag does not

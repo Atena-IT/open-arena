@@ -12,10 +12,15 @@ body:
     id: what-happened
     attributes:
       label: What happened
-      description: What you ran, and what openarena did. Paste the error and its traceback as text.
-      render: text
+      description: What you ran, and what openarena did.
     validations:
       required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error and traceback
+      description: Pasted as text, whole.
+      render: text
   - type: textarea
     id: expected
     attributes:
