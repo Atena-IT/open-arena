@@ -1,0 +1,47 @@
+name: Feature request
+description: Something openarena should do that it does not do today.
+title: "feat: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The evaluation, dataset, model or leaderboard you are working on, and where openarena stops you.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: How it would look to you, for example the YAML you would like to write or the command you would like to run.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Models
+        - Datasets
+        - Rewards
+        - Evaluations and results
+        - Leaderboards
+        - Harbor tasks and agents
+        - MCP tools or A2A agents
+        - Tracing
+        - CLI
+        - Docs and skills
+        - Something else
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I would like to open the pull request myself ([CONTRIBUTING.md](https://github.com/Atena-IT/open-arena/blob/main/CONTRIBUTING.md)).
