@@ -1,0 +1,65 @@
+name: Bug report
+description: openarena did something wrong, crashed, or refused a valid workspace.
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A vulnerability goes to the [security policy](https://github.com/Atena-IT/open-arena/security/policy), not here.
+        Leave your API keys and tokens out of everything you paste.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran, and what openarena did.
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error and traceback
+      description: Pasted as text, whole.
+      render: text
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      description: The smallest workspace that shows it, the registry entries involved (`configs/*.yaml`), and the command.
+      placeholder: |
+        openarena init demo && cd demo
+        # the entry you changed in configs/...
+        openarena evaluations run ...
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of `openarena check`
+      description: Run in the workspace folder.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: openarena version
+      description: "`pip show openarena`, or the commit if you run from a clone."
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Python and operating system
+      placeholder: Python 3.12.7, Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: providers
+    attributes:
+      label: Model providers, dataset providers or Harbor agents involved
+      placeholder: openrouter/, langfuse, hermes on E2B

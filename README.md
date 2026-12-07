@@ -247,6 +247,13 @@ The tests keep the docs and skills honest: every YAML example in them is
 checked against the engine (`tests/test_docs.py`, `tests/test_skills.py`), and
 the CLI reference must name every command and option.
 
+Contributions are welcome: [CONTRIBUTING.md](https://github.com/Atena-IT/open-arena/blob/main/CONTRIBUTING.md)
+says how to set up, what to run before a pull request, and how to title it.
+What changed in each version is in the
+[changelog](https://github.com/Atena-IT/open-arena/blob/main/CHANGELOG.md), and
+how to report a vulnerability in the
+[security policy](https://github.com/Atena-IT/open-arena/blob/main/SECURITY.md).
+
 ## License
 
 [Apache 2.0](https://github.com/Atena-IT/open-arena/blob/main/LICENSE).
