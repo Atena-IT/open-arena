@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12, <3.15"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -310,6 +310,52 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/71/ea/26c489a11f7ca862d5705db67683a7361ce11c23a7b98fc6c2deaeccede2/asyncio-4.0.0.tar.gz", hash = "sha256:570cd9e50db83bc1629152d4d0b7558d6451bb1bfd5dfc2e935d96fc2f40329b", size = 5371, upload-time = "2025-08-05T02:51:46.605Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/57/64/eff2564783bd650ca25e15938d1c5b459cda997574a510f7de69688cb0b4/asyncio-4.0.0-py3-none-any.whl", hash = "sha256:c1eddb0659231837046809e68103969b2bef8b0400d59cfa6363f6b5ed8cc88b", size = 5555, upload-time = "2025-08-05T02:51:45.767Z" },
+]
+
+[[package]]
+name = "atena-synalinks"
+version = "0.11.7.post1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "absl-py" },
+    { name = "asyncio" },
+    { name = "click" },
+    { name = "datasets" },
+    { name = "dill" },
+    { name = "docstring-parser" },
+    { name = "duckdb" },
+    { name = "e2b-charts" },
+    { name = "fastmcp" },
+    { name = "graphviz" },
+    { name = "greenlet" },
+    { name = "httpx2" },
+    { name = "inquirer" },
+    { name = "jinja2" },
+    { name = "jsonschema" },
+    { name = "ladybug" },
+    { name = "lancedb" },
+    { name = "litellm" },
+    { name = "markdown-it-py" },
+    { name = "matplotlib" },
+    { name = "mcp" },
+    { name = "mirage-ai", extra = ["fuse"] },
+    { name = "mlflow" },
+    { name = "namex" },
+    { name = "numpy" },
+    { name = "optree" },
+    { name = "orjson" },
+    { name = "pillow" },
+    { name = "pydantic" },
+    { name = "pydotplus" },
+    { name = "rich" },
+    { name = "skills-ref" },
+    { name = "soundfile" },
+    { name = "synaops" },
+    { name = "tenacity" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bb/f9/cf363eb56bf63f384dbb072e1e0435fff78715b51793520be1c4d4177984/atena_synalinks-0.11.7.post1.tar.gz", hash = "sha256:ad1373e86d8cfce0e627556dac19db955e78401ea0c5baec6a4e45b3fdcadaed", size = 1364753, upload-time = "2026-12-09T16:42:11.821Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/11/d5/6fc04192596af747403eb221a8cd8cbeb81a322482d82381b9e69ab94927/atena_synalinks-0.11.7.post1-py3-none-any.whl", hash = "sha256:e7f9821dfe8a7cb59ad47ff0cb04bd9904d05cac8cff27f7943f3ff0440b6b04", size = 1701787, upload-time = "2026-12-09T16:42:10.088Z" },
 ]
 
 [[package]]
@@ -3256,6 +3302,7 @@ version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "a2a-sdk" },
+    { name = "atena-synalinks" },
     { name = "click" },
     { name = "datasets" },
     { name = "harbor", extra = ["e2b"] },
@@ -3268,7 +3315,6 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "rich" },
-    { name = "synalinks" },
 ]
 
 [package.optional-dependencies]
@@ -3312,6 +3358,7 @@ docs = [
 requires-dist = [
     { name = "a2a-sdk", specifier = ">=1.2.1" },
     { name = "arize-phoenix-client", marker = "extra == 'phoenix'" },
+    { name = "atena-synalinks", specifier = "==0.11.7.post1" },
     { name = "braintrust", marker = "extra == 'braintrust'" },
     { name = "click", specifier = ">=8.5.0" },
     { name = "datasets", specifier = ">=5.0" },
@@ -3330,7 +3377,6 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich", specifier = ">=15.0.0" },
-    { name = "synalinks", specifier = "==0.11.10" },
 ]
 provides-extras = ["langfuse", "langsmith", "opik", "phoenix", "braintrust", "unity-catalog", "all"]
 
@@ -5042,52 +5088,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/b3/08/efd28d49162ce89c2ad61a88bd80e11fb77bc9f6c145402589112d38f8af/strictyaml-1.7.3.tar.gz", hash = "sha256:22f854a5fcab42b5ddba8030a0e4be51ca89af0267961c8d6cfa86395586c407", size = 115206, upload-time = "2023-03-10T12:50:27.062Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/96/7c/a81ef5ef10978dd073a854e0fa93b5d8021d0594b639cc8f6453c3c78a1d/strictyaml-1.7.3-py3-none-any.whl", hash = "sha256:fb5c8a4edb43bebb765959e420f9b3978d7f1af88c80606c03fb420888f5d1c7", size = 123917, upload-time = "2023-03-10T12:50:17.242Z" },
-]
-
-[[package]]
-name = "synalinks"
-version = "0.11.10"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "absl-py" },
-    { name = "asyncio" },
-    { name = "click" },
-    { name = "datasets" },
-    { name = "dill" },
-    { name = "docstring-parser" },
-    { name = "duckdb" },
-    { name = "e2b-charts" },
-    { name = "fastmcp" },
-    { name = "graphviz" },
-    { name = "greenlet" },
-    { name = "httpx2" },
-    { name = "inquirer" },
-    { name = "jinja2" },
-    { name = "jsonschema" },
-    { name = "ladybug" },
-    { name = "lancedb" },
-    { name = "litellm" },
-    { name = "markdown-it-py" },
-    { name = "matplotlib" },
-    { name = "mcp" },
-    { name = "mirage-ai", extra = ["fuse"] },
-    { name = "mlflow" },
-    { name = "namex" },
-    { name = "numpy" },
-    { name = "optree" },
-    { name = "orjson" },
-    { name = "pillow" },
-    { name = "pydantic" },
-    { name = "pydotplus" },
-    { name = "rich" },
-    { name = "skills-ref" },
-    { name = "soundfile" },
-    { name = "synaops" },
-    { name = "tenacity" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/e2/25/82c4f00eae3083757df1e25c4241236d1c255229207475c3042e3913b628/synalinks-0.11.10.tar.gz", hash = "sha256:f9b31e0b8b25b70c8d71ca8769d9fb8312fc764917c45ad0fe40cbc9003ef114", size = 1377674, upload-time = "2026-12-03T17:03:07.61Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/76/d0/4a6672513987a745dfa5c867562303c116d3dd8d27b6f51f200a9135581a/synalinks-0.11.10-py3-none-any.whl", hash = "sha256:5bde0e082b59b77bc712cc584160408ec04705489f248695ad223e968d5eb82d", size = 1700413, upload-time = "2026-12-03T17:03:05.786Z" },
 ]
 
 [[package]]
