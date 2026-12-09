@@ -929,8 +929,8 @@ asked, as an extra named after the provider:
 | all of the above | `all` | every one |
 
 ```shell
-uv tool install "openarena[langfuse] @ git+https://github.com/Atena-IT/open-arena"
-uv add "openarena[langfuse]"          # in a project
+uv tool install "open-arena[langfuse] @ git+https://github.com/Atena-IT/open-arena"
+uv add "open-arena[langfuse]"          # in a project
 ```
 
 Without it, the run stops when it loads the dataset and names the extra to

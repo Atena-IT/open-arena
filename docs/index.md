@@ -107,7 +107,7 @@ Then install openarena:
     Reading rows from Hugging Face or from local files needs nothing more.
     Reading them from an observability platform (Langfuse, LangSmith, Opik,
     Phoenix, Braintrust, Unity Catalog) needs that platform's SDK, shipped as
-    an extra of the package: `openarena[langfuse]`, ..., or `openarena[all]`
+    an extra of the package: `open-arena[langfuse]`, ..., or `open-arena[all]`
     for every one. The clone's `uv sync` installs them all. You need none of
     them for this page. See [Datasets](guides/datasets.md).
 

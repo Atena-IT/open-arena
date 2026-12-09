@@ -1,4 +1,4 @@
-# Builds the openarena package and publishes it with Trusted Publishing (OIDC),
+# Builds the open-arena package and publishes it with Trusted Publishing (OIDC),
 # so no token or secret is stored anywhere: PyPI and TestPyPI trust this file,
 # in this repository, deploying from the `pypi` or `testpypi` environment.
 #   - Run workflow (Actions → Release): pyproject's version plus .devN, N the run
@@ -77,7 +77,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: testpypi
-      url: https://test.pypi.org/project/openarena/${{ needs.build.outputs.version }}/
+      url: https://test.pypi.org/project/open-arena/${{ needs.build.outputs.version }}/
     permissions:
       id-token: write
     steps:
@@ -101,7 +101,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: pypi
-      url: https://pypi.org/project/openarena/${{ needs.build.outputs.version }}/
+      url: https://pypi.org/project/open-arena/${{ needs.build.outputs.version }}/
     permissions:
       id-token: write
     steps:
@@ -130,7 +130,7 @@ jobs:
         with:
           python-version: "3.12"
       # An index serves a new upload a little after it takes it: try for 5 minutes.
-      # From TestPyPI, the openarena wheel alone: anyone can upload anything there,
+      # From TestPyPI, the open-arena wheel alone: anyone can upload anything there,
       # so its dependencies come from PyPI.
       - name: Install
         run: |
@@ -140,25 +140,25 @@ jobs:
           for attempt in $(seq 30); do
             if [ "$INDEX" = testpypi ]; then
               "$pip" download --no-cache-dir --no-deps --only-binary :all: -d wheel \
-                -i https://test.pypi.org/simple/ "openarena==$VERSION" && break
+                -i https://test.pypi.org/simple/ "open-arena==$VERSION" && break
             else
-              "$pip" install --no-cache-dir "openarena==$VERSION" && break
+              "$pip" install --no-cache-dir "open-arena==$VERSION" && break
             fi
             if [ "$attempt" = 30 ]; then
-              echo "::error::openarena $VERSION is not on $INDEX after 5 minutes."
+              echo "::error::open-arena $VERSION is not on $INDEX after 5 minutes."
               exit 1
             fi
             sleep 10
           done
           if [ "$INDEX" = testpypi ]; then
-            "$pip" install wheel/openarena-*.whl
+            "$pip" install wheel/open_arena-*.whl
           fi
       - name: Run
         run: |
           openarena --help
           python -c "import openarena"
-          installed=$(python -c "import importlib.metadata; print(importlib.metadata.version('openarena'))")
-          echo "installed openarena $installed"
+          installed=$(python -c "import importlib.metadata; print(importlib.metadata.version('open-arena'))")
+          echo "installed open-arena $installed"
           test "$installed" = "$VERSION"
       # What a new user runs first: the workspace `init` writes is clean, with the
       # dependencies pip resolved today rather than the ones uv.lock pins.
@@ -171,14 +171,14 @@ jobs:
       - name: Summary
         run: |
           {
-            echo "### openarena $VERSION on $INDEX"
+            echo "### open-arena $VERSION on $INDEX"
             echo
             echo '```shell'
             if [ "$INDEX" = testpypi ]; then
-              echo "pip download --no-deps -d wheel -i https://test.pypi.org/simple/ openarena==$VERSION"
-              echo "pip install wheel/openarena-*.whl"
+              echo "pip download --no-deps -d wheel -i https://test.pypi.org/simple/ open-arena==$VERSION"
+              echo "pip install wheel/open_arena-*.whl"
             else
-              echo "pip install openarena==$VERSION"
+              echo "pip install open-arena==$VERSION"
             fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
