@@ -173,7 +173,7 @@ def run_properties(cfg: Any) -> dict[str, Any]:
     return {
         "source": "sdk",
         "$lib": "openarena",
-        "$lib_version": version("openarena"),
+        "$lib_version": version("open-arena"),
         # PostHog: no person profile, and no location looked up from the request's address.
         "$process_person_profile": False,
         "$geoip_disable": True,

@@ -410,7 +410,7 @@ def test_unity_catalog_streams_plain_parquet_through_a_filesystem_for_the_path(m
 def test_unity_catalog_without_deltalake_names_its_extra(monkeypatch):
     _no_rest(monkeypatch)
     monkeypatch.setitem(sys.modules, "deltalake", None)
-    with pytest.raises(ImportError, match=r"openarena\[unity-catalog\]"):
+    with pytest.raises(ImportError, match=r"open-arena\[unity-catalog\]"):
         list(_uc(table="c.s.t", storage_path="s3://b/t")._iter_rows())
 
 

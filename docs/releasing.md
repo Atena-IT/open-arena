@@ -1,6 +1,6 @@
 # Releasing
 
-The `openarena` package is published by one workflow,
+The `open-arena` package is published by one workflow,
 `.github/workflows/release.yml`, with Trusted Publishing: PyPI and TestPyPI
 trust that workflow in this repository, so no token is stored anywhere. It
 runs the telemetry guard (`tests/test_telemetry.py`: no usage event without
@@ -20,10 +20,14 @@ For now every version goes to TestPyPI: publishing to PyPI is
 
 ## Try a build
 
+Before the first upload to TestPyPI, configure a pending publisher for
+`open-arena` with owner `Atena-IT`, repository `open-arena`, workflow
+`release.yml`, and environment `testpypi`.
+
 On GitHub, **Actions → Release → Run workflow**, on `main`. The run builds
 pyproject's version with `.devN` added, N being the run's number (`0.2.0.dev7`),
 so every run is a new version, and publishes it to
-[TestPyPI](https://test.pypi.org/project/openarena/). The `verify` job then
+[TestPyPI](https://test.pypi.org/project/open-arena/). The `verify` job then
 downloads that wheel from TestPyPI and installs it with its dependencies from
 PyPI. Its summary shows the version and the command it installed with.
 
@@ -40,7 +44,7 @@ Nothing here touches PyPI: try as often as you like.
    with a `v` in front. Leave **Set as a pre-release** unticked.
 3. Publish it. The workflow builds the tag, refuses it if the tag does not
    match pyproject's version, publishes it, and `verify` installs
-   `openarena==0.3.0` from where it went.
+   `open-arena==0.3.0` from where it went.
 
 A pre-release goes the same way, and always to TestPyPI: the version in
 pyproject is `0.3.0rc1`, the tag `v0.3.0rc1`, and **Set as a pre-release** is
@@ -56,10 +60,10 @@ ticked.
 ## Turning on PyPI
 
 From then on a release that is not a pre-release goes to
-[PyPI](https://pypi.org/project/openarena/) instead of TestPyPI, and `verify`
-runs `pip install openarena==X.Y.Z`.
+[PyPI](https://pypi.org/project/open-arena/) instead of TestPyPI, and `verify`
+runs `pip install open-arena==X.Y.Z`.
 
-1. On PyPI, a pending publisher for project `openarena`: owner `Atena-IT`,
+1. On PyPI, a pending publisher for project `open-arena`: owner `Atena-IT`,
    repository `open-arena`, workflow `release.yml`, environment `pypi`.
 2. In the repository's Settings → Environments, an environment `pypi` that
    only tags `v*` may deploy to, with no secrets.

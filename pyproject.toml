@@ -1,5 +1,5 @@
 [project]
-name = "openarena"
+name = "open-arena"
 version = "1.0.0"
 description = "Compare language models and agents on datasets, score them, and rank them on leaderboards."
 readme = "README.md"
@@ -28,7 +28,7 @@ dependencies = [
 ]
 
 # The SDKs of the dataset providers that read a platform, one extra per provider
-# (`openarena[langfuse]`); `all` has every one. Each is imported only when its
+# (`open-arena[langfuse]`); `all` has every one. Each is imported only when its
 # provider reads a dataset, which says which extra to install when it is missing.
 [project.optional-dependencies]
 langfuse = ["langfuse>=3.10.1"]
@@ -37,7 +37,7 @@ opik = ["opik"]
 phoenix = ["arize-phoenix-client"]
 braintrust = ["braintrust"]
 unity-catalog = ["deltalake"]
-all = ["openarena[langfuse,langsmith,opik,phoenix,braintrust,unity-catalog]"]
+all = ["open-arena[langfuse,langsmith,opik,phoenix,braintrust,unity-catalog]"]
 
 [project.urls]
 Homepage = "https://github.com/Atena-IT/open-arena"
@@ -57,6 +57,9 @@ docs = [
 [build-system]
 requires = ["uv_build>=0.12.17,<0.13.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "openarena"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
