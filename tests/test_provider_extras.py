@@ -28,7 +28,7 @@ def test_a_missing_sdk_names_its_extra(provider, module, extra, kwargs, monkeypa
     for name in [m for m in sys.modules if m == module or m.startswith(module + ".")]:
         monkeypatch.delitem(sys.modules, name)
     monkeypatch.setitem(sys.modules, module, None)
-    with pytest.raises(ImportError, match=rf"openarena\[{extra}\]"):
+    with pytest.raises(ImportError, match=rf"open-arena\[{extra}\]"):
         dataset = get(provider)(**kwargs, **TEMPLATE)
         next(iter(dataset()))
 

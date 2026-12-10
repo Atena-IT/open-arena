@@ -18,6 +18,6 @@ def missing(provider: str, package: str, extra: str) -> ImportError:
     """The error to raise when a provider's SDK is not installed, saying which extra brings it."""
     return ImportError(
         f"the `{provider}` dataset provider needs the `{package}` package, which is not installed. "
-        f"Install openarena with its `{extra}` extra: {INSTALL.format(extra=extra)} "
+        f"Install open-arena with its `{extra}` extra: {INSTALL.format(extra=extra)} "
         f"(or `uv add 'open-arena[{extra}]'` in a project)."
     )
