@@ -66,6 +66,15 @@ def provider_settings(entry: dict[str, Any]) -> dict[str, Any]:
             settings["input_schema"] = INPUT_SCHEMA
         if settings.get("output_template") is not None and settings.get("output_schema") is None and settings.get("output_data_model") is None:
             settings["output_schema"] = OUTPUT_SCHEMA
+    if entry.get("harbor") is not None and entry.get("type") != "harbor_tasks":
+        # A Harbor dataset over rows asks a `question` and scores an `answer`, which are no chat messages: a dataset with
+        # no schema would refuse its own rows (`question: Extra inputs are not permitted`).
+        from openarena.programs.harbor_program import ANSWER_SCHEMA, QUESTION_SCHEMA
+
+        if settings.get("input_schema") is None and settings.get("input_data_model") is None:
+            settings["input_schema"] = QUESTION_SCHEMA
+        if settings.get("output_template") is not None and settings.get("output_schema") is None and settings.get("output_data_model") is None:
+            settings["output_schema"] = ANSWER_SCHEMA
     return settings
 
 

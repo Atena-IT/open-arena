@@ -385,15 +385,18 @@ def task_reward(task: Path, resolve) -> dict[str, Any] | None:
     return {"rewards": rewards, "expected": expected.read_text(errors="replace").strip() if expected.is_file() else None}
 
 
-_ANSWER_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False}
+# A row of a `harbor` dataset over rows is the question the agent is told (`instruction`), its target the answer the reward
+# compares (`reward_spec` reads `answer`): the shapes a dataset that names no schema gets (`datasets.provider_settings`).
+QUESTION_SCHEMA = {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"], "additionalProperties": False}
+ANSWER_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False}
 
 
 async def score_answer(scoring: dict[str, Any], answer: str) -> dict[str, float]:
     """Each of the task's arena rewards on the agent's `answer`, against `scoring["expected"]` when there is one: `{name: score}`, the first also as `reward`."""
     from openarena.rewards import get
 
-    y_pred = JsonDataModel(json={"answer": answer}, schema=_ANSWER_SCHEMA)
-    y_true = JsonDataModel(json={"answer": scoring["expected"]}, schema=_ANSWER_SCHEMA) if scoring.get("expected") is not None else None
+    y_pred = JsonDataModel(json={"answer": answer}, schema=ANSWER_SCHEMA)
+    y_true = JsonDataModel(json={"answer": scoring["expected"]}, schema=ANSWER_SCHEMA) if scoring.get("expected") is not None else None
     scores = {name: float(await get(spec)(y_true, y_pred) or 0.0) for name, spec in scoring["rewards"].items()}
     return {"reward": next(iter(scores.values())), **scores} if "reward" not in scores else scores
 

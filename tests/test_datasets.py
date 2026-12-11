@@ -521,3 +521,21 @@ def test_a_sandboxed_template_still_reads_and_shapes_a_row():
         q="what?", **{"Num Col": "2"}, tools='[{"name": "a"}]'
     )
     assert json.loads(rendered) == {"q": "what?", "n": 3, "t": 1}
+
+
+def test_a_harbor_dataset_over_rows_reads_a_question_and_an_answer_when_it_names_no_schema(tmp_path):
+    rows = tmp_path / "rows.jsonl"
+    rows.write_text(json.dumps({"q": "2+2", "a": "4"}) + "\n")
+    entry = {
+        "type": "local", "path": str(rows), "batch_size": 1, "harbor": {"environment": "py"},
+        "input_template": '{"question": {{ q | tojson }}}', "output_template": '{"answer": {{ a | tojson }}}',
+    }
+    ds = load_dataset_from_config({"datasets": {"d": entry}}, "d")
+    ((x,), (y,)) = next(iter(ds))
+    assert x.get_json() == {"question": "2+2"} and y.get_json() == {"answer": "4"}
+    # A schema of its own is kept, and task folders (which bring their own) and other kinds are left alone.
+    own = {"type": "object", "properties": {"question": {"type": "string"}, "hint": {"type": "string"}}, "required": ["question"]}
+    kept = load_dataset_from_config({"datasets": {"d": {**entry, "input_schema": own, "input_template": '{"question": {{ q | tojson }}, "hint": "x"}'}}}, "d")
+    assert next(iter(kept))[0][0].get_json() == {"question": "2+2", "hint": "x"}
+    chat = {k: v for k, v in entry.items() if k != "harbor"}
+    assert load_dataset_from_config({"datasets": {"d": chat}}, "d").input_data_model is synalinks.ChatMessages
