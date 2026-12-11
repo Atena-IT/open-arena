@@ -66,7 +66,7 @@ the last one.
 ## Quickstart
 
 ```shell
-uv tool install open-arena           # or: pip install open-arena
+uv tool install open-arena
 
 openarena init my-arena && cd my-arena
 cp .env.template .env                # the keys your models need

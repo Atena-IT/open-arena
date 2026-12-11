@@ -44,7 +44,7 @@ a scope of datasets and models, and each metric's share of the score) over
 every `result.json` under the state dir, newest first per cell, and prints
 the ranking the leaderboard page shows (`src/leaderboard.py`).
 
-Run it as a tool (`uv tool install`), or with `uv run` in this project:
+Run it as a tool (`uv tool install open-arena`), or with `uv run` in this project:
 
     uv run openarena init my-arena
     uv run openarena check my-arena/configs

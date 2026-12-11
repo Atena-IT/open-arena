@@ -55,8 +55,9 @@ ticked.
     Neither PyPI nor TestPyPI ever takes the same version twice, even after
     it is deleted. A release whose publish failed halfway, or that shipped a
     mistake, is fixed with a new version (`0.3.1`), not by publishing the tag
-    again. A release that went to TestPyPI while PyPI was off can still go to
-    PyPI later under the same version: the two indexes are separate.
+    again. A release that went to TestPyPI while PyPI was off (every version
+    before 1.0.0) can still go to PyPI later under the same version: the two
+    indexes are separate.
 
 ## Turning on PyPI
 

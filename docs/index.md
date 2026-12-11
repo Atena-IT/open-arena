@@ -93,6 +93,7 @@ Then install openarena:
 === "With pip"
 
     ```shell
+    python3 --version                # 3.12 to 3.14
     python3 -m venv .venv
     source .venv/bin/activate
     pip install open-arena
@@ -101,7 +102,9 @@ Then install openarena:
 
     Pick this when you already manage your own Python (3.12 to 3.14) and
     want openarena next to your other packages. `openarena` is on your
-    `PATH` while the environment is active.
+    `PATH` while the environment is active. An older `python3` (macOS ships
+    3.9) finds no matching release: use uv instead, or a newer Python. On
+    Debian and Ubuntu, `venv` needs the `python3-venv` package first.
 
 === "From a clone"
 
