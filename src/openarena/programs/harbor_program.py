@@ -683,9 +683,11 @@ async def run_trial(
     Its verifier runs the task's `tests/`.
     """
     from harbor.models.trial.config import AgentConfig, TaskConfig, TrialConfig, VerifierConfig
+    from harbor.trial.hooks import TrialEvent
     from harbor.trial.trial import Trial
 
     from openarena.config.entries import AGENT_MODULES, agent_kind, agent_module_allowed
+    from openarena.harbor_mcp import check_servers, task_servers
     from openarena.harbor_versions import agent_path
     from openarena.list_price import CALLS_LOG  # here: importing it prices the process's calls, as a run does
 
@@ -719,7 +721,14 @@ async def run_trial(
     try:
         # Never more trials on a provider than its cap (`sandbox_slot`): on the local Docker one at a time, by default.
         async with sandbox_slot(provider, run):
-            return await (await Trial.create(config)).run()
+            trial = await Trial.create(config)
+            if servers := task_servers(task):
+                # The agent is installed and about to start: a server the sandbox cannot reach fails the cell, named, not the score.
+                async def reachable(event):
+                    await check_servers(trial.agent_environment, servers)
+
+                trial.add_hook(TrialEvent.AGENT_START, reachable)
+            return await trial.run()
     finally:
         CALLS_LOG.reset(logged)
 
@@ -1255,6 +1264,10 @@ def no_answer_guard(program) -> NoAnswerGuard | None:
 
 async def build_harbor(model_id: str, dataset, spec: dict, reward, metrics=None, contexts=None, work_dir="harbor", lm_kwargs=None, model_name=None):
     """Build (and compile) a program that asks each row of a Harbor agent driven by `model_id` with its entry's `lm_kwargs`."""
+    from openarena.harbor import mcp_problem
+
+    if problem := mcp_problem(spec.get("agent") or "terminus-2", bool(spec.get("mcp_servers"))):
+        raise ValueError(problem)  # a config that skipped `Config`'s check (a saved spec, a caller's own) is refused here too
     sandbox(spec_sandbox(spec))  # an unknown sandbox fails the cell, not each of its rows
     sandbox_options()  # and so do malformed options, whichever provider the rows run on
     inputs = synalinks.Input(

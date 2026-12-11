@@ -89,8 +89,10 @@ def mcp_server(name: str, connection: dict[str, Any]) -> dict[str, Any]:
         )
     lost = [field for field in ("headers", "env", "cwd") if connection.get(field)]
     if lost:
+        # Harbor's task takes `headers` for an HTTP server since 0.27 (`${VAR}` references only), but the engine does not pass
+        # them on yet; a stdio server's `env` and `cwd` have no field in a task at all.
         raise Invalid(
-            f"Harbor cannot hand MCP server {name!r} its {', '.join(f'`{f}`' for f in lost)}: a task's server is only a command or a URL",
+            f"the engine cannot hand MCP server {name!r} its {', '.join(f'`{f}`' for f in lost)} in a Harbor task yet: it passes only a command or a URL",
             "move a stdio server's variables to the environment's `env:`, serve an HTTP one without headers, or remove it from `mcp_servers:`",
         )
     server: dict[str, Any] = {"name": name, "transport": HARBOR_TRANSPORTS[transport]}
@@ -442,6 +444,26 @@ def model_provider(model_id: str) -> str | None:
     return provider_aliases().get(provider, provider)
 
 
+# Harbor reports every agent as MCP-capable (`capabilities.mcp_servers`), but these three only paste an environment's server
+# list into their prompt: no MCP client calls it, so a score with them says nothing about the tools.
+# Reported upstream: https://github.com/harbor-framework/harbor/issues/4765 (drop the entries here once Harbor fixes it).
+PROMPT_ONLY_AGENTS = ("terminus-2", "mini-swe-agent", "swe-agent")
+
+
+def mcp_agents() -> list[str]:
+    """The built-in Harbor agents that carry an MCP client: all of `HARBOR_AGENTS` but `PROMPT_ONLY_AGENTS`."""
+    from openarena.config.entries import HARBOR_AGENTS
+
+    return [a for a in HARBOR_AGENTS if a not in PROMPT_ONLY_AGENTS]
+
+
+def mcp_problem(agent: str, servers: bool) -> str | None:
+    """Why `agent` cannot be given an environment that has MCP servers (`servers`), as one sentence, or None."""
+    if servers and agent in PROMPT_ONLY_AGENTS:
+        return f"Harbor agent {agent!r} has no MCP client (it only lists the environment's MCP servers in its prompt); use one of {', '.join(mcp_agents())}, or remove `mcp_servers:` from the environment"
+    return None
+
+
 def agent_problem(agent: str, model_id: str, environment: EnvironmentSpec | None) -> str | None:
     """Why `agent` cannot work with `model_id` in `environment` (None: a task folder's own, not known here), as one sentence, or None.
 
@@ -451,6 +473,8 @@ def agent_problem(agent: str, model_id: str, environment: EnvironmentSpec | None
     """
     from openarena.config.entries import agent_kind
 
+    if environment is not None and (problem := mcp_problem(agent, bool(environment.mcp_servers))):
+        return problem
     info = agent_info(agent)
     if info is None:
         return None

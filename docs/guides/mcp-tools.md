@@ -417,12 +417,19 @@ An [environment](environments.md) can hand servers to its agent with
 carries less than a dataset's agent does:
 
 - `stdio`, `sse` and `streamable_http` only; `websocket` is refused.
-- No `headers`, and no stdio `env` or `cwd`: Harbor would drop them, so a
-  server that sets them is refused. Put a stdio server's variables in the
+- No `headers`, and no stdio `env` or `cwd`: the engine does not pass them
+  on, so a server that sets them is refused. Put a stdio server's variables in the
   environment's `env:` instead.
+- The agent needs an MCP client. `terminus-2`, `mini-swe-agent` and `swe-agent` only list the servers in their prompt, so an
+  environment with `mcp_servers` is refused for them, at `check` and when the run builds, with the agents to use instead.
 - A stdio command runs inside the sandbox, so the image must have it (`uvx`
   needs `uv` installed in the Dockerfile).
-- An HTTP server must be reachable from the sandbox, not on `localhost`.
+- An HTTP server must be reachable from the sandbox, not on `localhost`. Before the agent starts, the trial
+  asks every server from inside the sandbox (an HTTP one is sent its handshake, a stdio one's command is looked
+  up), and one that does not answer fails the cell, naming the server and why, instead of scoring an agent
+  that has no tools. An image with neither `curl` nor `python3` cannot be asked: its servers pass unchecked.
+  The question is put under the network the sandbox has while the agent is installed: a stricter `network_mode`
+  for the agent's own phase can still block a server that answered.
 
 ## Common mistakes
 
@@ -448,6 +455,7 @@ What `check` cannot see shows up when the run reaches it
 |---|---|
 | the dataset's cells fail: `no MCP tools loaded from servers [...]` | the server started but lists no tools |
 | the dataset's cells fail: `could not load the MCP tools of [...]`, connection refused | the HTTP server is not running, or its URL or transport is wrong |
+| a Harbor cell fails: `McpServerUnreachable: MCP server 'name' (...)` | the sandbox cannot reach that server: the URL only holds on your machine (`localhost`, a cluster name), the path serves no MCP (`HTTP 404`), the server wants a key (`HTTP 401`), or the image lacks the stdio command; the message says which |
 | the dataset's cells fail: `could not load the MCP tools of [...]: FileNotFoundError: ... No such file or directory` | `command` is not on `PATH`, or a relative path read from the wrong folder |
 | the run stops while preparing: an unexpected keyword | a misspelled `agent:` setting |
 | the run refuses to start: `not set in the environment: NAME (at ...)` | a `${NAME}` whose variable is neither exported nor in `.env` |
