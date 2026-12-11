@@ -1264,6 +1264,10 @@ def no_answer_guard(program) -> NoAnswerGuard | None:
 
 async def build_harbor(model_id: str, dataset, spec: dict, reward, metrics=None, contexts=None, work_dir="harbor", lm_kwargs=None, model_name=None):
     """Build (and compile) a program that asks each row of a Harbor agent driven by `model_id` with its entry's `lm_kwargs`."""
+    from openarena.harbor import mcp_problem
+
+    if problem := mcp_problem(spec.get("agent") or "terminus-2", bool(spec.get("mcp_servers"))):
+        raise ValueError(problem)  # a config that skipped `Config`'s check (a saved spec, a caller's own) is refused here too
     sandbox(spec_sandbox(spec))  # an unknown sandbox fails the cell, not each of its rows
     sandbox_options()  # and so do malformed options, whichever provider the rows run on
     inputs = synalinks.Input(
