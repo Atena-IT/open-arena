@@ -10,7 +10,7 @@
     openarena leaderboards run NAME [--configs DIR] [--state-dir DIR] [--no-eol] [--json FILE]
     openarena login [--url URL] [--name NAME] [--no-browser]
     openarena whoami
-    openarena logout
+    openarena logout [--force]
 
 `init` writes a ready-to-use workspace into DIR (the current folder by
 default), laid out as the app keeps one: `configs/`, one registry per file
@@ -665,7 +665,8 @@ def whoami_command() -> None:
 
 
 @cli.command("logout")
-def logout_command() -> None:
+@click.option("--force", is_flag=True, help="Forget the sign-in here even when the platform could not revoke the token.")
+def logout_command(force: bool) -> None:
     """Revoke the saved token on the platform and forget it."""
     saved = signin.load()
     if saved is None:
@@ -674,8 +675,12 @@ def logout_command() -> None:
     try:
         signin.revoke(saved)
     except signin.LoginError as e:
-        # Kept, so the revoke can be tried again: a forgotten token is one nobody can name.
-        raise click.ClickException(f"{e} The sign-in is still saved; try again, or revoke it from your Profile on the platform.") from None
+        if not force:
+            # Kept, so the revoke can be tried again: a forgotten token is one nobody can name.
+            raise click.ClickException(
+                f"{e} The sign-in is still saved; try again, or `openarena logout --force` to forget it here and revoke it from your Profile on the platform."
+            ) from None
+        console.print(f"[yellow]{escape(str(e))} Forgotten here anyway; revoke the token from your Profile on the platform.[/]")
     signin.delete_saved()
     console.print("Signed out.")
     if signin.current():
