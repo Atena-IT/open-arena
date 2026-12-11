@@ -178,6 +178,7 @@ class _RunMonitor(synalinks.callbacks.Monitor):
         )
         self._ds_name = ds_name
         self._model = model
+        self._completed = False  # the cell reached its end: a run still open after that did not fail
 
     def on_test_begin(self, logs=None):
         model = self._model
@@ -203,6 +204,7 @@ class _RunMonitor(synalinks.callbacks.Monitor):
             })
 
     def on_test_end(self, logs=None):
+        self._completed = True
         try:
             super().on_test_end(logs)
         except Exception as e:  # noqa: BLE001
@@ -210,12 +212,14 @@ class _RunMonitor(synalinks.callbacks.Monitor):
             warnings.warn(f"MLflow: could not close the run for {self.run_name} ({e}).")
 
     def close_open_run(self):
-        """End a run that a trial left open, as FAILED.
+        """End a run that a trial left open: FAILED, or FINISHED if the cell reached its end.
 
         A cell that completes ends its own run (`on_test_end`), so one still
         open belongs to a cell that failed: a `_NoAnswerGuard` raises at the
         end of the evaluation, where the framework no longer reports an error
-        to the callbacks, and the run is never told.
+        to the callbacks, and the run is never told. The exception is a cell
+        that reached `on_test_end` but whose run MLflow would not close then:
+        it completed, and its run ends FINISHED.
 
         The framework tells the monitor of an error raised mid-batch
         (`on_test_error`), but not of one raised while the evaluation ends, as
@@ -233,7 +237,7 @@ class _RunMonitor(synalinks.callbacks.Monitor):
             for _ in range(8):  # bounded: nested runs, not an unbounded stack
                 if mlflow.active_run() is None:
                     break
-                mlflow.end_run(status="FAILED")
+                mlflow.end_run(status="FINISHED" if self._completed else "FAILED")
             else:
                 return
         except Exception:  # noqa: BLE001 — tracing must not break the sweep
