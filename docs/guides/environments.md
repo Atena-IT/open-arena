@@ -675,7 +675,8 @@ sandbox can serve quick and slow questions.
 
 Checking an evaluation as a whole, `check` and `evaluations run` also refuse
 an agent that cannot work with a model or with the environment's network, and
-an MCP server Harbor cannot carry.
+an MCP server Harbor cannot carry, and an environment with MCP servers given to an agent that has no MCP client
+(`terminus-2`, `mini-swe-agent`, `swe-agent`).
 
 What `check` cannot see, because it starts nothing: an image that does not
 exist, a Dockerfile that does not build, a `workdir` missing from the image,

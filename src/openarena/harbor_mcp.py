@@ -49,13 +49,11 @@ def task_servers(task: Path) -> list[Any]:
     from harbor.models.task.config import TaskConfig
 
     toml = task / "task.toml"
-    return (
-        TaskConfig.model_validate_toml(
-            toml.read_text(encoding="utf-8")
-        ).environment.mcp_servers
-        if toml.is_file()
-        else []
-    )
+    if not toml.is_file():
+        return []
+    environment = TaskConfig.model_validate_toml(toml.read_text(encoding="utf-8")).environment
+    # The probe is a POSIX shell command: a Windows task is not asked.
+    return [] if str(getattr(environment.os, "value", environment.os)).lower() == "windows" else environment.mcp_servers
 
 
 def probe_command(server: Any) -> str:
@@ -81,8 +79,12 @@ def probe_command(server: Any) -> str:
 
 def _shown(url: str) -> str:
     """`url` as the failure names it: no user, password or query, where a key often rides, as the message reaches the run's page."""
-    parts = urlsplit(url)
-    return f"{parts.scheme}://{parts.hostname}{f':{parts.port}' if parts.port else ''}{parts.path}"
+    try:
+        parts = urlsplit(url)
+        host = f"[{parts.hostname}]" if ":" in (parts.hostname or "") else parts.hostname
+        return f"{parts.scheme}://{host}{f':{parts.port}' if parts.port else ''}{parts.path}" if host else parts.scheme + "://"
+    except ValueError:
+        return "(an address that does not parse)"
 
 
 def _why(server: Any, result: Any) -> str | None:
@@ -108,7 +110,8 @@ def _why(server: Any, result: Any) -> str | None:
     # A key the task hands over as a header is the agent's to send; the probe sends none.
     if status in (401, 403) and server.headers:
         return None
-    if status >= 400:
+    # Any other answer (400, 405, 406, 415, 421: a server judging the probe's request, not a dead one) proves it is there.
+    if status in (401, 403, 404) or status >= 500:
         meaning = {
             401: "it wants credentials the task does not give",
             403: "it wants credentials the task does not give",
@@ -129,10 +132,12 @@ async def check_servers(environment: Any, servers: list[Any]) -> None:
     """
     failed = []
     for server in servers:
-        result = await environment.exec(
-            probe_command(server), timeout_sec=PROBE_SECONDS + 5
-        )
-        if (why := _why(server, result)) is not None:
+        try:
+            result = await environment.exec(probe_command(server), timeout_sec=PROBE_SECONDS + 5)
+            why = _why(server, result)
+        except Exception as error:  # noqa: BLE001 - a probe that never finished (a lookup that hangs) is a server that does not answer
+            why = f"the sandbox's probe did not finish within {PROBE_SECONDS + 5} s ({type(error).__name__})"
+        if why is not None:
             where = server.command if server.transport == "stdio" else _shown(server.url)
             failed.append(
                 f"MCP server {server.name!r} ({server.transport} {where}): {why}"

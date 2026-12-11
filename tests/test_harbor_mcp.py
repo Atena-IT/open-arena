@@ -110,6 +110,10 @@ def test_a_path_nothing_serves_and_a_server_that_wants_a_key_are_told_apart(mcp_
     mcp_http["status"] = 502
     with pytest.raises(McpServerUnreachable, match="HTTP 502"):
         check(http(mcp_http["url"], headers={"Authorization": "Bearer ${TOKEN}"}))
+    # A server judging the probe's request (its Host, its protocol version, its method) is there, and passes.
+    for status in (400, 405, 406, 415, 421):
+        mcp_http["status"] = status
+        check(http(mcp_http["url"]))
 
 
 def test_a_stdio_command_the_image_lacks_fails_the_cell():
@@ -135,6 +139,21 @@ def test_a_cell_whose_server_is_dead_fails_with_the_reason_and_scores_nothing(tm
     # The agent never ran, so there is no trajectory: the row raises, which `_trial` records as a failed trial, whose error is this.
     with pytest.raises(ValueError, match="left no trajectory: McpServerUnreachable: MCP server 'store'"):
         prediction(tmp_path, result)
+
+
+def test_a_probe_that_never_finishes_names_the_server_instead_of_raising_its_own_error():
+    class Hangs:
+        async def exec(self, command, timeout_sec=None):
+            raise TimeoutError
+
+    with pytest.raises(McpServerUnreachable, match=r"'store' \(streamable-http http://a/mcp\): the sandbox's probe did not finish within 15 s \(TimeoutError\)"):
+        asyncio.run(check_servers(Hangs(), [http("http://a/mcp")]))
+
+
+def test_odd_urls_are_still_named():
+    assert harbor_mcp._shown("http://[::1]:8000/mcp?k=1") == "http://[::1]:8000/mcp"
+    assert harbor_mcp._shown("http://h:99999/mcp") == "(an address that does not parse)"
+    assert harbor_mcp._shown("mcp") == "://"
 
 
 def test_every_dead_server_is_named_in_one_failure(mcp_http):
