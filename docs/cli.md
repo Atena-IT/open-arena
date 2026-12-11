@@ -23,6 +23,9 @@ From a checkout of the library, prefix it with `uv run`:
 | [`openarena <registry> list`](#registry-listings) | prints one registry as a table | `configs/` | nothing |
 | [`openarena evaluations run`](#openarena-evaluations-run) | runs a saved evaluation | `configs/`, `.env`, `tasks/`, `environments/` | `.open-arena/<name>/` |
 | [`openarena leaderboards run`](#openarena-leaderboards-run) | ranks models from finished runs | `configs/`, `.open-arena/*/result.json` | nothing, unless `--json` |
+| [`openarena login`](#signing-in-to-a-platform) | signs this terminal in to an Open Arena platform | the platform | the user's config folder |
+| [`openarena whoami`](#signing-in-to-a-platform) | says who the terminal is signed in as | the platform | nothing |
+| [`openarena logout`](#signing-in-to-a-platform) | revokes the token and forgets it | the user's config folder | the platform, the user's config folder |
 
 A typical session:
 
@@ -87,7 +90,8 @@ that uses it, and goes after the command (`openarena evaluations run smoke
 
 ### Environment variables
 
-The CLI has no environment variables of its own. `openarena evaluations run`
+The only variables the CLI reads itself are `ARENA_URL` and `ARENA_TOKEN`, which stand in for a saved
+`openarena login` ([Signing in to a platform](#signing-in-to-a-platform)). `openarena evaluations run`
 loads the workspace's `.env` (beside `configs/`) before anything else, and
 never overrides a variable your shell already set; when it finds one it prints
 `Read <path>/.env`. No other command loads `.env`; `openarena check` only
@@ -108,6 +112,7 @@ What a run reads from the environment, through that file or your shell:
 | `E2B_API_KEY`, `ARENA_HARBOR_SANDBOX`, `ARENA_HARBOR_WORKDIR` | Harbor trials: the default sandbox provider (an environment's `sandbox:` overrides it), and where task folders and trials go ([Environments](guides/environments.md)) |
 | `MLFLOW_TRACKING_URI`, `MLFLOW_EXPERIMENT_NAME`, `ARENA_MLFLOW_TRACING` | MLflow tracing, for the arena app and `run_sweep` called from Python; `openarena evaluations run` does not switch tracing on |
 | `ARENA_TRACE_DESTINATIONS`, `LANGSMITH_API_KEY`, `DD_API_KEY`, `DD_SITE`, `ARENA_TRACE_SERVICE`, `ARENA_TRACE_CONTENT` | the run's spans to LangSmith and Datadog too, beside MLflow, filed under the run's name ([Results](guides/results.md)) |
+| `ARENA_URL`, `ARENA_TOKEN` | the platform and access token `whoami` and `logout` use instead of the saved sign-in, for CI |
 | `ARENA_TELEMETRY`, `DO_NOT_TRACK` | the anonymous usage event a run sends: `ARENA_TELEMETRY=0` or `DO_NOT_TRACK=1` turns it off, `ARENA_TELEMETRY=print` shows it instead ([Telemetry](https://github.com/Atena-IT/open-arena#telemetry)) |
 
 The full list, with what each one does, is in
@@ -459,3 +464,46 @@ openarena leaderboards run overall --state-dir ../shared-runs   # rank runs kept
 
 See [Leaderboards](guides/leaderboards.md) for scope, shares, budgets and how
 the score is computed.
+
+## Signing in to a platform
+
+An Open Arena platform is the arena app a team runs: the same engine behind a
+web app, with its members, permissions and leaderboards. `openarena login`
+gives this terminal an identity there, the way `gh auth login` does, without
+anyone copying a token by hand.
+
+```shell
+openarena login --url https://arena.example.com   # prints a code, opens the browser
+openarena whoami                                  # Ada (ada@example.com) in org-one on https://arena.example.com
+openarena logout                                  # revokes the token, forgets it
+```
+
+**`openarena login`** asks the platform for a code, prints it with the address to
+open (`<url>/device?code=BCDF-GHJK`) and opens that page in your browser. You
+sign in there, if you are not, read which organisation the terminal would act
+in, and approve. The terminal, waiting meanwhile, is handed an access token and
+saves it in `credentials.json` under your user config folder, readable by you
+only. Press Ctrl-C to stop waiting; the code lives ten minutes.
+
+| option | default | what it does |
+|---|---|---|
+| `--url URL` | `ARENA_URL`, else the last platform signed in to, else it asks | the platform's web app, not its API |
+| `--name NAME` | `openarena on <this host>` | what the token is called in the platform's list of access tokens |
+| `--no-browser` | off | print the address instead of opening it, for a remote shell |
+
+The token acts as you in the organisation you approved it in, with the
+permissions you hold there, and never as an admin; it lasts 90 days unless you
+chose fewer in the approval. Making one needs the platform's `tokens.make`
+permission, which an admin grants: without it the page says so. You may revoke
+a token from the Profile page any time, or here with `openarena logout`, which
+also deletes the file.
+
+**`openarena whoami`** asks the platform who the saved token belongs to and prints
+the name, email, organisation and the token's expiry. It exits 1, saying to sign
+in again, when the platform no longer accepts the token.
+
+**In CI**, make a token on the Profile page and set `ARENA_URL` and `ARENA_TOKEN`:
+they win over the saved sign-in, and nothing is written to disk.
+
+Signing in sends the platform nothing about your runs, and your runs stay in
+`.open-arena/`. It only proves who you are, for what talks to the platform next.
