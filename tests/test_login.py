@@ -338,3 +338,15 @@ def test_logout_force_forgets_the_sign_in_the_platform_would_not_revoke(platform
     result = run("logout", "--force")
     assert result.exit_code == 0 and "Forgotten here anyway" in result.output and "Profile" in result.output
     assert login.load() is None
+
+
+def test_logout_of_a_token_already_gone_asks_once_and_forgets_it(platform):
+    url, _ = platform
+    Platform.self_status = 401  # expired, or revoked from the Profile
+    login.save(login.Credentials(url, SECRET))
+    result = run("logout")
+    assert result.exit_code == 0
+    assert [(m, path) for m, path, _, _ in Platform.seen] == [
+        ("DELETE", "/api/auth/tokens/self")
+    ]
+    assert login.load() is None
