@@ -210,7 +210,12 @@ class _RunMonitor(synalinks.callbacks.Monitor):
             warnings.warn(f"MLflow: could not close the run for {self.run_name} ({e}).")
 
     def _close_stale_run(self):
-        """End a run that a previous trial left open.
+        """End a run that a trial left open, as FAILED.
+
+        A cell that completes ends its own run (`on_test_end`), so one still
+        open belongs to a cell that failed: a `_NoAnswerGuard` raises at the
+        end of the evaluation, where the framework no longer reports an error
+        to the callbacks, and the run is never told.
 
         `Trainer.evaluate` calls `on_test_begin` and `on_test_end` with no
         `finally` between them, so a trial that raises mid-batch never closes
@@ -228,7 +233,7 @@ class _RunMonitor(synalinks.callbacks.Monitor):
             for _ in range(8):  # bounded: nested runs, not an unbounded stack
                 if mlflow.active_run() is None:
                     break
-                mlflow.end_run()
+                mlflow.end_run(status="FAILED")
             else:
                 return
         except Exception:  # noqa: BLE001 — tracing must not break the sweep
@@ -1257,6 +1262,7 @@ async def run_sweep(
             total = _num_batches(rows if harbor else view)
             # The trace destinations' hook, on the program and its judges: idle outside `use_tracing`.
             callbacks = [OtelCallback(), _ProgressCallback(emit, item["name"], model_id, view, per_batch=not harbor)]
+            monitor = None
             try:
                 # Built as the cell starts, not with the grid: a program and what it opens live for one cell.
                 # Announced first, built or not: what the caller sets process-wide (its MLflow experiment) is fixed in
@@ -1274,16 +1280,15 @@ async def run_sweep(
                 if (watch := prices.callback(model_id, item["kind"])) is not None:
                     callbacks.append(watch)
                 if mlflow_experiment and synalinks.is_observability_enabled():
-                    callbacks.append(
-                        _RunMonitor(
-                            mlflow_experiment,
-                            mlflow_tracking_uri,
-                            item["name"],
-                            model_id,
-                            mlflow_tags or {},
-                            on_event=emit,
-                        )
+                    monitor = _RunMonitor(
+                        mlflow_experiment,
+                        mlflow_tracking_uri,
+                        item["name"],
+                        model_id,
+                        mlflow_tags or {},
+                        on_event=emit,
                     )
+                    callbacks.append(monitor)
                 emit(
                     {
                         "event": "cell_start",
@@ -1304,9 +1309,14 @@ async def run_sweep(
             finally:
                 if ready is not None:
                     ready.set()
-            await _run_cell(
-                item["tuner"], cell["trial"], x=view, verbose=verbose, callbacks=callbacks
-            )
+            try:
+                # The view's own batch size, for the callbacks to log: `evaluate()` says 32 when it is not told.
+                await _run_cell(
+                    item["tuner"], cell["trial"], x=view, batch_size=view.batch_size, verbose=verbose, callbacks=callbacks
+                )
+            finally:
+                if monitor is not None:
+                    monitor._close_stale_run()
 
         async def in_turn(cell: dict, ready: threading.Event | None = None) -> None:
             await run_cell(cell, ready)
