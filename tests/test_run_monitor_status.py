@@ -41,7 +41,7 @@ def _config(tmp_path, models):
         )
     )
     config = {
-        # openai without a key fails every call locally: no network, no bill.
+        # Every call is faked to fail (`mlflow_runs`): no network, no bill.
         "models": {name: {"model": f"openai/{name}"} for name in models},
         "rewards": {"exact": {"type": "exact_match"}},
         "datasets": {
@@ -65,7 +65,11 @@ def _config(tmp_path, models):
 @pytest.fixture
 def mlflow_runs(tmp_path, monkeypatch):
     """Sweep `e` over `models` into a throwaway MLflow store; returns the experiment's runs by model."""
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    async def unanswered(self, messages, schema=None, **kwargs):
+        return None  # a call that failed, as the framework reports it: no answer, no wait for retries
+
+    monkeypatch.setattr(synalinks.LanguageModel, "__call__", unanswered)
     monkeypatch.setattr(synalinks, "is_observability_enabled", lambda: True)
     uri = f"sqlite:///{tmp_path / 'mlflow.db'}"
 

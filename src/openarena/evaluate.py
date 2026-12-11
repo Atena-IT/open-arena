@@ -183,7 +183,7 @@ class _RunMonitor(synalinks.callbacks.Monitor):
         model = self._model
         self.run_name = f"{self._ds_name} · {model}"
         self.tags = {**self.tags, "dataset": self._ds_name, "language_model": model}
-        self._close_stale_run()
+        self.close_open_run()
         # Tracing must never decide whether a cell gets evaluated: an MLflow
         # problem is worth a line in the log, not a failed trial.
         try:
@@ -209,7 +209,7 @@ class _RunMonitor(synalinks.callbacks.Monitor):
             self._run = None
             warnings.warn(f"MLflow: could not close the run for {self.run_name} ({e}).")
 
-    def _close_stale_run(self):
+    def close_open_run(self):
         """End a run that a trial left open, as FAILED.
 
         A cell that completes ends its own run (`on_test_end`), so one still
@@ -217,9 +217,9 @@ class _RunMonitor(synalinks.callbacks.Monitor):
         end of the evaluation, where the framework no longer reports an error
         to the callbacks, and the run is never told.
 
-        `Trainer.evaluate` calls `on_test_begin` and `on_test_end` with no
-        `finally` between them, so a trial that raises mid-batch never closes
-        its MLflow run. The next trial then meets a globally active run and
+        The framework tells the monitor of an error raised mid-batch
+        (`on_test_error`), but not of one raised while the evaluation ends, as
+        a guard's does. That run stays open, and the next trial meets an active run and
         `start_run` refuses it — "Run with UUID ... is already active" — so
         that trial fails too, and three of those in a row make keras-tuner
         abort the sweep. One bad batch would take the whole matrix with it.
@@ -1316,7 +1316,7 @@ async def run_sweep(
                 )
             finally:
                 if monitor is not None:
-                    monitor._close_stale_run()
+                    monitor.close_open_run()
 
         async def in_turn(cell: dict, ready: threading.Event | None = None) -> None:
             await run_cell(cell, ready)
