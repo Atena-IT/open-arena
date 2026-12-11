@@ -14,6 +14,11 @@ change the configuration or the API.
   a code in its web app, with no token copied by hand. The token is kept in the user's config folder,
   and `ARENA_URL` and `ARENA_TOKEN` stand in for it in CI.
 
+### Fixed
+
+- A Harbor trial's trace sums to what the trial cost when its agent's steps leave usage out
+  (mini-swe-agent's failed tool call): the rest is on the trial span.
+
 ### Changed
 
 - The README, the docs site and a missing SDK's message install the package
