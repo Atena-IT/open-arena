@@ -118,9 +118,9 @@ Everything merged after 0.2.0 ([#97](https://github.com/Atena-IT/open-arena/pull
   - a sandbox provider is installed only when its SDK imports ([#128](https://github.com/Atena-IT/open-arena/pull/128));
   - a trial whose model never answered fails ([#150](https://github.com/Atena-IT/open-arena/pull/150));
   - a trial asks its MCP servers from inside the sandbox before the agent starts, and a dead one fails the cell, naming it
-    and why (ABC-153);
+    and why ([#213](https://github.com/Atena-IT/open-arena/pull/213));
   - an environment with MCP servers is refused for the agents that have no MCP client (`terminus-2`, `mini-swe-agent`,
-    `swe-agent`), at `check` and at build (ABC-153).
+    `swe-agent`), at `check` and at build ([#213](https://github.com/Atena-IT/open-arena/pull/213)).
   - a timed-out Terminus 2 trial that spent tokens is scored ([#151](https://github.com/Atena-IT/open-arena/pull/151));
   - a resumed cell keeps its answered trials and records the cut ones ([#199](https://github.com/Atena-IT/open-arena/pull/199));
   - a trial the backend is killed under keeps the spend of the calls it made
