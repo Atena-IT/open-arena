@@ -47,7 +47,7 @@ a scope of datasets and models, and each metric's share of the score) over
 every `result.json` under the state dir, newest first per cell, and prints
 the ranking the leaderboard page shows (`src/leaderboard.py`).
 
-`login` signs this terminal in to an Open Arena platform: it prints a code, the person approves it in the
+`login` signs this terminal in to an Open Arena platform: it prints a code, the person types it in the
 platform's web app, and the terminal is handed an access token (`login.py`). `whoami` says who that is;
 `logout` revokes the token and forgets it.
 
@@ -67,6 +67,7 @@ import shutil
 import socket
 import webbrowser
 from pathlib import Path
+from urllib.parse import quote
 
 import click
 import yaml
@@ -620,34 +621,40 @@ def leaderboards_run(name: str, configs: Path, state_dir: Path, no_eol: bool, js
 @click.option("--name", help="What the token is called on the platform [default: openarena on <this host>].")
 @click.option("--no-browser", is_flag=True, help="Print the address to open instead of opening it.")
 def login_command(url: str | None, name: str | None, no_browser: bool) -> None:
-    """Sign in to an Open Arena platform: approve a code in its web app, and this terminal is handed an access token."""
+    """Sign in to an Open Arena platform: type a code in its web app, and this terminal is handed an access token."""
     saved = signin.load()
-    url = (url or (saved.url if saved else None) or click.prompt("The platform's web app address")).rstrip("/")
     try:
+        url = signin.clean_url(url or (saved.url if saved else None) or click.prompt("The platform's web app address"))
         started = signin.start(url, name or f"openarena on {socket.gethostname()}")
-        link = f"{url}/device?code={started['user_code']}"
-        console.print(f"Open [bold]{escape(link)}[/] and approve the code [bold cyan]{started['user_code']}[/].")
+        code = started["user_code"]
+        link = f"{url}/device?code={quote(code)}"
+        console.print(f"Open [bold]{escape(link)}[/] and type the code [bold cyan]{escape(code)}[/].")
         if not no_browser:
             webbrowser.open(link)
         console.print("Waiting for your approval (Ctrl-C to stop)...")
         token = signin.wait(url, started)
     except signin.LoginError as e:
         raise click.ClickException(str(e)) from None
+    who = token.get("email") or token.get("user_name")
     organisation = (token.get("tenant") or {}).get("slug")
-    where = signin.save(
-        signin.Credentials(url, token["secret"], token.get("expires_at"), token.get("email") or token.get("user_name"), organisation)
-    )
-    console.print(f"Signed in to [bold]{escape(url)}[/] as {escape(token.get('email') or token.get('user_name') or 'you')} in {escape(organisation or 'the arena')}.")
+    where = signin.save(signin.Credentials(url, token["secret"], token.get("expires_at"), who, organisation))
+    console.print(f"Signed in to [bold]{escape(url)}[/] as {escape(who or 'you')} in {escape(organisation or 'the arena')}.")
     console.print(f"The token is in {escape(str(where))}; `openarena logout` revokes it.")
+    # Signing in again replaces the token on this machine: the one it replaces is no use to anyone.
+    if saved and saved.url == url and saved.token != token["secret"]:
+        try:
+            signin.revoke(saved)
+        except signin.LoginError as e:
+            console.print(f"[yellow]{escape(str(e))} Revoke the old one from your Profile on the platform.[/]")
 
 
 @cli.command("whoami")
 def whoami_command() -> None:
     """Say who this terminal is signed in as, and to which platform."""
-    credentials = signin.current()
-    if credentials is None:
-        raise click.ClickException("not signed in; run `openarena login`")
     try:
+        credentials = signin.current()
+        if credentials is None:
+            raise click.ClickException("not signed in; run `openarena login`")
         me = signin.who(credentials)
     except signin.LoginError as e:
         raise click.ClickException(str(e)) from None
@@ -667,11 +674,12 @@ def logout_command() -> None:
     try:
         signin.revoke(saved)
     except signin.LoginError as e:
-        console.print(f"[yellow]{escape(str(e))}[/] Revoke it from your Profile on the platform.")
+        # Kept, so the revoke can be tried again: a forgotten token is one nobody can name.
+        raise click.ClickException(f"{e} The sign-in is still saved; try again, or revoke it from your Profile on the platform.") from None
     signin.delete_saved()
     console.print("Signed out.")
     if signin.current():
-        console.print("[yellow]ARENA_URL and ARENA_TOKEN are still set in this shell.[/]")
+        console.print(f"[yellow]{signin.ENV_URL} and {signin.ENV_TOKEN} are still set in this shell.[/]")
 
 
 if __name__ == "__main__":

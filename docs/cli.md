@@ -90,8 +90,9 @@ that uses it, and goes after the command (`openarena evaluations run smoke
 
 ### Environment variables
 
-The only variables the CLI reads itself are `ARENA_URL` and `ARENA_TOKEN`, which stand in for a saved
-`openarena login` ([Signing in to a platform](#signing-in-to-a-platform)). `openarena evaluations run`
+Besides the run's own settings below, `whoami` reads `ARENA_URL` and `ARENA_TOKEN` in place of a saved
+`openarena login`, and `login` reads `ARENA_URL` ([Signing in to a platform](#signing-in-to-a-platform)).
+`openarena evaluations run`
 loads the workspace's `.env` (beside `configs/`) before anything else, and
 never overrides a variable your shell already set; when it finds one it prints
 `Read <path>/.env`. No other command loads `.env`; `openarena check` only
@@ -112,7 +113,6 @@ What a run reads from the environment, through that file or your shell:
 | `E2B_API_KEY`, `ARENA_HARBOR_SANDBOX`, `ARENA_HARBOR_WORKDIR` | Harbor trials: the default sandbox provider (an environment's `sandbox:` overrides it), and where task folders and trials go ([Environments](guides/environments.md)) |
 | `MLFLOW_TRACKING_URI`, `MLFLOW_EXPERIMENT_NAME`, `ARENA_MLFLOW_TRACING` | MLflow tracing, for the arena app and `run_sweep` called from Python; `openarena evaluations run` does not switch tracing on |
 | `ARENA_TRACE_DESTINATIONS`, `LANGSMITH_API_KEY`, `DD_API_KEY`, `DD_SITE`, `ARENA_TRACE_SERVICE`, `ARENA_TRACE_CONTENT` | the run's spans to LangSmith and Datadog too, beside MLflow, filed under the run's name ([Results](guides/results.md)) |
-| `ARENA_URL`, `ARENA_TOKEN` | the platform and access token `whoami` and `logout` use instead of the saved sign-in, for CI |
 | `ARENA_TELEMETRY`, `DO_NOT_TRACK` | the anonymous usage event a run sends: `ARENA_TELEMETRY=0` or `DO_NOT_TRACK=1` turns it off, `ARENA_TELEMETRY=print` shows it instead ([Telemetry](https://github.com/Atena-IT/open-arena#telemetry)) |
 
 The full list, with what each one does, is in
@@ -478,32 +478,40 @@ openarena whoami                                  # Ada (ada@example.com) in org
 openarena logout                                  # revokes the token, forgets it
 ```
 
+| variable | for |
+|---|---|
+| `ARENA_URL` | the web app's address, instead of `--url` |
+| `ARENA_TOKEN` | with `ARENA_URL`, the token `whoami` uses instead of the saved sign-in, for CI |
+
 **`openarena login`** asks the platform for a code, prints it with the address to
 open (`<url>/device?code=BCDF-GHJK`) and opens that page in your browser. You
 sign in there, if you are not, read which organisation the terminal would act
-in, and approve. The terminal, waiting meanwhile, is handed an access token and
+in, type the code your terminal shows to confirm it is yours, and approve. The terminal, waiting meanwhile, is handed an access token and
 saves it in `credentials.json` under your user config folder, readable by you
 only. Press Ctrl-C to stop waiting; the code lives ten minutes.
 
 | option | default | what it does |
 |---|---|---|
-| `--url URL` | `ARENA_URL`, else the last platform signed in to, else it asks | the platform's web app, not its API |
+| `--url URL` | `ARENA_URL`, else the last platform signed in to, else it asks | the platform's web app, not its API; `https://` (plain `http://` only for this machine), and the token never follows a redirect |
 | `--name NAME` | `openarena on <this host>` | what the token is called in the platform's list of access tokens |
 | `--no-browser` | off | print the address instead of opening it, for a remote shell |
 
 The token acts as you in the organisation you approved it in, with the
 permissions you hold there, and never as an admin; it lasts 90 days unless you
-chose fewer in the approval. Making one needs the platform's `tokens.make`
+chose another length (up to 365) in the approval. Signing in again revokes the
+token it replaces. Making one needs the platform's `tokens.make`
 permission, which an admin grants: without it the page says so. You may revoke
 a token from the Profile page any time, or here with `openarena logout`, which
-also deletes the file.
+revokes it, then deletes the file; if the platform cannot be reached it exits 1,
+keeps the file and names the token, so you can try again.
 
 **`openarena whoami`** asks the platform who the saved token belongs to and prints
 the name, email, organisation and the token's expiry. It exits 1, saying to sign
 in again, when the platform no longer accepts the token.
 
 **In CI**, make a token on the Profile page and set `ARENA_URL` and `ARENA_TOKEN`:
-they win over the saved sign-in, and nothing is written to disk.
+they win over the saved sign-in for `whoami`, and nothing is written to disk.
+`logout` only ever touches a saved sign-in.
 
 Signing in sends the platform nothing about your runs, and your runs stay in
 `.open-arena/`. It only proves who you are, for what talks to the platform next.
