@@ -120,6 +120,23 @@ def test_a_stdio_command_the_image_lacks_fails_the_cell():
         check(stdio("no-such-server-binary"))
 
 
+def test_the_failure_does_not_echo_a_users_key_in_the_url():
+    with pytest.raises(McpServerUnreachable) as raised:
+        check(http("http://user:secret@127.0.0.1:9/mcp?api_key=hunter2"))
+    assert "hunter2" not in str(raised.value) and "secret" not in str(raised.value)
+    assert "http://127.0.0.1:9/mcp" in str(raised.value)
+
+
+def test_a_cell_whose_server_is_dead_fails_with_the_reason_and_scores_nothing(tmp_path):
+    from openarena.programs.harbor_program import prediction
+
+    failure = SimpleNamespace(exception_type="McpServerUnreachable", exception_message="MCP server 'store' (streamable-http http://a/mcp): refused. The agent would run without its tools")
+    result = SimpleNamespace(exception_info=failure, agent_result=None)
+    # The agent never ran, so there is no trajectory: the row raises, which `_trial` records as a failed trial, whose error is this.
+    with pytest.raises(ValueError, match="left no trajectory: McpServerUnreachable: MCP server 'store'"):
+        prediction(tmp_path, result)
+
+
 def test_every_dead_server_is_named_in_one_failure(mcp_http):
     with pytest.raises(McpServerUnreachable) as raised:
         check(

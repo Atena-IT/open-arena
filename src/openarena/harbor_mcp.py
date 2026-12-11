@@ -14,6 +14,7 @@ from __future__ import annotations
 import shlex
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 # The probe exits with this when the image has no `curl`: it cannot say, so the check lets the server through.
 NO_CLIENT = 90
@@ -78,6 +79,12 @@ def probe_command(server: Any) -> str:
     return f"if command -v curl >/dev/null 2>&1; then {curl}; elif command -v python3 >/dev/null 2>&1; then {python}; else exit {NO_CLIENT}; fi"
 
 
+def _shown(url: str) -> str:
+    """`url` as the failure names it: no user, password or query, where a key often rides, as the message reaches the run's page."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.hostname}{f':{parts.port}' if parts.port else ''}{parts.path}"
+
+
 def _why(server: Any, result: Any) -> str | None:
     """Why `server` cannot be reached, from its probe's `result`; None when it can, or when the sandbox cannot say."""
     if server.transport == "stdio":
@@ -113,6 +120,8 @@ def _why(server: Any, result: Any) -> str | None:
     return None
 
 
+# shortcut: the probe runs under the policy of the setup phase; an environment whose agent phase is stricter (`allowlist`,
+# `none`) can pass it and still block the agent. Check the phase's own policy when an allowlisted run reports a silent server.
 async def check_servers(environment: Any, servers: list[Any]) -> None:
     """Probe each of `servers` in `environment`; raise `McpServerUnreachable` naming every one that cannot be reached.
 
@@ -124,7 +133,7 @@ async def check_servers(environment: Any, servers: list[Any]) -> None:
             probe_command(server), timeout_sec=PROBE_SECONDS + 5
         )
         if (why := _why(server, result)) is not None:
-            where = server.command if server.transport == "stdio" else server.url
+            where = server.command if server.transport == "stdio" else _shown(server.url)
             failed.append(
                 f"MCP server {server.name!r} ({server.transport} {where}): {why}"
             )

@@ -417,8 +417,8 @@ An [environment](environments.md) can hand servers to its agent with
 carries less than a dataset's agent does:
 
 - `stdio`, `sse` and `streamable_http` only; `websocket` is refused.
-- No `headers`, and no stdio `env` or `cwd`: Harbor would drop them, so a
-  server that sets them is refused. Put a stdio server's variables in the
+- No `headers`, and no stdio `env` or `cwd`: the engine does not pass them
+  on, so a server that sets them is refused. Put a stdio server's variables in the
   environment's `env:` instead.
 - A stdio command runs inside the sandbox, so the image must have it (`uvx`
   needs `uv` installed in the Dockerfile).
@@ -426,6 +426,8 @@ carries less than a dataset's agent does:
   asks every server from inside the sandbox (an HTTP one is sent its handshake, a stdio one's command is looked
   up), and one that does not answer fails the cell, naming the server and why, instead of scoring an agent
   that has no tools. An image with neither `curl` nor `python3` cannot be asked: its servers pass unchecked.
+  The question is put under the network the sandbox has while the agent is installed: a stricter `network_mode`
+  for the agent's own phase can still block a server that answered.
 
 ## Common mistakes
 
