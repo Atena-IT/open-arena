@@ -9,14 +9,15 @@ them, publishes them, and then installs
 the exact version it published on a fresh runner, runs `openarena --help`, and
 checks the workspace `openarena init` writes.
 
-For now every version goes to TestPyPI: publishing to PyPI is
-[off](#turning-on-pypi) until the repository says otherwise.
+Since 1.0.0 a release goes to PyPI: the repository variable `PUBLISH_PYPI`
+is `true` ([Turning on PyPI](#turning-on-pypi)). Manual runs and pre-releases
+still go to TestPyPI.
 
 | You do | Version | Goes to |
 |---|---|---|
 | Actions → Release → Run workflow | pyproject's, plus `.devN` | TestPyPI |
 | Publish a GitHub pre-release `vX.Y.ZrcN` | `X.Y.ZrcN` | TestPyPI |
-| Publish a GitHub release `vX.Y.Z` | `X.Y.Z` | TestPyPI, PyPI once it is on |
+| Publish a GitHub release `vX.Y.Z` | `X.Y.Z` | PyPI |
 
 ## Try a build
 
@@ -59,9 +60,10 @@ ticked.
 
 ## Turning on PyPI
 
-From then on a release that is not a pre-release goes to
-[PyPI](https://pypi.org/project/open-arena/) instead of TestPyPI, and `verify`
-runs `pip install open-arena==X.Y.Z`.
+Done for 1.0.0, on 10 December 2026; the steps stay here for a fork that
+publishes its own package. Once they are done, a release that is not a
+pre-release goes to [PyPI](https://pypi.org/project/open-arena/) instead of
+TestPyPI, and `verify` runs `pip install open-arena==X.Y.Z`.
 
 1. On PyPI, a pending publisher for project `open-arena`: owner `Atena-IT`,
    repository `open-arena`, workflow `release.yml`, environment `pypi`.

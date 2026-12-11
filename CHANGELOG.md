@@ -1,15 +1,22 @@
 # Changelog
 
-What changed in each version of `openarena`, newest first. The format follows
+What changed in each version of `open-arena`, the package of the `openarena`
+command, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
-## [1.0.0] - Unreleased
+## [Unreleased]
 
-Everything merged after 0.2.0 ([#97](https://github.com/Atena-IT/open-arena/pull/97)). Not published yet: the date and the
-comparison link are set when the `v1.0.0` tag is
-([Releasing](docs/releasing.md)).
+### Changed
+
+- The README, the docs site and a missing SDK's message install the package
+  from PyPI (`uv tool install open-arena`), not from the repository.
+
+## [1.0.0] - 2026-12-10
+
+Everything merged after 0.2.0 ([#97](https://github.com/Atena-IT/open-arena/pull/97)). The first version on
+[PyPI](https://pypi.org/project/open-arena/1.0.0/).
 
 ### Added
 
@@ -75,9 +82,11 @@ comparison link are set when the `v1.0.0` tag is
   metric says when to use it ([#187](https://github.com/Atena-IT/open-arena/pull/187)).
 - The README and the docs site in the public landing's look ([#204](https://github.com/Atena-IT/open-arena/pull/204), [#205](https://github.com/Atena-IT/open-arena/pull/205)).
 - Python 3.12 to 3.14 ([#190](https://github.com/Atena-IT/open-arena/pull/190)).
-- synalinks 0.11.10 from PyPI, pinned, instead of Atena-IT's fork; it was
-  0.10.14 ([#102](https://github.com/Atena-IT/open-arena/pull/102), [#115](https://github.com/Atena-IT/open-arena/pull/115), [#116](https://github.com/Atena-IT/open-arena/pull/116), [#126](https://github.com/Atena-IT/open-arena/pull/126), [#130](https://github.com/Atena-IT/open-arena/pull/130), [#136](https://github.com/Atena-IT/open-arena/pull/136), [#140](https://github.com/Atena-IT/open-arena/pull/140), [#153](https://github.com/Atena-IT/open-arena/pull/153), [#170](https://github.com/Atena-IT/open-arena/pull/170), [#187](https://github.com/Atena-IT/open-arena/pull/187), [#188](https://github.com/Atena-IT/open-arena/pull/188),
-  [#195](https://github.com/Atena-IT/open-arena/pull/195), [#198](https://github.com/Atena-IT/open-arena/pull/198), [#203](https://github.com/Atena-IT/open-arena/pull/203)). Harbor 0.27, from 0.24 ([#172](https://github.com/Atena-IT/open-arena/pull/172)).
+- The package is published as `open-arena`; the command and the import stay
+  `openarena` ([#208](https://github.com/Atena-IT/open-arena/pull/208)).
+- Atena-IT's synalinks from PyPI, as `atena-synalinks` 0.11.7.post1, pinned;
+  it was synalinks 0.10.14 ([#102](https://github.com/Atena-IT/open-arena/pull/102), [#115](https://github.com/Atena-IT/open-arena/pull/115), [#116](https://github.com/Atena-IT/open-arena/pull/116), [#126](https://github.com/Atena-IT/open-arena/pull/126), [#130](https://github.com/Atena-IT/open-arena/pull/130), [#136](https://github.com/Atena-IT/open-arena/pull/136), [#140](https://github.com/Atena-IT/open-arena/pull/140), [#153](https://github.com/Atena-IT/open-arena/pull/153), [#170](https://github.com/Atena-IT/open-arena/pull/170), [#187](https://github.com/Atena-IT/open-arena/pull/187), [#188](https://github.com/Atena-IT/open-arena/pull/188),
+  [#195](https://github.com/Atena-IT/open-arena/pull/195), [#198](https://github.com/Atena-IT/open-arena/pull/198), [#203](https://github.com/Atena-IT/open-arena/pull/203), [#207](https://github.com/Atena-IT/open-arena/pull/207)). Harbor 0.27, from 0.24 ([#172](https://github.com/Atena-IT/open-arena/pull/172)).
 - Harbor's provider tables and aliases have one source, and Harbor's private
   names stay in one adapter ([#192](https://github.com/Atena-IT/open-arena/pull/192), [#194](https://github.com/Atena-IT/open-arena/pull/194)).
 
@@ -166,6 +175,7 @@ The first tagged version.
   ([#19](https://github.com/Atena-IT/open-arena/pull/19)).
 - The `forge_gpt54` verifier reproduction benchmark ([#14](https://github.com/Atena-IT/open-arena/pull/14)).
 
-[1.0.0]: https://github.com/Atena-IT/open-arena/compare/8e40fea...HEAD
+[Unreleased]: https://github.com/Atena-IT/open-arena/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Atena-IT/open-arena/compare/8e40fea...v1.0.0
 [0.2.0]: https://github.com/Atena-IT/open-arena/compare/v0.1.0...8e40fea
 [0.1.0]: https://github.com/Atena-IT/open-arena/releases/tag/v0.1.0
