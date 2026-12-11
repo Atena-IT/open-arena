@@ -446,6 +446,7 @@ def model_provider(model_id: str) -> str | None:
 
 # Harbor reports every agent as MCP-capable (`capabilities.mcp_servers`), but these three only paste an environment's server
 # list into their prompt: no MCP client calls it, so a score with them says nothing about the tools.
+# Reported upstream: https://github.com/harbor-framework/harbor/issues/4765 (drop the entries here once Harbor fixes it).
 PROMPT_ONLY_AGENTS = ("terminus-2", "mini-swe-agent", "swe-agent")
 
 
