@@ -420,6 +420,8 @@ carries less than a dataset's agent does:
 - No `headers`, and no stdio `env` or `cwd`: the engine does not pass them
   on, so a server that sets them is refused. Put a stdio server's variables in the
   environment's `env:` instead.
+- The agent needs an MCP client. `terminus-2`, `mini-swe-agent` and `swe-agent` only list the servers in their prompt, so an
+  environment with `mcp_servers` is refused for them, at `check` and when the run builds, with the agents to use instead.
 - A stdio command runs inside the sandbox, so the image must have it (`uvx`
   needs `uv` installed in the Dockerfile).
 - An HTTP server must be reachable from the sandbox, not on `localhost`. Before the agent starts, the trial
