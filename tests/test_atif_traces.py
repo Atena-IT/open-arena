@@ -228,6 +228,41 @@ def test_the_cost_sits_on_one_level_and_adds_up_to_the_trial():
     assert bare[0].usage == TOTALS and all(s.usage is None for s in bare[1:])
 
 
+def test_what_the_trial_spent_beyond_its_steps_is_on_the_trial_span():
+    short = {**TOTALS, "input_tokens": 650 + 1028, "output_tokens": 60 + 51, "cost": 0.064 + 0.00003}
+    specs = atif.trajectory_spans(Trajectory.model_validate(_trajectory()), totals=short)
+    assert specs[0].usage == {"input_tokens": 1028, "output_tokens": 51, "cost": pytest.approx(0.00003)}
+    assert _cost(specs) == pytest.approx(short["cost"])
+    # Steps that add up to the trial leave its span bare, as before.
+    assert _specs()[0].usage is None
+
+
+def test_a_failed_tool_call_of_mini_swe_agent_is_in_its_trace(tmp_path):
+    """abc154-spend/1 on staging: Harbor 0.27 gave the failed call's usage to the totals only, the trace came 20% short."""
+    from harbor.agents.installed.mini_swe_agent import convert_mini_swe_agent_to_atif
+
+    def reply(prompt, completion, **extra):
+        return {"extra": {"response": {"usage": {"prompt_tokens": prompt, "completion_tokens": completion}}, **extra}}
+
+    call = lambda n: [{"id": n, "type": "function", "function": {"name": "bash", "arguments": '{"command": "ls"}'}}]  # noqa: E731
+    messages = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "task"},
+        {"role": "assistant", "content": "write it", "tool_calls": call("c1"), **reply(820, 115)},
+        {"role": "tool", "tool_call_id": "c1", "content": '{"returncode": 0}'},
+        # An unknown tool: mini-swe-agent keeps the reply's usage on the user message it appends, no assistant message.
+        {"role": "user", "content": "Unknown tool 'echo'.", **reply(1028, 51, interrupt_type="FormatError")},
+        {"role": "assistant", "content": "done", "tool_calls": call("c2"), **reply(952, 53)},
+        {"role": "tool", "tool_call_id": "c2", "content": '{"returncode": 0}'},
+    ]
+    raw = {"trajectory_format": "mini-swe-agent-1.1", "messages": messages, "info": {"model_stats": {"instance_cost": 0.0001}}}
+    trajectory = convert_mini_swe_agent_to_atif(raw, "s")
+    totals = {"input_tokens": 820 + 1028 + 952, "output_tokens": 115 + 51 + 53, "cost": 0.0001}  # what the agent's usage sums to
+    specs = atif.trajectory_spans(trajectory, totals=totals)
+    assert _cost(specs) == pytest.approx(0.0001)
+    assert sum(s.usage.get("input_tokens", 0) for s in specs if s.usage) == totals["input_tokens"]
+
+
 def test_secrets_are_masked_everywhere_and_content_is_cut():
     specs = _specs(error=f"401 for key {SECRET}", answer="Done.")
     dumped = json.dumps(

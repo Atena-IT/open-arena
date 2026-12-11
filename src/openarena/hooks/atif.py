@@ -19,7 +19,8 @@ each under the `HarborTask` call's own span:
 
 A cost sits on one level only, as MLflow and Datadog sum a trace's spans: on the
 steps when they have metrics, else on the trial span (Harbor's totals; Hermes
-records none per step). Every string is masked (`openarena.masking`), whatever
+records none per step). What the trial spent beyond its steps' metrics (a model
+reply no step carries, as mini-swe-agent's failed tool call) is on the trial span. Every string is masked (`openarena.masking`), whatever
 `ARENA_TRACE_CONTENT` says, and each content attribute is cut
 to `CONTENT_BUDGET`. Times are ATIF's: a step is stamped once, so a `chat` span
 runs from the previous step to its own and a tool call has no length.
@@ -373,7 +374,8 @@ def trajectory_spans(
 
     `totals` is Harbor's count for the trial (synalinks' usage keys): the trial
     span's usage and cost when no step recorded any, else `arena.trial.*`
-    attributes only, so no cost is counted twice.
+    attributes, and the trial span's usage only for what the steps fall short of,
+    so a trace sums to the trial and no cost is counted twice.
     """
     clean = _Cleaner(secrets or [])
     times = [t for s in trajectory.steps if (t := _ns(s.timestamp))]
@@ -392,6 +394,17 @@ def trajectory_spans(
             f"arena.trial.{'cost_usd' if k == 'cost' else k}": v
             for k, v in totals.items()
         }
+        # A reply no step carries (Harbor 0.27's mini-swe-agent converter gives a failed tool call's usage to its totals,
+        # never to a step) would leave the trace short of what the trial cost.
+        short = {
+            k: round(totals[k] - have, 12)
+            for k in ("input_tokens", "output_tokens", "cost")
+            if k in totals
+            and totals[k] - (have := sum((s.usage or {}).get(k, 0) for s in builder.specs)) > 1e-9
+        }
+        if short:
+            spec.usage = short
+            spec.attributes["arena.trial.usage_beyond_steps"] = True
     return builder.specs
 
 
