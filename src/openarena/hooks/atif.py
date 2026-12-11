@@ -395,7 +395,7 @@ def trajectory_spans(
             for k, v in totals.items()
         }
         # A reply no step carries (Harbor 0.27's mini-swe-agent converter gives a failed tool call's usage to its totals,
-        # never to a step) would leave the trace short of what the trial cost.
+        # never to a step, harbor-framework/harbor#4764) would leave the trace short of what the trial cost.
         short = {
             k: round(totals[k] - have, 12)
             for k in ("input_tokens", "output_tokens", "cost")
