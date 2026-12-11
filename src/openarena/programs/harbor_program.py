@@ -408,6 +408,19 @@ def copy_task(source: Path, folder: Path) -> Path:
     return folder
 
 
+def reason(error: BaseException) -> str:
+    """What stopped a row, as one line: `str(error)`, but a pydantic validation error says which fields it refused
+    (`loc: message`), not the values it was handed, which can hold an environment's variables or a header."""
+    from pydantic import ValidationError
+
+    if not isinstance(error, ValidationError):
+        return str(error)
+    refused = "; ".join(
+        f"{'.'.join(map(str, e['loc'])) or 'input'}: {e['msg']}" for e in error.errors(include_url=False, include_input=False, include_context=False)
+    )
+    return f"{error.title} refused: {refused}"
+
+
 def failure(result) -> str | None:
     """What Harbor said went wrong in a trial, as one line, or None."""
     info = result.exception_info
@@ -1159,11 +1172,12 @@ class HarborTask(Module):
             })
             raise
         except Exception as e:  # noqa: BLE001 - a row that could not be answered scores 0; the cell goes on
-            log.warning("Harbor task for %s answered nothing: %s", self.model, e)
-            self._record({**line, "status": "failed", "error": str(e), "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {}), **spent, **effort})
+            said = reason(e)
+            log.warning("Harbor task for %s answered nothing: %s", self.model, said)
+            self._record({**line, "status": "failed", "error": said, "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {}), **spent, **effort})
             if result is not None:
-                await asyncio.to_thread(self._trace, space / "trials" / name, result, line, error=str(e) or type(e).__name__)
-            return None, str(e) or type(e).__name__
+                await asyncio.to_thread(self._trace, space / "trials" / name, result, line, error=said or type(e).__name__)
+            return None, said or type(e).__name__
         finally:
             shutil.rmtree(task, ignore_errors=True)
         self.rows_answered += 1

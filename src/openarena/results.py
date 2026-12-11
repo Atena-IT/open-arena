@@ -112,7 +112,21 @@ def _best(trial, metric: str) -> float | None:
         return None
 
 
+# What a cell's error keeps of its exception: a message of a few lines (pydantic's names the field on its first lines).
+MAX_ERROR = 1000
+
+
 def _last_line(message: str) -> str:
-    """The exception itself, off a trial's traceback."""
-    lines = [line.strip() for line in str(message).splitlines() if line.strip()]
-    return lines[-1] if lines else str(message)
+    """The exception itself, off a trial's traceback: the text after its last frame, on one line, cut at `MAX_ERROR`.
+
+    A multi-line message (a validation error names its field before its last line) is kept whole.
+    """
+    lines = str(message).splitlines()
+    frames = [i for i, line in enumerate(lines) if line.startswith("  File ")]
+    rest = lines[frames[-1] + 1 :] if frames else lines
+    while frames and rest and rest[0][:1].isspace():  # the frame's source line and its markers
+        rest = rest[1:]
+    said = " ".join(" ".join(rest).split())
+    if not said:
+        return str(message)
+    return said if len(said) <= MAX_ERROR else said[: MAX_ERROR - 1] + "…"
