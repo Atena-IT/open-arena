@@ -11,7 +11,8 @@ change the configuration or the API.
 ### Changed
 
 - The README, the docs site and a missing SDK's message install the package
-  from PyPI (`uv tool install open-arena`), not from the repository.
+  from PyPI (`uv tool install open-arena`), not from the repository
+  ([#209](https://github.com/Atena-IT/open-arena/pull/209)).
 
 ## [1.0.0] - 2026-12-10
 
