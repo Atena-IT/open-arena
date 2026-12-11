@@ -226,6 +226,13 @@ def revoke(credentials: Credentials) -> None:
         raise LoginError(
             "This is not an access token (arena_...), so there is nothing to revoke."
         )
+    # A token ends its own sign-in through `/self`, which needs no permission: a device token has no role, so
+    # an admin's holds `tokens.make` only if the matrix gave it. A platform without `/self` answers it as a token id.
+    status, answer = _call(
+        credentials.url, "/auth/tokens/self", method="DELETE", token=credentials.token
+    )
+    if status in (204, 401):
+        return
     status, answer = _call(
         credentials.url,
         f"/auth/tokens/{token_id(credentials)}",

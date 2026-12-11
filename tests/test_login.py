@@ -22,7 +22,8 @@ class Platform(BaseHTTPRequestHandler):
     # What each poll answers, in order; the last one repeats.
     polls: list[tuple[int, dict]] = []
     answered = 0
-    revoke_status = 204
+    revoke_status = 204  # by id, which a platform without `/self` answers
+    self_status = 204  # `/auth/tokens/self`
     other_origin = ""
     seen: list[tuple[str, str, str | None, dict]] = []
 
@@ -88,10 +89,8 @@ class Platform(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         self._record("DELETE")
-        self._send(
-            self.revoke_status,
-            None if self.revoke_status == 204 else {"detail": "refused"},
-        )
+        status = self.self_status if self.path.endswith("/self") else self.revoke_status
+        self._send(status, None if status == 204 else {"detail": "refused"})
 
 
 PENDING = (400, {"error": "authorization_pending", "detail": "waiting"})
@@ -118,9 +117,10 @@ def platform(tmp_path, monkeypatch):
         Platform.polls,
         Platform.answered,
         Platform.revoke_status,
+        Platform.self_status,
         Platform.other_origin,
         Platform.seen,
-    ) = [PENDING, PENDING, APPROVED], 0, 204, "", []
+    ) = [PENDING, PENDING, APPROVED], 0, 204, 204, "", []
     server = serve()
     monkeypatch.setattr(
         login, "credentials_path", lambda: tmp_path / "cfg" / "credentials.json"
@@ -283,7 +283,7 @@ def test_logout_revokes_the_token_by_its_id_and_forgets_it(platform):
     result = run("logout")
     assert result.exit_code == 0 and "Signed out" in result.output
     assert Platform.seen == [
-        ("DELETE", "/api/auth/tokens/abc123def456", f"Bearer {SECRET}", {})
+        ("DELETE", "/api/auth/tokens/self", f"Bearer {SECRET}", {})
     ]
     assert login.load() is None
     assert "Not signed in" in run("logout").output
@@ -291,7 +291,7 @@ def test_logout_revokes_the_token_by_its_id_and_forgets_it(platform):
 
 def test_logout_that_could_not_revoke_keeps_the_sign_in_and_fails(platform):
     url, _ = platform
-    Platform.revoke_status = 403
+    Platform.revoke_status = Platform.self_status = 403
     login.save(login.Credentials(url, SECRET))
     result = run("logout")
     assert (
@@ -307,7 +307,7 @@ def test_signing_in_again_revokes_the_token_it_replaces(platform):
     assert run("login", "--url", url, "--no-browser").exit_code == 0
     assert (
         "DELETE",
-        "/api/auth/tokens/111111111111",
+        "/api/auth/tokens/self",
         "Bearer arena_111111111111_old",
         {},
     ) in Platform.seen
@@ -317,3 +317,36 @@ def test_signing_in_again_revokes_the_token_it_replaces(platform):
 def test_a_platform_that_is_not_there_is_an_error_not_a_traceback(platform):
     result = run("login", "--url", "http://127.0.0.1:1", "--no-browser")
     assert result.exit_code == 1 and "Could not reach" in result.output
+
+
+def test_logout_falls_back_to_the_token_id_on_a_platform_without_self(platform):
+    url, _ = platform
+    Platform.self_status = 404
+    login.save(login.Credentials(url, SECRET))
+    assert run("logout").exit_code == 0
+    assert [(m, path) for m, path, _, _ in Platform.seen] == [
+        ("DELETE", "/api/auth/tokens/self"),
+        ("DELETE", "/api/auth/tokens/abc123def456"),
+    ]
+    assert login.load() is None
+
+
+def test_logout_force_forgets_the_sign_in_the_platform_would_not_revoke(platform):
+    url, _ = platform
+    Platform.revoke_status = Platform.self_status = 403
+    login.save(login.Credentials(url, SECRET))
+    result = run("logout", "--force")
+    assert result.exit_code == 0 and "Forgotten here anyway" in result.output and "Profile" in result.output
+    assert login.load() is None
+
+
+def test_logout_of_a_token_already_gone_asks_once_and_forgets_it(platform):
+    url, _ = platform
+    Platform.self_status = 401  # expired, or revoked from the Profile
+    login.save(login.Credentials(url, SECRET))
+    result = run("logout")
+    assert result.exit_code == 0
+    assert [(m, path) for m, path, _, _ in Platform.seen] == [
+        ("DELETE", "/api/auth/tokens/self")
+    ]
+    assert login.load() is None

@@ -503,7 +503,8 @@ token it replaces. Making one needs the platform's `tokens.make`
 permission, which an admin grants: without it the page says so. You may revoke
 a token from the Profile page any time, or here with `openarena logout`, which
 revokes it, then deletes the file; if the platform cannot be reached it exits 1,
-keeps the file and names the token, so you can try again.
+keeps the file and names the token, so you can try again; `--force` forgets the file anyway, and then the
+token is yours to revoke from the Profile page.
 
 **`openarena whoami`** asks the platform who the saved token belongs to and prints
 the name, email, organisation and the token's expiry. It exits 1, saying to sign
