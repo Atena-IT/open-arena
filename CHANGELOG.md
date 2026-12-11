@@ -126,6 +126,8 @@ Everything merged after 0.2.0 ([#97](https://github.com/Atena-IT/open-arena/pull
   ([#163](https://github.com/Atena-IT/open-arena/pull/163), [#165](https://github.com/Atena-IT/open-arena/pull/165), [#166](https://github.com/Atena-IT/open-arena/pull/166), [#173](https://github.com/Atena-IT/open-arena/pull/173), [#186](https://github.com/Atena-IT/open-arena/pull/186)), Goose ([#158](https://github.com/Atena-IT/open-arena/pull/158), [#174](https://github.com/Atena-IT/open-arena/pull/174)), Cline ([#158](https://github.com/Atena-IT/open-arena/pull/158)), Terminus 2
   ([#146](https://github.com/Atena-IT/open-arena/pull/146), [#148](https://github.com/Atena-IT/open-arena/pull/148)), OpenCode ([#179](https://github.com/Atena-IT/open-arena/pull/179)), ACP agents ([#182](https://github.com/Atena-IT/open-arena/pull/182)) and OpenHands, which gets
   at least 2 GiB of memory ([#183](https://github.com/Atena-IT/open-arena/pull/183)).
+- A failed cell is a FAILED MLflow run, the last one of a sweep too, and the run logs the batch size the
+  cell used, not the framework's 32 ([#212](https://github.com/Atena-IT/open-arena/pull/212)).
 
 ## [0.2.0] - 2026-10-27
 
