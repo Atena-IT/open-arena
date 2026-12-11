@@ -18,7 +18,8 @@ Only the maintainers see the report. Gabriele Durante
 
 A useful report says:
 
-- the `openarena` version (`pip show openarena`) and how you installed it;
+- the `open-arena` version (`uv tool list`, or `pip show open-arena`) and how
+  you installed it;
 - what an attacker can do, and what they need first (a workspace they wrote,
   a dataset they control, a server they run);
 - the steps, or the smallest workspace, that show it. Leave your own keys out.

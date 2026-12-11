@@ -11,7 +11,7 @@ every one.
 
 from __future__ import annotations
 
-INSTALL = "uv tool install 'open-arena[{extra}] @ git+https://github.com/Atena-IT/open-arena'"
+INSTALL = "uv tool install 'open-arena[{extra}]'"
 
 
 def missing(provider: str, package: str, extra: str) -> ImportError:

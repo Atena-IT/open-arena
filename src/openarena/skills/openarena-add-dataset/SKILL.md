@@ -188,7 +188,7 @@ Pitfalls:
 The platform providers (`langfuse`, `langsmith`, `opik`, `phoenix`,
 `braintrust`, `unity_catalog`) need their SDK: an extra of openarena named
 after the provider (`unity-catalog` for Unity Catalog, `all` for every one),
-e.g. `uv tool install "open-arena[langfuse] @ git+https://github.com/Atena-IT/open-arena"`.
+e.g. `uv tool install "open-arena[langfuse]"`.
 `mlflow` and `datadog` need none (`datadog` reads Datadog's REST API with `DD_API_KEY`, `DD_APP_KEY`, `DD_SITE`). Without it the run says which extra to install; `check`
 does not need it. Tell the user rather than installing packages yourself.
 

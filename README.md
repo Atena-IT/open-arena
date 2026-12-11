@@ -20,6 +20,7 @@
 
 [![Tests](https://github.com/Atena-IT/open-arena/actions/workflows/tests.yml/badge.svg)](https://github.com/Atena-IT/open-arena/actions/workflows/tests.yml)
 [![Docs](https://github.com/Atena-IT/open-arena/actions/workflows/docs.yml/badge.svg)](https://atena-it.github.io/open-arena/)
+[![PyPI](https://img.shields.io/pypi/v/open-arena.svg)](https://pypi.org/project/open-arena/)
 ![Python 3.12 to 3.14](https://img.shields.io/badge/python-3.12%20to%203.14-blue.svg)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-green.svg)](https://github.com/Atena-IT/open-arena/blob/main/LICENSE)
 
@@ -65,7 +66,7 @@ the last one.
 ## Quickstart
 
 ```shell
-uv tool install "git+https://github.com/Atena-IT/open-arena"
+uv tool install open-arena
 
 openarena init my-arena && cd my-arena
 cp .env.template .env                # the keys your models need
@@ -77,7 +78,9 @@ openarena leaderboards run overall   # rank every finished run
 `smoke` runs a small model on a local [Ollama](https://ollama.com)
 (`ollama pull qwen2.5:3b`, 1.9 GB, about a minute on a laptop CPU); point it
 at `gpt-4o-mini` in `configs/evaluations.yaml` to use `OPENAI_API_KEY`
-instead. openarena runs on macOS and Linux; on Windows, run it inside WSL2.
+instead. The package is `open-arena` on [PyPI](https://pypi.org/project/open-arena/);
+the command it installs is `openarena`. It runs on macOS and Linux, with
+Python 3.12 to 3.14; on Windows, run it inside WSL2.
 The [quickstart](https://atena-it.github.io/open-arena/) has the steps for
 each system.
 

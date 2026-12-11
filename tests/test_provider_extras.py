@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from openarena.datasets import get
+from openarena.datasets.extras import missing
 
 TEMPLATE = {"input_template": '{"question": {{ question | tojson }}}'}
 
@@ -31,6 +32,13 @@ def test_a_missing_sdk_names_its_extra(provider, module, extra, kwargs, monkeypa
     with pytest.raises(ImportError, match=rf"open-arena\[{extra}\]"):
         dataset = get(provider)(**kwargs, **TEMPLATE)
         next(iter(dataset()))
+
+
+def test_the_hint_installs_the_released_package():
+    # open-arena is on PyPI: the hint names the package, not the repository.
+    message = str(missing("langfuse", "langfuse", "langfuse"))
+    assert "uv tool install 'open-arena[langfuse]'" in message
+    assert "git+" not in message
 
 
 def test_every_extra_named_is_declared():

@@ -48,7 +48,7 @@ body:
     id: version
     attributes:
       label: openarena version
-      description: "`pip show openarena`, or the commit if you run from a clone."
+      description: "`uv tool list` or `pip show open-arena`, or the commit if you run from a clone."
     validations:
       required: true
   - type: input

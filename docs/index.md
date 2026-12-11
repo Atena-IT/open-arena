@@ -39,7 +39,8 @@ flowchart LR
 
 ## 1. Install
 
-openarena is a Python package (Python 3.12 to 3.14), developed in
+openarena is a Python package (Python 3.12 to 3.14), published on PyPI as
+[`open-arena`](https://pypi.org/project/open-arena/) and developed in
 [open-arena](https://github.com/Atena-IT/open-arena). It installs one command,
 `openarena`. The simplest way to get it is [uv](https://docs.astral.sh/uv/),
 which also fetches the Python it needs.
@@ -81,12 +82,29 @@ Then install openarena:
 === "As a tool"
 
     ```shell
-    uv tool install "git+https://github.com/Atena-IT/open-arena"
+    uv tool install open-arena
     openarena --help
     ```
 
     `openarena` is then on your `PATH` in any folder. Pick this when you want
     to **use** openarena and keep your workspace wherever you like.
+    `uv tool upgrade open-arena` moves it to the latest release.
+
+=== "With pip"
+
+    ```shell
+    python3 --version                # 3.12 to 3.14
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install open-arena
+    openarena --help
+    ```
+
+    Pick this when you already manage your own Python (3.12 to 3.14) and
+    want openarena next to your other packages. `openarena` is on your
+    `PATH` while the environment is active. An older `python3` (macOS ships
+    3.9) finds no matching release: use uv instead, or a newer Python. On
+    Debian and Ubuntu, `venv` needs the `python3-venv` package first.
 
 === "From a clone"
 
