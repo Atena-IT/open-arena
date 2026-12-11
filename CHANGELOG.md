@@ -8,6 +8,12 @@ change the configuration or the API.
 
 ## [Unreleased]
 
+### Added
+
+- `openarena login`, `whoami` and `logout`: sign this terminal in to an Open Arena platform by approving
+  a code in its web app, with no token copied by hand. The token is kept in the user's config folder,
+  and `ARENA_URL` and `ARENA_TOKEN` stand in for it in CI.
+
 ### Changed
 
 - The README, the docs site and a missing SDK's message install the package

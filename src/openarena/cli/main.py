@@ -8,6 +8,9 @@
     openarena evaluations run NAME [--configs DIR] [--state-dir DIR] [--no-cache] [--batch-size N] [--json FILE]
     openarena leaderboards list [--configs DIR]
     openarena leaderboards run NAME [--configs DIR] [--state-dir DIR] [--no-eol] [--json FILE]
+    openarena login [--url URL] [--name NAME] [--no-browser]
+    openarena whoami
+    openarena logout
 
 `init` writes a ready-to-use workspace into DIR (the current folder by
 default), laid out as the app keeps one: `configs/`, one registry per file
@@ -44,6 +47,10 @@ a scope of datasets and models, and each metric's share of the score) over
 every `result.json` under the state dir, newest first per cell, and prints
 the ranking the leaderboard page shows (`src/leaderboard.py`).
 
+`login` signs this terminal in to an Open Arena platform: it prints a code, the person types it in the
+platform's web app, and the terminal is handed an access token (`login.py`). `whoami` says who that is;
+`logout` revokes the token and forgets it.
+
 Run it as a tool (`uv tool install open-arena`), or with `uv run` in this project:
 
     uv run openarena init my-arena
@@ -57,7 +64,10 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+import socket
+import webbrowser
 from pathlib import Path
+from urllib.parse import quote
 
 import click
 import yaml
@@ -67,6 +77,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from openarena import login as signin
 from openarena.config.files import evaluation_config, expand, load_yaml, registries
 from openarena.config.tags import TagFilter, describe_tag_filter, lenient_tags
 
@@ -603,6 +614,72 @@ def leaderboards_run(name: str, configs: Path, state_dir: Path, no_eol: bool, js
     _ranking(name, saved, ranking)
     if json_out is not None:
         _write_json(json_out, {"leaderboard": {"name": name, **saved}, **ranking})
+
+
+@cli.command("login")
+@click.option("--url", envvar="ARENA_URL", help="The platform's web app, e.g. https://arena.example.com [default: the last one signed in to].")
+@click.option("--name", help="What the token is called on the platform [default: openarena on <this host>].")
+@click.option("--no-browser", is_flag=True, help="Print the address to open instead of opening it.")
+def login_command(url: str | None, name: str | None, no_browser: bool) -> None:
+    """Sign in to an Open Arena platform: type a code in its web app, and this terminal is handed an access token."""
+    saved = signin.load()
+    try:
+        url = signin.clean_url(url or (saved.url if saved else None) or click.prompt("The platform's web app address"))
+        started = signin.start(url, name or f"openarena on {socket.gethostname()}")
+        code = started["user_code"]
+        link = f"{url}/device?code={quote(code)}"
+        console.print(f"Open [bold]{escape(link)}[/] and type the code [bold cyan]{escape(code)}[/].")
+        if not no_browser:
+            webbrowser.open(link)
+        console.print("Waiting for your approval (Ctrl-C to stop)...")
+        token = signin.wait(url, started)
+    except signin.LoginError as e:
+        raise click.ClickException(str(e)) from None
+    who = token.get("email") or token.get("user_name")
+    organisation = (token.get("tenant") or {}).get("slug")
+    where = signin.save(signin.Credentials(url, token["secret"], token.get("expires_at"), who, organisation))
+    console.print(f"Signed in to [bold]{escape(url)}[/] as {escape(who or 'you')} in {escape(organisation or 'the arena')}.")
+    console.print(f"The token is in {escape(str(where))}; `openarena logout` revokes it.")
+    # Signing in again replaces the token on this machine: the one it replaces is no use to anyone.
+    if saved and saved.url == url and saved.token != token["secret"]:
+        try:
+            signin.revoke(saved)
+        except signin.LoginError as e:
+            console.print(f"[yellow]{escape(str(e))} Revoke the old one from your Profile on the platform.[/]")
+
+
+@cli.command("whoami")
+def whoami_command() -> None:
+    """Say who this terminal is signed in as, and to which platform."""
+    try:
+        credentials = signin.current()
+        if credentials is None:
+            raise click.ClickException("not signed in; run `openarena login`")
+        me = signin.who(credentials)
+    except signin.LoginError as e:
+        raise click.ClickException(str(e)) from None
+    name = me.get("name") or me["actor"]["label"]
+    console.print(f"[bold]{escape(name)}[/] ({escape(me.get('email') or 'no email')}) in [bold]{escape(me['tenant']['slug'])}[/] on {escape(credentials.url)}")
+    if credentials.expires_at:
+        console.print(f"The token expires {escape(credentials.expires_at)}.")
+
+
+@cli.command("logout")
+def logout_command() -> None:
+    """Revoke the saved token on the platform and forget it."""
+    saved = signin.load()
+    if saved is None:
+        console.print("Not signed in.")
+        return
+    try:
+        signin.revoke(saved)
+    except signin.LoginError as e:
+        # Kept, so the revoke can be tried again: a forgotten token is one nobody can name.
+        raise click.ClickException(f"{e} The sign-in is still saved; try again, or revoke it from your Profile on the platform.") from None
+    signin.delete_saved()
+    console.print("Signed out.")
+    if signin.current():
+        console.print(f"[yellow]{signin.ENV_URL} and {signin.ENV_TOKEN} are still set in this shell.[/]")
 
 
 if __name__ == "__main__":
