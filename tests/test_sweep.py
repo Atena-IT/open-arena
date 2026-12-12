@@ -582,3 +582,32 @@ def test_an_unknown_reward_is_left_for_the_builder_to_refuse():
     assert _scope_to_answer({"name": "nope"}, ["answer"]) == {"name": "nope"}
     assert _scope_to_answer({"name": "harbor_verifier"}, ["answer"]) == {"name": "harbor_verifier"}  # self-scored: reads no target
     assert _scope_to_answer({"name": "exact_match"}, []) == {"name": "exact_match"}  # no target fields known
+
+
+def test_a_cells_error_keeps_every_line_of_its_exceptions_message():
+    import traceback
+
+    from openarena.results import MAX_ERROR, _last_line
+
+    import keras_tuner  # after the engine, which sets the Keras backend
+
+    def failed(message):
+        try:
+            try:
+                raise ValueError("the first one")
+            except ValueError:
+                raise keras_tuner.errors.FailedTrialError(message) from None
+        except keras_tuner.errors.FailedTrialError:
+            return traceback.format_exc()
+
+    # What a refused field looks like in pydantic's own words: the field is on a line before the last one.
+    refused = "none of the 1 Harbor task(s) got an answer; the first: 1 validation error for X\nfield\n  Extra inputs are not permitted [type=extra_forbidden]\n    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden"
+    said = _last_line(failed(refused))
+    assert said.startswith("keras_tuner.src.errors.FailedTrialError: none of the 1 Harbor task(s) got an answer; the first: 1 validation error for X field Extra inputs are not permitted")
+    assert "\n" not in said and said.endswith("extra_forbidden")
+    # The value pydantic quotes is left out: a row's text, or a secret, is not the cell's error.
+    leaked = failed("1 validation error for X\nfield\n  Extra inputs are not permitted [type=extra_forbidden, input_value='hunter2, and more', input_type=str]")
+    assert "hunter2" not in _last_line(leaked) and "[type=extra_forbidden, input_type=str]" in _last_line(leaked)
+    # A one-line message reads as it did, and a long one is cut.
+    assert _last_line(failed("no row got an answer")) == "keras_tuner.src.errors.FailedTrialError: no row got an answer"
+    assert len(_last_line(failed("x" * 5000))) == MAX_ERROR

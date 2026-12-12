@@ -2653,3 +2653,26 @@ def test_a_trial_stopped_by_its_sweep_records_what_it_spent_and_its_row_runs_aga
     assert asyncio.run(again.call(_row(tmp_path, "a"))).get_json()["answer"] == "hello"
     assert len(runs) == 1
     assert again.language_model.inference_cumulated_cost == pytest.approx(0.004 + 0.01)
+
+
+def test_a_row_stopped_by_a_validation_error_says_which_field_and_never_its_value(monkeypatch, tmp_path):
+    import asyncio
+    from types import SimpleNamespace
+
+    from openarena.programs import harbor_program
+
+    secret = "hunter2hunter2"
+
+    async def refused(*args, **kwargs):
+        EnvironmentSpec.model_validate({"docker_image": "python:3.12-slim", "colour": secret})
+
+    monkeypatch.setenv("ARENA_HARBOR_SANDBOX", "docker")
+    monkeypatch.setattr(harbor_program, "ready", lambda name: True)
+    monkeypatch.setattr(harbor_program, "run_trial", refused)
+    entry = EnvironmentSpec(docker_image="python:3.12-slim").model_dump(mode="json")
+    spec = {"agent": "terminus-2", "dataset": "d", "environment": "py", "environment_entry": entry, "mcp_servers": {}}
+    task = harbor_program.HarborTask(model="openai/gpt-4o", spec=spec, work_dir=str(tmp_path / "work"))
+    assert asyncio.run(task.call(SimpleNamespace(get_json=lambda: {"question": "What is 2+2?"}))) is None
+    assert task.first_failure == "EnvironmentSpec refused: colour: Extra inputs are not permitted"
+    log = (tmp_path / "work" / harbor_program.TRIALS_LOG).read_text()
+    assert task.first_failure in log and secret not in log

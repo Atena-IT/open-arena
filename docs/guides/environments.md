@@ -478,7 +478,10 @@ datasets:
 | `answer_file` | none | an absolute path in the sandbox; the agent is told to write its final answer there, and nothing else; not on a `harbor_tasks` dataset |
 | `timeout_sec` | Harbor's | how long the agent may work on one row, in seconds |
 
-The question must render to `{"question": ...}`. The prediction is the
+The question must render to `{"question": ...}`. A dataset that names no
+`input_schema` is read as `{question}`, and one that names no `output_schema` has
+its expected `answer` read as `{answer}` (anywhere else that means chat messages).
+The prediction is the
 agent's whole trajectory plus `answer`: the content of `answer_file`, else
 the agent's last message. The reward reads `answer`, so any reward works. Set
 `answer_file` whenever the reward compares strings (`exact_match`): an
