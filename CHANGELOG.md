@@ -20,7 +20,7 @@ change the configuration or the API.
   (mini-swe-agent's failed tool call): the rest is on the trial span.
 - A Harbor row stopped by a validation error says which field it refused (`EnvironmentSpec refused: colour: Extra inputs
   are not permitted`), never the value it was given; and a failed cell's error keeps the whole message of its
-  exception on one line (up to 1000 characters), not only the last line of pydantic's.
+  exception on one line (up to 1000 characters, without the value pydantic quotes), not only the last line of pydantic's.
 - A `harbor` dataset over rows that names no `input_schema` reads each row as `{question}`, and no `output_schema` its
   target as `{answer}`, as the embedding datasets read theirs. It was read as chat messages, which refused every row
   (`question: Extra inputs are not permitted`) and failed every trial before any sandbox started.

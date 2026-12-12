@@ -605,6 +605,9 @@ def test_a_cells_error_keeps_every_line_of_its_exceptions_message():
     said = _last_line(failed(refused))
     assert said.startswith("keras_tuner.src.errors.FailedTrialError: none of the 1 Harbor task(s) got an answer; the first: 1 validation error for X field Extra inputs are not permitted")
     assert "\n" not in said and said.endswith("extra_forbidden")
+    # The value pydantic quotes is left out: a row's text, or a secret, is not the cell's error.
+    leaked = failed("1 validation error for X\nfield\n  Extra inputs are not permitted [type=extra_forbidden, input_value='hunter2, and more', input_type=str]")
+    assert "hunter2" not in _last_line(leaked) and "[type=extra_forbidden, input_type=str]" in _last_line(leaked)
     # A one-line message reads as it did, and a long one is cut.
     assert _last_line(failed("no row got an answer")) == "keras_tuner.src.errors.FailedTrialError: no row got an answer"
     assert len(_last_line(failed("x" * 5000))) == MAX_ERROR

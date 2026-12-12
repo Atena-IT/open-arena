@@ -11,6 +11,7 @@ rows the CLI prints and the leaderboard reads, beside the run's `meta`.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from openarena.leaderboard import pareto_frontier
@@ -126,7 +127,8 @@ def _last_line(message: str) -> str:
     rest = lines[frames[-1] + 1 :] if frames else lines
     while frames and rest and rest[0][:1].isspace():  # the frame's source line and its markers
         rest = rest[1:]
-    said = " ".join(" ".join(rest).split())
+    # pydantic quotes the value it refused (`input_value='...', input_type=str`): a row's text, or a secret, stays out of the cell's error.
+    said = " ".join(re.sub(r", input_value=.*?(?=, input_type=)", "", " ".join(rest)).split())
     if not said:
         return str(message)
     return said if len(said) <= MAX_ERROR else said[: MAX_ERROR - 1] + "…"
