@@ -5,6 +5,8 @@ command: YAML registries (models, rewards, datasets, MCP servers, A2A agents,
 environments, evaluations, leaderboards) in, a sweep of every model on every
 dataset out, ranked on leaderboards. A uv project, Python 3.12+.
 
+`CLAUDE.md` imports this file (`@AGENTS.md`): edit `AGENTS.md`.
+
 ## Layout
 
 - `src/openarena/config/` is the one strict schema. `entries.py` holds a model
