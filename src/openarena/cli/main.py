@@ -20,8 +20,8 @@ optional given as commented examples; `tasks/<name>/`, Harbor task folders
 (`task.toml`, `instruction.md`, `environment/`, `tests/test.sh`,
 `solution/solve.sh`) that a `harbor_tasks` dataset runs; and
 `environments/<name>/environment/`, an environment's build context; and,
-for a coding agent, `AGENTS.md` (the guide it reads first, `CLAUDE.md` a
-link to it), the engine's Agent Skills in
+for a coding agent, `AGENTS.md` (the guide it reads first, `CLAUDE.md`
+importing it), the engine's Agent Skills in
 `.agents/skills/`, a `README.md`, `.env.template` and `.gitignore`. Every
 file of `templates/<NAME>/` is copied, then every `skills/openarena-*`. It refuses to overwrite a file
 already there unless `--force` is given, and writes nothing in that case.
@@ -118,29 +118,14 @@ def init(dest: Path, *, template: str = "default", force: bool = False) -> list[
         )
     for f, t in zip(files, targets):
         t.parent.mkdir(parents=True, exist_ok=True)
+        # Replace a link, never write through it: an older init made CLAUDE.md a link to AGENTS.md.
+        if t.is_symlink():
+            t.unlink()
         shutil.copyfile(f, t)
         # Harbor runs a task's scripts as they are: an installed package may not have kept the bit.
         if t.suffix == ".sh":
             t.chmod(0o755)
-    _link_claude_md(dest)
     return targets
-
-
-def _link_claude_md(dest: Path) -> None:
-    """CLAUDE.md as a link to AGENTS.md, one guide under both names, as the template holds it.
-
-    A packaged template stores the link as a plain copy, so it is made again
-    here; where links cannot be made (Windows without the right), the copy stays.
-    """
-    agents, claude = dest / "AGENTS.md", dest / "CLAUDE.md"
-    if not agents.is_file():
-        return
-    try:
-        if claude.is_symlink() or claude.exists():
-            claude.unlink()
-        claude.symlink_to("AGENTS.md")
-    except OSError:
-        shutil.copyfile(agents, claude)
 
 
 def load_env(workspace: Path) -> bool:

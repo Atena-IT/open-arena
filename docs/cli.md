@@ -150,14 +150,14 @@ DEST/
                     tests/test.sh, solution/solve.sh)
   environments/     an environment's build context
   .agents/skills/   the openarena Agent Skills, one per action
-  AGENTS.md         the guide a coding agent reads first; CLAUDE.md links to it
+  AGENTS.md         the guide a coding agent reads first; CLAUDE.md imports it
   README.md  .env.template  .gitignore
 ```
 
 Then it prints a table of the files and the entries each registry holds, and
 the next steps. `.sh` files are made executable, since Harbor runs them as
-they are. `CLAUDE.md` is a symbolic link to `AGENTS.md`; where links cannot be
-made, it is a copy.
+they are. `CLAUDE.md` is the one line `@AGENTS.md`, which makes Claude Code
+read `AGENTS.md`.
 
 **Without `--force`, `init` is all or nothing.** If any file it would write
 already exists, it writes nothing, names every file in the way, and exits 1.

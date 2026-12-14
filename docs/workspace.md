@@ -72,7 +72,7 @@ my-arena/
   environments/python/environment/  the `python` environment's build context
   .agents/skills/                   Agent Skills for a coding agent, one per action
   AGENTS.md                         the guide a coding agent reads first
-  CLAUDE.md                         a link to AGENTS.md
+  CLAUDE.md                         imports AGENTS.md, for Claude Code
   README.md                         the quickstart
   .env.template                     every key and endpoint a run may read
   .gitignore                        keeps .env and .open-arena/ out of git
@@ -521,9 +521,7 @@ That covers the defaults. Extend it when you move things:
 | a second env file (`.env.staging`) | that file |
 | large local data | `data/`, or the files concerned |
 
-Commit `.env.template`, never `.env`. Commit `CLAUDE.md` as the link it is; on
-a system where links cannot be made, `init` writes it as a copy of `AGENTS.md`
-instead.
+Commit `.env.template`, never `.env`.
 
 ??? details "Committing results on purpose"
     To keep a record of a published comparison, commit that run's
@@ -534,7 +532,7 @@ instead.
 
 ## For coding agents
 
-`AGENTS.md`, its `CLAUDE.md` link and `.agents/skills/` exist so that Claude
+`AGENTS.md`, the `CLAUDE.md` importing it and `.agents/skills/` exist so that Claude
 Code, Codex, Cursor or another coding agent started in the folder knows the
 layout, the rules above and the commands to run. Keep them committed, and
 refresh the skills from a fresh `init` after an upgrade. See
