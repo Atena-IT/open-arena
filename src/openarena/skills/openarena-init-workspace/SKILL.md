@@ -47,7 +47,7 @@ my-arena/
   tasks/hello-world/            a Harbor task folder                  (openarena-create-harbor-task)
   environments/python/environment/   the `python` environment's build context
   .agents/skills/               these skills, the workspace's own copy
-  AGENTS.md                     the guide a coding agent reads first; CLAUDE.md is a link to it
+  AGENTS.md                     the guide a coding agent reads first; CLAUDE.md imports it
   README.md                     the quickstart, for people
   .env.template                 the keys and endpoints a run may read; copy to .env
   .gitignore                    keeps .env and .open-arena/ out of git

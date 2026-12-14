@@ -31,7 +31,7 @@ configs/          the registries: models, rewards, datasets, MCP servers, A2A ag
 tasks/            Harbor task folders, run by a `harbor_tasks` dataset
 environments/     each environment's build context
 .agents/skills/   Agent Skills for a coding agent working here
-AGENTS.md         the guide a coding agent reads first (CLAUDE.md points to it)
+AGENTS.md         the guide a coding agent reads first (CLAUDE.md imports it)
 .env.template     the keys and endpoints a run reads; copy to .env
 ```
 

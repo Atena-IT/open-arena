@@ -16,6 +16,8 @@ change the configuration or the API.
 
 ### Fixed
 
+- `openarena init` writes `CLAUDE.md` as the one line `@AGENTS.md` on every system. The template held it
+  as a git link, which a wheel built from a Windows checkout shipped as a broken file reading `AGENTS.md`.
 - A Harbor trial's trace sums to what the trial cost when its agent's steps leave usage out
   (mini-swe-agent's failed tool call): the rest is on the trial span.
 - A Harbor row stopped by a validation error says which field it refused (`EnvironmentSpec refused: colour: Extra inputs

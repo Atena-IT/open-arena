@@ -20,7 +20,7 @@ it relies on, prompts that work, and how to keep it cheap and honest.
 | file | what it is | why it is there |
 |---|---|---|
 | `AGENTS.md` | the guide an agent reads first: the layout, the rules, the commands, which skill to read for what, how to report | so the agent starts from the workspace's rules instead of guessing |
-| `CLAUDE.md` | a link to `AGENTS.md` (a copy where links cannot be made, as on Windows without the right) | agents that look for `CLAUDE.md` find the same guide |
+| `CLAUDE.md` | the one line `@AGENTS.md`, which imports `AGENTS.md` | Claude Code, which reads `CLAUDE.md`, finds the same guide |
 | `.agents/skills/` | one [Agent Skill](https://agentskills.io) per action, copied from the package | the YAML of each registry, field by field, and the commands that go with it |
 
 The rules in `AGENTS.md` are the ones that most often trip an agent up:

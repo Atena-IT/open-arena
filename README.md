@@ -116,7 +116,7 @@ my-arena/
 ├── .agents/
 │   └── skills/               an Agent Skill per action: openarena-add-model, ...
 ├── AGENTS.md                 the guide a coding agent reads first
-├── CLAUDE.md -> AGENTS.md    the same guide, under the name Claude Code reads
+├── CLAUDE.md                 imports AGENTS.md, for Claude Code
 ├── README.md
 ├── .env.template             the keys your models need
 └── .gitignore

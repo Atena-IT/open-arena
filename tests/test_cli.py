@@ -252,12 +252,12 @@ def test_a_model_over_budget_is_named(tmp_path):
 
 
 def test_init_writes_the_agent_guide_and_skills(tmp_path):
-    """Ready for a coding agent: AGENTS.md, CLAUDE.md pointing at it, and the skills in `.agents/skills/`."""
+    """Ready for a coding agent: AGENTS.md, CLAUDE.md importing it, and the skills in `.agents/skills/`."""
     from openarena.cli.main import SKILLS
 
     init(tmp_path)
-    assert (tmp_path / "CLAUDE.md").is_symlink() and os.readlink(tmp_path / "CLAUDE.md") == "AGENTS.md"
-    assert (tmp_path / "CLAUDE.md").read_text() == (tmp_path / "AGENTS.md").read_text()
+    # A plain file on every system: a git link in the template ships broken from a Windows checkout.
+    assert (tmp_path / "CLAUDE.md").read_text() == "@AGENTS.md\n"
     for path in (".env.template", ".gitignore", "README.md"):
         assert (tmp_path / path).is_file(), path
     copied = sorted(p.name for p in (tmp_path / ".agents" / "skills").iterdir())
@@ -304,3 +304,15 @@ def test_init_leaves_a_claude_md_already_there_alone(tmp_path):
     with pytest.raises(FileExistsError, match="CLAUDE.md"):
         init(other)
     assert os.readlink(other / "CLAUDE.md") == "nowhere.md"
+
+
+def test_init_force_replaces_the_old_claude_md_link(tmp_path):
+    """A workspace from an older init has CLAUDE.md linked to AGENTS.md: --force replaces the link, AGENTS.md is kept."""
+    init(tmp_path)
+    guide = (tmp_path / "AGENTS.md").read_text()
+    (tmp_path / "CLAUDE.md").unlink()
+    (tmp_path / "CLAUDE.md").symlink_to("AGENTS.md")
+    init(tmp_path, force=True)
+    assert not (tmp_path / "CLAUDE.md").is_symlink()
+    assert (tmp_path / "CLAUDE.md").read_text() == "@AGENTS.md\n"
+    assert (tmp_path / "AGENTS.md").read_text() == guide
