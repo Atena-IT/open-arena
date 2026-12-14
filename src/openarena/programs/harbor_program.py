@@ -385,15 +385,18 @@ def task_reward(task: Path, resolve) -> dict[str, Any] | None:
     return {"rewards": rewards, "expected": expected.read_text(errors="replace").strip() if expected.is_file() else None}
 
 
-_ANSWER_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False}
+# A row of a `harbor` dataset over rows is the question the agent is told (`instruction`), its target the answer the reward
+# compares (`reward_spec` reads `answer`): the shapes a dataset that names no schema gets (`datasets.provider_settings`).
+QUESTION_SCHEMA = {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"], "additionalProperties": False}
+ANSWER_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False}
 
 
 async def score_answer(scoring: dict[str, Any], answer: str) -> dict[str, float]:
     """Each of the task's arena rewards on the agent's `answer`, against `scoring["expected"]` when there is one: `{name: score}`, the first also as `reward`."""
     from openarena.rewards import get
 
-    y_pred = JsonDataModel(json={"answer": answer}, schema=_ANSWER_SCHEMA)
-    y_true = JsonDataModel(json={"answer": scoring["expected"]}, schema=_ANSWER_SCHEMA) if scoring.get("expected") is not None else None
+    y_pred = JsonDataModel(json={"answer": answer}, schema=ANSWER_SCHEMA)
+    y_true = JsonDataModel(json={"answer": scoring["expected"]}, schema=ANSWER_SCHEMA) if scoring.get("expected") is not None else None
     scores = {name: float(await get(spec)(y_true, y_pred) or 0.0) for name, spec in scoring["rewards"].items()}
     return {"reward": next(iter(scores.values())), **scores} if "reward" not in scores else scores
 
@@ -406,6 +409,19 @@ def copy_task(source: Path, folder: Path) -> Path:
     # The copy, never the source, gets the clock the task declares.
     arm_task(folder)
     return folder
+
+
+def reason(error: BaseException) -> str:
+    """What stopped a row, as one line: `str(error)`, but a pydantic validation error says which fields it refused
+    (`loc: message`), not the values it was handed, which can hold an environment's variables or a header."""
+    from pydantic import ValidationError
+
+    if not isinstance(error, ValidationError):
+        return str(error)
+    refused = "; ".join(
+        f"{'.'.join(map(str, e['loc'])) or 'input'}: {e['msg']}" for e in error.errors(include_url=False, include_input=False, include_context=False)
+    )
+    return f"{error.title} refused: {refused}"
 
 
 def failure(result) -> str | None:
@@ -1159,11 +1175,12 @@ class HarborTask(Module):
             })
             raise
         except Exception as e:  # noqa: BLE001 - a row that could not be answered scores 0; the cell goes on
-            log.warning("Harbor task for %s answered nothing: %s", self.model, e)
-            self._record({**line, "status": "failed", "error": str(e), "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {}), **spent, **effort})
+            said = reason(e)
+            log.warning("Harbor task for %s answered nothing: %s", self.model, said)
+            self._record({**line, "status": "failed", "error": said, "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {}), **spent, **effort})
             if result is not None:
-                await asyncio.to_thread(self._trace, space / "trials" / name, result, line, error=str(e) or type(e).__name__)
-            return None, str(e) or type(e).__name__
+                await asyncio.to_thread(self._trace, space / "trials" / name, result, line, error=said or type(e).__name__)
+            return None, said or type(e).__name__
         finally:
             shutil.rmtree(task, ignore_errors=True)
         self.rows_answered += 1
