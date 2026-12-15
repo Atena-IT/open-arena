@@ -360,6 +360,15 @@ def driven_prefixes(providers) -> list[str]:
     return sorted(ids | {n for n in providers if n not in routed and aliases.get(n, n) == n and n not in reached})
 
 
+def option_fields(agent: str, cls) -> set[str]:
+    """The options a Harbor agent takes (`option_names`). A class of one's own takes `reasoning_effort` only when its
+    capabilities say so: Harbor's options models all inherit the field and its constructor refuses it otherwise."""
+    from openarena.config.entries import agent_kind
+
+    fields = option_names(cls.options_model)
+    return fields if agent_kind(agent) != "class" or cls.capabilities.reasoning_effort else fields - {"reasoning_effort"}
+
+
 def option_names(options) -> set[str]:
     """The names a Harbor agent's options model takes: each field's, and the aliases it also answers to (pi's `thinking` is `reasoning_effort` too)."""
     names: set[str] = set()
@@ -401,10 +410,10 @@ def _described(name: str, cls) -> dict[str, Any]:
     from openarena.config.entries import AGENT_VERSIONS
     from openarena.harbor_agents import PROVIDERS
 
-    fields = option_names(cls.options_model)
+    fields = option_fields(name, cls)
     params = [p for p in ("temperature", "reasoning_effort", "max_tokens") if p in fields or ("llm_call_kwargs" in fields and p == "max_tokens")]
     provider = cls.MODEL_CONNECTION.default_provider if cls.MODEL_CONNECTION else None
-    known = {**PROVIDERS, "pi": PI_PROVIDERS}.get(name)
+    known = {**PROVIDERS, "pi": PI_PROVIDERS}.get(name, getattr(cls, "MODEL_PROVIDERS", None))
     return {
         "name": name,
         "runs": "sandbox" if issubclass(cls, BaseInstalledAgent) else "host",
@@ -415,10 +424,27 @@ def _described(name: str, cls) -> dict[str, Any]:
     }
 
 
+def own_class(agent: str):
+    """The class a `harbor.agent` of `module.path:ClassName` names, imported once the operator allows its module
+    (`OPENARENA_HARBOR_AGENT_MODULES`), never before; None when it is not allowed, not importable or not a Harbor agent."""
+    from harbor.agents.base import BaseAgent
+    from harbor.utils.import_path import import_class
+
+    from openarena.config.entries import agent_kind, agent_module_allowed
+
+    if agent_kind(agent) != "class" or not agent_module_allowed(agent):
+        return None
+    try:
+        return import_class(agent, base=BaseAgent, label="agent")
+    except Exception:  # noqa: BLE001 - the module is the operator's: whatever it raises, `agent_class_problem` says why at the build
+        return None
+
+
 def agent_info(agent: str) -> dict[str, Any] | None:
     """What `agents()` says of one, for any `harbor.agent`: a built-in, an ACP registry agent (Harbor's ACP runner,
-    installed in the sandbox), or a class of one's own, never imported here, so where it runs is unknown (`runs`
-    None) and it takes none of the model's settings. None for a name that is none of these.
+    installed in the sandbox), or a class of one's own: described as the others when its module is allowed and it imports,
+    else never imported here, so where it runs is unknown (`runs` None) and it takes none of the model's settings. None
+    for a name that is none of these.
     """
     from openarena.config.entries import agent_kind
 
@@ -426,7 +452,8 @@ def agent_info(agent: str) -> dict[str, Any] | None:
     if kind is None:
         return None
     if kind == "class":
-        return {"name": agent, "runs": None, "provider": None, "providers": None, "params": [], "version": None}
+        cls = own_class(agent)
+        return _described(agent, cls) if cls else {"name": agent, "runs": None, "provider": None, "providers": None, "params": [], "version": None}
     return _described(agent, _agent_class(agent))
 
 
@@ -479,7 +506,7 @@ def agent_problem(agent: str, model_id: str, environment: EnvironmentSpec | None
     if info is None:
         return None
     # Harbor's ACP runner splits the id into provider and model, like the agents that take a provider.
-    if (agent in PROVIDER_PREFIXED or agent_kind(agent) == "acp") and "/" not in model_id:
+    if (agent in PROVIDER_PREFIXED or agent_kind(agent) == "acp" or getattr(own_class(agent), "MODEL_PROVIDERS", None)) and "/" not in model_id:
         return f"Harbor agent {agent!r} needs a `provider/model` id such as 'openai/gpt-4o', and {model_id!r} names no provider"
     provider = model_provider(model_id)
     if refused := _provider_problem(agent, model_id, provider):
@@ -512,7 +539,7 @@ def _provider_problem(agent: str, model_id: str, provider: str | None) -> str | 
     """Why `agent` cannot call `model_id`, for an agent Harbor hands only some providers (`harbor_agents.PROVIDERS`)."""
     from openarena.harbor_agents import PROVIDERS
 
-    known = PROVIDERS.get(agent)
+    known = PROVIDERS.get(agent) or getattr(own_class(agent), "MODEL_PROVIDERS", None)
     if known and provider and provider not in known:
         return f"Harbor agent {agent!r} calls only {', '.join(sorted(known))} models, and {model_id!r} is a {provider} model"
     return None

@@ -328,7 +328,7 @@ def test_an_acp_agent_runs_in_the_sandbox_and_a_class_is_checked_by_harbor_itsel
     assert "names no provider" in agent_problem("acp:claude-acp", "claude-sonnet-4-5", public)
     assert "cannot reach 'ollama/qwen3'" in agent_problem("acp:opencode", "ollama/qwen3", public)
     assert agent_problem("acp:claude-acp", "anthropic/claude-sonnet-4-5", public) is None
-    # A class of one's own: where it runs is unknown until it is imported, which a check never does.
+    # A class of one's own whose module is not allowed: where it runs is unknown, and it is never imported.
     assert agent_problem("our_agents.harbor:OurAgent", "ollama/qwen3", public) is None
     assert "our_agents" not in sys.modules
     # It gets none of the model's settings, and nothing is imported to find out what it takes.

@@ -26,7 +26,7 @@ from pathlib import Path
 from harbor.agents.installed.hermes import Hermes as HarborHermes
 
 from openarena.config.entries import AGENT_VERSIONS
-from openarena.harbor_agents import _count, _priced, asked_version
+from openarena.harbor_agents import _count, asked_version, token_cost
 
 HOME = "/tmp/hermes"  # the root Harbor's run exports: here a link to the install on the sandbox's disk
 # E2B's /tmp is small: a 1 GiB sandbox ran out of space there cloning Hermes. The 3 GB install goes on the disk.
@@ -166,7 +166,7 @@ class Hermes(HarborHermes):
         context.n_output_tokens = context.n_output_tokens or (int(out) if out is not None else None)
         if not context.cost_usd:
             own = [_count(r.get("actual_cost_usd")) or _count(r.get("estimated_cost_usd")) for r in records]
-            context.cost_usd = sum(own) if own and all(own) else _priced(self.model_name, int(fresh) if fresh is not None else None, context.n_output_tokens)
+            context.cost_usd = sum(own) if own and all(own) else token_cost(self.model_name, int(fresh) if fresh is not None else None, context.n_output_tokens)
 
     async def install(self, environment) -> None:
         await self.ensure_system_dependencies(environment, ("curl", "git", "ripgrep", "xz"))
