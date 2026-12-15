@@ -156,16 +156,9 @@ class CliAdapter(BaseInstalledAgent):
                 self.logger.error(f"{self.NAME}: parse returned {type(trajectory).__name__}, not a Trajectory")
             return
         if (metrics := trajectory.final_metrics) is not None:
-            prompt, completion = (
-                metrics.total_prompt_tokens,
-                metrics.total_completion_tokens,
-            )
+            prompt, completion = metrics.total_prompt_tokens, metrics.total_completion_tokens
             if prompt is not None and completion is not None:
-                (
-                    context.n_input_tokens,
-                    context.n_output_tokens,
-                    context.n_cache_tokens,
-                ) = prompt, completion, metrics.total_cached_tokens or 0
+                context.n_input_tokens, context.n_output_tokens, context.n_cache_tokens = prompt, completion, metrics.total_cached_tokens or 0
                 # A reported 0 is priced again, as SweAgent's: a harness that asks litellm writes 0 for an id it has no price for.
                 metrics.total_cost_usd = metrics.total_cost_usd or token_cost(self.model_name, prompt, completion)
             context.cost_usd = metrics.total_cost_usd
