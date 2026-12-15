@@ -446,7 +446,8 @@ error, even when the agent exits as if it had worked (pi does); a task
 folder keeps what its own tests scored, and its trial notes the error.
 
 Beside Harbor's own agents, `agent:` takes two more kinds, checked by
-their shape only, nothing installed or imported until the trial:
+their shape (a class of your own is also read once the operator allows its
+module, below), nothing installed until the trial:
 
 - **An agent of the public ACP registry**
   ([agentclientprotocol.com](https://agentclientprotocol.com)), as
@@ -458,10 +459,25 @@ their shape only, nothing installed or imported until the trial:
   arena lists the module prefixes classes may come from in
   `OPENARENA_HARBOR_AGENT_MODULES` (comma-separated): a module not listed is
   refused by name, before anything is imported. The package must be installed
-  beside the arena; the run imports the class once, when it builds, and
-  refuses one that is not a Harbor agent. Where it runs is unknown until then,
-  so `check` cannot refuse a pairing for it, and it gets none of the model's
-  `params`.
+  beside the arena; a class whose module is allowed is imported when `check`
+  reads it and when the run builds, and one that is not a Harbor agent is
+  refused. `check` reads it as it reads Harbor's own: it runs in the sandbox,
+  calls the providers it names (`MODEL_PROVIDERS`), and takes the model's
+  `params` its `options_model` declares (the rest are left out, with a
+  warning). A module that is not allowed is never imported, so nothing is
+  known of it and it gets none of the model's `params`.
+
+  A command-line harness Harbor does not ship needs no agent written from
+  scratch: subclass `openarena.harbor_cli_adapter.CliAdapter`, fill in what
+  installs it (`CHECK`, `INSTALL`), how it runs (`COMMAND`, `ENV`, `model_env`)
+  and the providers it calls (`MODEL_PROVIDERS`), and write `parse`, which
+  turns the events the command wrote into an ATIF trajectory. The instruction
+  reaches the command in `$OPENARENA_INSTRUCTION`, the model's key in the
+  environment, and the trajectory's tokens and cost fill the trial's (a cost it
+  leaves out is its tokens at the arena's price, as SweAgent's). The
+  harness is used as published, never patched. The module's docstring lists
+  what the base class takes care of. Such a class installs its own pinned
+  `VERSION` when the dataset sets `agent_version: latest`.
 
 `agent_version` pins the version of an agent Harbor installs (an ACP agent
 is pinned in its name instead): letters, digits, `.`, `_`, `+`, `-`. Left

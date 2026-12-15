@@ -186,9 +186,9 @@ AGENT_VERSIONS = {
     "pi": "0.85.1", "hermes": "v0.23.4",
 }
 LATEST = "latest"
-# Beside them, two kinds of agent named by shape, never imported or run to check: an agent of the public ACP registry,
-# which Harbor installs and runs (`acp:<id>`, `@<version>` to pin it), and a Harbor agent class of one's own
-# (`package.module:Class`), which Harbor imports inside the trial.
+# Beside them, two kinds of agent named by shape: an agent of the public ACP registry, which Harbor installs and runs
+# (`acp:<id>`, `@<version>` to pin it), and a Harbor agent class of one's own (`package.module:Class`), which is imported
+# (by `openarena.harbor.own_class`) only once the operator allows its module (`AGENT_MODULES`), and never to run it here.
 ACP_AGENT = re.compile(r"^acp:[a-z0-9][a-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._+-]*)?$")
 AGENT_CLASS = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*:[A-Za-z_]\w*$")
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

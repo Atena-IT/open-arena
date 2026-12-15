@@ -153,8 +153,10 @@ def _unit_price(model: str) -> tuple[float, float] | None:
     return _PRICES[model]
 
 
-def _priced(model: str | None, tokens_in: int | None, tokens_out: int | None) -> float | None:
-    """Tokens at the arena's price for `model`, or None when no source has a whole price or a side's tokens are unknown."""
+def token_cost(model: str | None, tokens_in: int | None, tokens_out: int | None) -> float | None:
+    """Tokens at the arena's price for `model`, or None when no source has a whole price or a side's tokens are unknown.
+    `tokens_in` is billed whole at the input rate (the arena's price has no cache rates): an agent that reports its cache reads
+    apart passes the fresh input, a floor, and one that does not passes all it sent."""
     if not model or tokens_in is None or tokens_out is None or not (tokens_in or tokens_out) or not (price := _unit_price(model)):
         return None
     return tokens_in * price[0] + tokens_out * price[1]
@@ -276,7 +278,7 @@ class SweAgent(HarborSweAgent):
         context.n_input_tokens = context.n_input_tokens or (int(sent) if sent is not None else None)
         context.n_output_tokens = context.n_output_tokens or (int(received) if received is not None else None)
         if not context.cost_usd:
-            context.cost_usd = cost if cost else _priced(self.model_name, context.n_input_tokens, context.n_output_tokens)
+            context.cost_usd = cost if cost else token_cost(self.model_name, context.n_input_tokens, context.n_output_tokens)
 
     async def install(self, environment) -> None:
         await super().install(environment)

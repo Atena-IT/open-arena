@@ -112,7 +112,7 @@ from openarena.harbor import (
     final_answer,
     find_trajectory,
     local_limits,
-    option_names,
+    option_fields,
     sandbox_not_installed,
     sandbox_options,
     sandbox_slot,
@@ -586,6 +586,7 @@ def agent_kwargs(agent: str, params: dict[str, Any] | None) -> dict[str, Any]:
 
     from openarena.config.entries import agent_kind
     from openarena.config.model_types import CAPABILITY_FLAGS
+    from openarena.harbor import own_class
 
     # What the framework is told about the model is not a call option: the agent calls the model itself.
     params = {
@@ -596,11 +597,14 @@ def agent_kwargs(agent: str, params: dict[str, Any] | None) -> dict[str, Any]:
     if not params:
         return {}
     if agent_kind(agent) == "class":
-        # Never imported outside the trial: what it takes is unknown, so it gets none of the model's settings.
-        log.warning("Harbor agent %r is a class of its own; running without the model's %s.", agent, ", ".join(sorted(params)))
-        return {}
-    options = AgentFactory.get_agent_class(AgentName.ACP if agent_kind(agent) == "acp" else AgentName(agent)).options_model
-    fields = option_names(options)
+        # Imported only once the operator allows its module: what it takes is its `options_model`, as for a built-in agent.
+        if (cls := own_class(agent)) is None:
+            log.warning("Harbor agent %r is a class of its own; running without the model's %s.", agent, ", ".join(sorted(params)))
+            return {}
+    else:
+        cls = AgentFactory.get_agent_class(AgentName.ACP if agent_kind(agent) == "acp" else AgentName(agent))
+    options = cls.options_model
+    fields = option_fields(agent, cls)
     kwargs: dict[str, Any] = {}
     for key, value in params.items():
         if key in fields:
