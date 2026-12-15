@@ -114,7 +114,7 @@ class CliAdapter(BaseInstalledAgent):
         self.route()
         wanted = self.version() or self.VERSION
         found = await self.exec_as_agent(environment, command=f"(\n{self.CHECK}\n) 2>/dev/null || true")
-        if (found.stdout or "").strip() == wanted:
+        if self.parse_version(found.stdout or "") == wanted:
             self.logger.debug(f"{self.NAME} {wanted} is in the image: its install is skipped")
             return
         if self.DEPENDENCIES:
@@ -125,10 +125,14 @@ class CliAdapter(BaseInstalledAgent):
     async def run(self, instruction: str, environment, context: AgentContext) -> None:
         self.instruction = instruction
         logs = str(self.environment_logs_dir)
+        model = self.model_env(*self.route())
+        # A dataset's `agent_env` is applied on top of this environment: it must not swap the model the cell is recorded under.
+        if clash := sorted(self.extra_env.keys() & model.keys()):
+            raise ValueError(f"The dataset's agent_env sets {', '.join(clash)}, which {self.NAME} takes from the model under test")
         env = {
             **self.ENV,
             **self.resolve_env_vars(),
-            **self.model_env(*self.route()),
+            **model,
             INSTRUCTION_ENV: instruction,
             LOGS_ENV: logs,
             OUTPUT_ENV: f"{logs}/{self.OUTPUT}",
@@ -147,7 +151,9 @@ class CliAdapter(BaseInstalledAgent):
         except Exception:  # noqa: BLE001 - the adapter's parser is its author's
             self.logger.exception(f"{self.NAME}: its output could not be read as a trajectory")
             return
-        if trajectory is None:
+        if not isinstance(trajectory, Trajectory):
+            if trajectory is not None:
+                self.logger.error(f"{self.NAME}: parse returned {type(trajectory).__name__}, not a Trajectory")
             return
         if (metrics := trajectory.final_metrics) is not None:
             prompt, completion = (
@@ -161,8 +167,7 @@ class CliAdapter(BaseInstalledAgent):
                     context.n_cache_tokens,
                 ) = prompt, completion, metrics.total_cached_tokens or 0
                 # A reported 0 is priced again, as SweAgent's: a harness that asks litellm writes 0 for an id it has no price for.
-                priced = metrics.total_cost_usd or token_cost(self.model_name, prompt, completion)
-                metrics.total_cost_usd = metrics.total_cost_usd if priced is None else priced
+                metrics.total_cost_usd = metrics.total_cost_usd or token_cost(self.model_name, prompt, completion)
             context.cost_usd = metrics.total_cost_usd
         # After the cost, so that a trial cut short (`cut_usage` reads `final_metrics`) finds it in the file too.
         (logs / "trajectory.json").write_text(json.dumps(trajectory.to_json_dict(), indent=2), encoding="utf-8")

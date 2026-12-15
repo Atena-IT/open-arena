@@ -128,7 +128,7 @@ def test_the_install_is_skipped_when_the_image_has_the_version_and_runs_as_root_
 def test_the_instruction_and_the_key_travel_in_the_environment_never_in_the_command(tmp_path, ran):
     asyncio.run(Demo(logs_dir=tmp_path, model_name=MODEL).run("Solve $(rm -rf /) it.", None, AgentContext()))
     _, command, env = ran.log[-1]
-    assert "Solve" not in command and "sk-or-test" not in command and f'"${INSTRUCTION_ENV}"' in command
+    assert "Solve" not in command and "sk-or-test" in env.values() and f'"${INSTRUCTION_ENV}"' in command
     assert env[INSTRUCTION_ENV] == "Solve $(rm -rf /) it."
     assert (
         env["DEMO_PROVIDER"],
@@ -270,6 +270,8 @@ def test_the_engine_describes_a_class_of_its_own_once_its_module_is_allowed(monk
     assert "calls only anthropic, openrouter models" in agent_problem(DEMO, "openai/gpt-4o", public)
     assert "needs a `provider/model` id" in agent_problem(DEMO, "gpt-4o", public)
     assert "no-network environment forbids" in agent_problem(DEMO, MODEL, EnvironmentSpec(docker_image="x", network_mode="no-network"))
+    # No MCP client: Harbor would refuse every trial of an environment that has servers.
+    assert "no MCP client" in agent_problem(DEMO, MODEL, EnvironmentSpec(docker_image="x", mcp_servers=["search"]))
     # The model's params reach it; a value it does not accept is dropped with a warning, not the trial.
     assert agent_kwargs(DEMO, {"reasoning_effort": "high"}) == {"reasoning_effort": "high"}
     with caplog.at_level(logging.WARNING):
@@ -279,3 +281,20 @@ def test_the_engine_describes_a_class_of_its_own_once_its_module_is_allowed(monk
     assert agent_info(PLAIN)["params"] == [] and agent_kwargs(PLAIN, {"reasoning_effort": "high"}) == {}
     # A module that does not import is as good as one that is not allowed.
     assert agent_info("test_harbor_cli_adapter:Missing")["runs"] is None
+
+
+def test_a_dataset_cannot_swap_the_model_the_harness_runs(tmp_path, ran):
+    demo = Demo(logs_dir=tmp_path, model_name=MODEL, extra_env={"DEMO_MODEL": "other/model"})
+    with pytest.raises(ValueError, match="agent_env sets DEMO_MODEL"):
+        asyncio.run(demo.run("x", None, AgentContext()))
+
+
+def test_a_parser_that_returns_a_wrong_type_costs_the_trial_nothing(tmp_path, caplog):
+    class Wrong(Demo):
+        def parse(self, events, instruction):
+            return {"not": "a trajectory"}
+
+    (tmp_path / "out.jsonl").write_text("{}\n", encoding="utf-8")
+    with caplog.at_level(logging.ERROR):
+        Wrong(logs_dir=tmp_path, model_name=MODEL).populate_context_post_run(AgentContext())
+    assert "not a Trajectory" in caplog.text and not (tmp_path / "trajectory.json").exists()
