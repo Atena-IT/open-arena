@@ -163,4 +163,7 @@ class CliAdapter(BaseInstalledAgent):
                 metrics.total_cost_usd = metrics.total_cost_usd or token_cost(self.model_name, prompt, completion)
             context.cost_usd = metrics.total_cost_usd
         # After the cost, so that a trial cut short (`cut_usage` reads `final_metrics`) finds it in the file too.
-        (logs / "trajectory.json").write_text(json.dumps(trajectory.to_json_dict(), indent=2), encoding="utf-8")
+        try:
+            (logs / "trajectory.json").write_text(json.dumps(trajectory.to_json_dict(), indent=2), encoding="utf-8")
+        except OSError:  # the usage is already in the context: an unwritable log folder must not cost the trial its score
+            self.logger.exception(f"{self.NAME}: its trajectory could not be written")

@@ -487,7 +487,8 @@ def mcp_agents() -> list[str]:
 def mcp_problem(agent: str, servers: bool) -> str | None:
     """Why `agent` cannot be given an environment that has MCP servers (`servers`), as one sentence, or None."""
     if servers and (agent in PROMPT_ONLY_AGENTS or ((cls := own_class(agent)) is not None and not cls.capabilities.mcp_servers)):
-        return f"Harbor agent {agent!r} has no MCP client (it only lists the environment's MCP servers in its prompt); use one of {', '.join(mcp_agents())}, or remove `mcp_servers:` from the environment"
+        listed = " (it only lists the environment's MCP servers in its prompt)" if agent in PROMPT_ONLY_AGENTS else ""
+        return f"Harbor agent {agent!r} has no MCP client{listed}; use one of {', '.join(mcp_agents())}, or remove `mcp_servers:` from the environment"
     return None
 
 
