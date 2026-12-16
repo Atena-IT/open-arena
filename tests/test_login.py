@@ -170,7 +170,7 @@ def platform(tmp_path, monkeypatch, vault):
     slept = []
     monkeypatch.setattr(login.time, "sleep", slept.append)
     monkeypatch.setattr("openarena.cli.main.webbrowser.open", lambda _: True)
-    for variable in (login.ENV_URL, login.ENV_TOKEN):
+    for variable in (login.ENV_URL, login.ENV_API_KEY):
         monkeypatch.delenv(variable, raising=False)
     # A stand-in on this machine is reached directly, whatever proxy the environment names.
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
@@ -281,7 +281,7 @@ def test_the_environment_wins_over_the_saved_sign_in(platform, monkeypatch):
     url, _ = platform
     login.save(login.Credentials("http://127.0.0.1:1", "arena_old"))
     monkeypatch.setenv(login.ENV_URL, url + "/")
-    monkeypatch.setenv(login.ENV_TOKEN, SECRET)
+    monkeypatch.setenv(login.ENV_API_KEY, SECRET)
     assert (login.current().url, login.current().token) == (url, SECRET)
     assert run("whoami").exit_code == 0
 
@@ -483,14 +483,14 @@ def test_the_environment_token_wins_without_the_keyring_being_asked(platform, va
     login.save(login.Credentials("http://127.0.0.1:1", "arena_333333333333_saved"))
     reads = vault.reads
     monkeypatch.setenv(login.ENV_URL, url)
-    monkeypatch.setenv(login.ENV_TOKEN, SECRET)
+    monkeypatch.setenv(login.ENV_API_KEY, SECRET)
     assert login.current().token == SECRET and vault.reads == reads
 
 
 def test_the_environment_token_alone_goes_to_the_saved_address(platform, monkeypatch):
     url, _ = platform
     login.save(login.Credentials(url, "arena_333333333333_saved"))
-    monkeypatch.setenv(login.ENV_TOKEN, SECRET)
+    monkeypatch.setenv(login.ENV_API_KEY, SECRET)
     assert (login.current().url, login.current().token) == (url, SECRET)
     assert run("whoami").exit_code == 0 and Platform.seen[-1][2] == f"Bearer {SECRET}"
 
@@ -498,7 +498,7 @@ def test_the_environment_token_alone_goes_to_the_saved_address(platform, monkeyp
 def test_the_environment_token_with_no_address_says_so_and_never_falls_back_to_the_saved_one(
     platform, monkeypatch
 ):
-    monkeypatch.setenv(login.ENV_TOKEN, SECRET)
+    monkeypatch.setenv(login.ENV_API_KEY, SECRET)
     result = run("whoami")
     assert result.exit_code == 1 and login.ENV_URL in result.output and Platform.seen == []
 

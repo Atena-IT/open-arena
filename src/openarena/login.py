@@ -2,18 +2,18 @@
 
 """Signing in to an Open Arena platform from a terminal: `openarena login`, `whoami` and `logout`.
 
-The platform hands a terminal an access token the way `gh auth login` does (device sign-in, RFC 8628): the CLI
+The platform hands a terminal an API key the way `gh auth login` does (device sign-in, RFC 8628): the CLI
 asks the platform for a short code, the person types that code in the platform's web app, signed in, and the
-CLI, polling meanwhile, is given the token once. Nothing is copied by hand. The token acts as that person in
+CLI, polling meanwhile, is given the key once. Nothing is copied by hand. The key acts as that person in
 the organisation they approved it in, with the permissions they hold there, for 90 days unless they said
 otherwise; it never carries an admin role.
 
-The token is kept in the operating system's keyring (macOS Keychain, Windows Credential Manager, Secret
+The API key is kept in the operating system's keyring (macOS Keychain, Windows Credential Manager, Secret
 Service) when there is one; the rest of the sign-in (address, expiry, who) is `credentials.json` under the
-user's config folder (`click.get_app_dir`, mode 0600). Without a keyring the token goes in that file too, with
-one warning, and a file written by an older version, token and all, keeps working. `ARENA_TOKEN` in the
-environment (with `ARENA_URL`, or the saved address) wins over all of it, for CI. A token past its expiry is
-refused before any call, and one within a week of it is warned about. The token is sent only to the address
+user's config folder (`click.get_app_dir`, mode 0600). Without a keyring the key goes in that file too, with
+one warning, and a file written by an older version, key and all, keeps working. `OPENARENA_API_KEY` in the
+environment (with `OPENARENA_URL`, or the saved address) wins over all of it, for CI. A key past its expiry is
+refused before any call, and one within a week of it is warned about. The key is sent only to the address
 the person named, over https (http only to this machine), and never follows a redirect. Signing in sends
 nothing about a run: this module only proves who you are, for whatever talks to the platform next.
 """
@@ -33,8 +33,8 @@ from pathlib import Path
 
 import click
 
-ENV_URL = "ARENA_URL"
-ENV_TOKEN = "ARENA_TOKEN"
+ENV_URL = "OPENARENA_URL"
+ENV_API_KEY = "OPENARENA_API_KEY"
 TOKEN_PREFIX = "arena_"
 # Seconds a request waits for the platform.
 TIMEOUT = 20
@@ -72,7 +72,7 @@ def clean_url(url: str) -> str:
             f"{url!r} is not an address; write it as https://arena.example.com"
         )
     if parts.scheme == "http" and parts.hostname not in LOOPBACK:
-        raise LoginError(f"{url} would send your token in the clear; use https://")
+        raise LoginError(f"{url} would send your API key in the clear; use https://")
     return url
 
 
@@ -148,7 +148,7 @@ def save(credentials: Credentials) -> str:
         where = "the system keyring"
     else:
         click.echo(
-            f"No system keyring is available, so the token is saved in {path}"
+            f"No system keyring is available, so the API key is saved in {path}"
             + (" (readable by you only)." if os.name == "posix" else "."),
             err=True,
         )
@@ -185,26 +185,26 @@ def _check_expiry(credentials: Credentials) -> None:
     left = expires - datetime.now(UTC)
     if left <= timedelta(0):
         raise LoginError(
-            f"The saved token for {credentials.url} expired on {expires:%Y-%m-%d}. Run `openarena login` again."
+            f"The saved API key for {credentials.url} expired on {expires:%Y-%m-%d}. Run `openarena login` again."
         )
     if left <= EXPIRY_WARNING and not _warned_of_expiry:
         _warned_of_expiry = True
         click.echo(
-            f"The saved token for {credentials.url} expires on {expires:%Y-%m-%d}; run `openarena login` again soon.",
+            f"The saved API key for {credentials.url} expires on {expires:%Y-%m-%d}; run `openarena login` again soon.",
             err=True,
         )
 
 
 def current() -> Credentials | None:
-    """The sign-in in force: `ARENA_TOKEN` when set (with `ARENA_URL`, else the saved address), else the saved one.
+    """The sign-in in force: `OPENARENA_API_KEY` when set (with `OPENARENA_URL`, else the saved address), else the saved one.
 
     A saved token past its expiry is a `LoginError`; one near it is warned about."""
-    token = os.environ.get(ENV_TOKEN)
+    token = os.environ.get(ENV_API_KEY)
     if token:
         url = os.environ.get(ENV_URL) or _read_file().get("url")
         if not isinstance(url, str) or not url:
             raise LoginError(
-                f"{ENV_TOKEN} is set but there is no platform address: set {ENV_URL}, or run `openarena login`."
+                f"{ENV_API_KEY} is set but there is no platform address: set {ENV_URL}, or run `openarena login`."
             )
         return Credentials(url=clean_url(url), token=token)
     saved = load()
@@ -319,7 +319,7 @@ def who(credentials: Credentials) -> dict:
     )
     if status == 401:
         raise LoginError(
-            f"{credentials.url} no longer accepts this token ({_detail(answer, status)}). Run `openarena login`."
+            f"{credentials.url} no longer accepts this API key ({_detail(answer, status)}). Run `openarena login`."
         )
     if status != 200 or not isinstance(answer, dict) or "tenant" not in answer:
         raise LoginError(
@@ -337,7 +337,7 @@ def revoke(credentials: Credentials) -> None:
     """Revoke the token on the platform, so a copy of the file is worth nothing; a `LoginError` when it did not go through."""
     if not credentials.token.startswith(TOKEN_PREFIX):
         raise LoginError(
-            "This is not an access token (arena_...), so there is nothing to revoke."
+            "This is not an API key (arena_...), so there is nothing to revoke."
         )
     # A token ends its own sign-in through `/self`, which needs no permission: a device token has no role, so
     # an admin's holds `tokens.make` only if the matrix gave it. A platform without `/self` answers it as a token id.
@@ -355,7 +355,7 @@ def revoke(credentials: Credentials) -> None:
     # Already gone (expired, or revoked from the Profile) is what revoking wanted.
     if status not in (204, 401, 404):
         raise LoginError(
-            f"{credentials.url} did not revoke the token {token_id(credentials)} ({_detail(answer, status)})."
+            f"{credentials.url} did not revoke the API key {token_id(credentials)} ({_detail(answer, status)})."
         )
 
 

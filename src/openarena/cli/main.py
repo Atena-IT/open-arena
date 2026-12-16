@@ -48,8 +48,8 @@ every `result.json` under the state dir, newest first per cell, and prints
 the ranking the leaderboard page shows (`src/leaderboard.py`).
 
 `login` signs this terminal in to an Open Arena platform: it prints a code, the person types it in the
-platform's web app, and the terminal is handed an access token (`login.py`). `whoami` says who that is;
-`logout` revokes the token and forgets it.
+platform's web app, and the terminal is handed an API key (`login.py`). `whoami` says who that is;
+`logout` revokes the key and forgets it.
 
 Run it as a tool (`uv tool install open-arena`), or with `uv run` in this project:
 
@@ -603,11 +603,11 @@ def leaderboards_run(name: str, configs: Path, state_dir: Path, no_eol: bool, js
 
 
 @cli.command("login")
-@click.option("--url", envvar="ARENA_URL", help="The platform's web app, e.g. https://arena.example.com [default: the last one signed in to].")
-@click.option("--name", help="What the token is called on the platform [default: openarena on <this host>].")
+@click.option("--url", envvar="OPENARENA_URL", help="The platform's web app, e.g. https://arena.example.com [default: the last one signed in to].")
+@click.option("--name", help="What the API key is called on the platform [default: openarena on <this host>].")
 @click.option("--no-browser", is_flag=True, help="Print the address to open instead of opening it.")
 def login_command(url: str | None, name: str | None, no_browser: bool) -> None:
-    """Sign in to an Open Arena platform: type a code in its web app, and this terminal is handed an access token."""
+    """Sign in to an Open Arena platform: type a code in its web app, and this terminal is handed an API key."""
     saved = signin.load()
     try:
         url = signin.clean_url(url or (saved.url if saved else None) or click.prompt("The platform's web app address"))
@@ -625,7 +625,7 @@ def login_command(url: str | None, name: str | None, no_browser: bool) -> None:
     organisation = (token.get("tenant") or {}).get("slug")
     where = signin.save(signin.Credentials(url, token["secret"], token.get("expires_at"), who, organisation))
     console.print(f"Signed in to [bold]{escape(url)}[/] as {escape(who or 'you')} in {escape(organisation or 'the arena')}.")
-    console.print(f"The token is in {escape(str(where))}; `openarena logout` revokes it.")
+    console.print(f"The API key is in {escape(str(where))}; `openarena logout` revokes it.")
     # Signing in again replaces the token on this machine: the one it replaces is no use to anyone.
     if saved and saved.url == url and saved.token != token["secret"]:
         try:
@@ -647,13 +647,13 @@ def whoami_command() -> None:
     name = me.get("name") or me["actor"]["label"]
     console.print(f"[bold]{escape(name)}[/] ({escape(me.get('email') or 'no email')}) in [bold]{escape(me['tenant']['slug'])}[/] on {escape(credentials.url)}")
     if credentials.expires_at:
-        console.print(f"The token expires {escape(credentials.expires_at)}.")
+        console.print(f"The API key expires {escape(credentials.expires_at)}.")
 
 
 @cli.command("logout")
-@click.option("--force", is_flag=True, help="Forget the sign-in here even when the platform could not revoke the token.")
+@click.option("--force", is_flag=True, help="Forget the sign-in here even when the platform could not revoke the API key.")
 def logout_command(force: bool) -> None:
-    """Revoke the saved token on the platform and forget it."""
+    """Revoke the saved API key on the platform and forget it."""
     saved = signin.load()
     if saved is None:
         console.print("Not signed in.")
@@ -666,11 +666,11 @@ def logout_command(force: bool) -> None:
             raise click.ClickException(
                 f"{e} The sign-in is still saved; try again, or `openarena logout --force` to forget it here and revoke it from your Profile on the platform."
             ) from None
-        console.print(f"[yellow]{escape(str(e))} Forgotten here anyway; revoke the token from your Profile on the platform.[/]")
+        console.print(f"[yellow]{escape(str(e))} Forgotten here anyway; revoke the API key from your Profile on the platform.[/]")
     signin.delete_saved()
     console.print("Signed out.")
-    if os.environ.get(signin.ENV_TOKEN):
-        console.print(f"[yellow]{signin.ENV_TOKEN} is still set in this shell.[/]")
+    if os.environ.get(signin.ENV_API_KEY):
+        console.print(f"[yellow]{signin.ENV_API_KEY} is still set in this shell.[/]")
 
 
 if __name__ == "__main__":

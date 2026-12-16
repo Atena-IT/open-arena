@@ -23,7 +23,7 @@ dataset out, ranked on leaderboards. A uv project, Python 3.12+.
   the ones reading a platform share), `rewards/` the reward catalog and the
   engine's own rewards, `leaderboard.py` gathers and ranks.
 - `src/openarena/login.py` is `login`, `whoami` and `logout`: a device sign-in to an Open Arena
-  platform, the token kept in the system keyring, or in the user's config folder when there is none.
+  platform, the API key kept in the system keyring, or in the user's config folder when there is none.
 - `src/openarena/cli/` is the `openarena` command; `templates/default/` is what
   `openarena init` writes, and `src/openarena/skills/` the Agent Skills it
   copies into a workspace.

@@ -135,13 +135,13 @@ report the reason as an error.
 ## Check it
 
 Validate against the arena before handing the file over. With access to the
-arena's platform (`ARENA_URL` is the address of its web app, which serves the
-API under `/api`; `ARENA_TOKEN` is an access token, from `openarena login` or the
+arena's platform (`OPENARENA_URL` is the address of its web app, which serves the
+API under `/api`; `OPENARENA_API_KEY` is an API key, from `openarena login` or the
 Profile page, needing `leaderboards.view`; the `X-Arena-Workspace` header picks a
 workspace, `default` when absent):
 
 ```bash
-curl -sS -F "file=@out.json" -H "Authorization: Bearer $ARENA_TOKEN" -H "X-Arena-Workspace: ${ARENA_WORKSPACE:-default}" "$ARENA_URL/api/imports/check"
+curl -sS -F "file=@out.json" -H "Authorization: Bearer $OPENARENA_API_KEY" -H "X-Arena-Workspace: ${ARENA_WORKSPACE:-default}" "$OPENARENA_URL/api/imports/check"
 ```
 
 It stores nothing. A 200 answers what it would add (models, datasets, rows),
