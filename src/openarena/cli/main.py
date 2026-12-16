@@ -7,6 +7,7 @@
     openarena evaluations list [--configs DIR]
     openarena evaluations run NAME [--configs DIR] [--state-dir DIR] [--no-cache] [--batch-size N] [--json FILE]
     openarena evaluations run NAME --remote [--dry-run] [--json FILE]
+    openarena runs follow NAME/N [--json FILE]
     openarena leaderboards list [--configs DIR]
     openarena leaderboards run NAME [--configs DIR] [--state-dir DIR] [--no-eol] [--json FILE]
     openarena login [--url URL] [--name NAME] [--scope read|run|manage|full] [--no-browser]
@@ -46,7 +47,7 @@ that folder, so running NAME again resumes where it stopped, unless
 `evaluations run NAME --remote` runs the evaluation saved under NAME on the platform `login` signed in to,
 with the platform's own models, datasets and keys (`remote.py`): it prints the run's id and its page there,
 follows the run until it ends and prints the same results. `--dry-run` prints the plan and queues nothing.
-Ctrl-C stops following, never the run.
+Ctrl-C stops following, never the run, and `runs follow NAME/N` follows it again.
 
 `leaderboards run` reads the leaderboard saved as NAME (`leaderboards.yaml`:
 a scope of datasets and models, and each metric's share of the score) over
@@ -69,6 +70,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import timedelta
 import shutil
 import socket
 import webbrowser
@@ -538,7 +540,19 @@ def _remote_progress(event: dict) -> None:
     if kind == "run_queued":
         said = "Already queued by an earlier try of this command" if event["replayed"] else "Queued"
         console.print(f"{said}: [bold]{escape(event['id'])}[/] at {escape(event['link'])}", soft_wrap=True)
-        console.print("Following it. Ctrl-C stops following, not the run.")
+        console.print(f"Following it. Ctrl-C stops following, not the run: `openarena runs follow {escape(event['id'])}` follows it again.", soft_wrap=True)
+    elif kind == "run_following":
+        console.print(f"Following [bold]{escape(event['id'])}[/] at {escape(event['link'])}. Ctrl-C stops following, not the run.", soft_wrap=True)
+    elif kind == "key_reused":
+        console.print("[yellow]The last try of this command got no answer from the platform. Asking again with the same key, so it makes at most one run.[/]", soft_wrap=True)
+    elif kind == "connection_lost":
+        again = f"trying again ({event['attempt']}/{event['of']})"
+        if event["attempt"] == 1:
+            console.print(f"[yellow]Connection to the platform lost ({escape(event['why'])}), {again}. The run goes on there.[/]", soft_wrap=True)
+        else:
+            console.print(f"[yellow]Still no answer, {again}.[/]")
+    elif kind == "connection_back":
+        console.print("[green]Connection to the platform is back.[/]")
     elif kind == "cell_start":
         console.print(f"  {cell} running…")
     elif kind == "cell_end":
@@ -586,8 +600,20 @@ def _plan(plan: dict) -> None:
     console.print(line, soft_wrap=True)
 
 
-def _run_remote(name: str, *, dry_run: bool, json_out: Path | None) -> None:
-    """`evaluations run --remote`: the credentials `whoami` uses, the run on the platform, the results as a local run prints them."""
+def _warn_expiry(credentials: signin.Credentials) -> None:
+    """A saved API key that expires within a day is warned about before a run starts: it may not outlast the run."""
+    when = signin.expires_within(credentials, timedelta(hours=24))
+    if when:
+        console.print(
+            f"[yellow]This API key expires {when:%Y-%m-%d %H:%M} UTC: a run that outlasts it cannot be followed. "
+            "Sign in again with `openarena login` first, or follow the run later with `openarena runs follow`.[/]",
+            soft_wrap=True,
+        )
+
+
+def _on_platform(action):
+    """`(remote, what action(remote) returns)`, for the signed-in platform: its refusals and failures as one `Error:` line
+    (exit 1), Ctrl-C as what is left to do about the run (exit 130)."""
     from openarena.executors import Refused
     from openarena.remote import RemoteExecutor
 
@@ -596,23 +622,54 @@ def _run_remote(name: str, *, dry_run: bool, json_out: Path | None) -> None:
         credentials = signin.current()
         if credentials is None:
             raise click.ClickException("not signed in; run `openarena login`")
+        _warn_expiry(credentials)
         remote = RemoteExecutor(credentials)
-        if dry_run:
-            plan = remote.plan(name)
-            _plan(plan)
-            if json_out is not None:
-                _write_json(json_out, plan)
-            return
-        result = remote.run(name, on_event=_remote_progress)
+        return remote, action(remote)
     except (Refused, signin.LoginError) as e:
         raise click.ClickException(str(e)) from None
     except KeyboardInterrupt:
         console.print()
         if remote is not None and remote.link:
-            console.print(f"Stopped following. The run is not stopped: it goes on at {escape(remote.link)}. Open it to look again; running this command again would start another run.", soft_wrap=True)
-        elif remote is not None:
-            console.print(f"Stopped before the platform answered, so a run may have been queued: look at {escape(remote.credentials.url)}/evaluations.", soft_wrap=True)
+            console.print(
+                f"Stopped following. The run is not stopped: it goes on at {escape(remote.link)}. Follow it again with "
+                f"{escape(remote.again)}, or open that page; running `evaluations run` again would start another run.",
+                soft_wrap=True,
+            )
+        elif remote is not None and remote.unconfirmed:
+            console.print(
+                "Stopped before the platform answered, so a run may have been queued. Run the same command again within "
+                "15 minutes: it asks again with the same key, so you get that run, never a second one.",
+                soft_wrap=True,
+            )
         raise SystemExit(130) from None
+
+
+def _run_remote(name: str, *, dry_run: bool, json_out: Path | None) -> None:
+    """`evaluations run --remote`: the credentials `whoami` uses, the run on the platform, the results as a local run prints them."""
+    if dry_run:
+        _, plan = _on_platform(lambda remote: remote.plan(name))
+        _plan(plan)
+        if json_out is not None:
+            _write_json(json_out, plan)
+        return
+    remote, result = _on_platform(lambda remote: remote.run(name, on_event=_remote_progress))
+    _finish(result, json_out, remote.unfinished)
+
+
+@cli.group("runs")
+def runs() -> None:
+    """Runs on the platform you signed in to."""
+
+
+@runs.command("follow")
+@click.argument("run", metavar="NAME/N")
+@click.option("--json", "json_out", type=click.Path(dir_okay=False, path_type=Path), help="Also write the result as JSON.")
+def runs_follow(run: str, json_out: Path | None) -> None:
+    """Follow the run NAME/N on the platform until it ends, as `evaluations run --remote` does (a finished one prints its results)."""
+    name, _, number = run.rpartition("/")
+    if not name or not number.isdigit() or int(number) < 1:
+        raise click.UsageError(f"{run!r} is not a run: write it as NAME/N, like smoke/3 (the platform prints it when it queues one).")
+    remote, result = _on_platform(lambda remote: remote.follow(name, int(number), on_event=_remote_progress))
     _finish(result, json_out, remote.unfinished)
 
 

@@ -20,6 +20,12 @@ change the configuration or the API.
   as it finishes, and the same tables as a local run, and exits 1 when a cell failed. `--dry-run` prints the plan and
   its estimated cost and queues nothing. A request lost on the way is sent again with the same `Idempotency-Key`, so
   it never makes two runs, and Ctrl-C stops following, not the run.
+- `openarena runs follow NAME/N` follows a run on the platform again, from any terminal, and every message that
+  stops following names it. A `--remote` command whose request got no answer is remembered for 15 minutes, so the same
+  command run again gets the run the first try made (if any) instead of a second one; a platform that goes away while
+  a run is followed (a redeploy) is waited for about five minutes, with a line when the connection drops and when it
+  is back; and a network failure, an offline page, a 401, 403, 404 or redirect on the way is said in a plain sentence
+  with what to do (`docs/cli.md`, When something goes wrong).
 
 ### Fixed
 

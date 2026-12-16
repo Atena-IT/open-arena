@@ -26,6 +26,7 @@ From a checkout of the library, prefix it with `uv run`:
 | [`openarena login`](#signing-in-to-a-platform) | signs this terminal in to an Open Arena platform | the platform | the system keyring, the user's config folder |
 | [`openarena whoami`](#signing-in-to-a-platform) | says who the terminal is signed in as | the platform | nothing |
 | [`openarena logout`](#signing-in-to-a-platform) | revokes the API key and forgets it | the system keyring, the user's config folder | the platform, the system keyring, the user's config folder |
+| [`openarena runs follow`](#following-a-run-again) | follows a run on the platform again, from its `NAME/N` | the platform | nothing, unless `--json` |
 | [`openarena keys list`](#your-api-keys) | lists your API keys on the platform | the platform | nothing |
 | [`openarena keys revoke`](#your-api-keys) | revokes one of them | the platform | the platform |
 
@@ -75,9 +76,9 @@ that uses it, and goes after the command (`openarena evaluations run smoke
 | code | when |
 |---|---|
 | `0` | the command did what it was asked. For `check`: no error (warnings are allowed). For `evaluations run`: the sweep finished and every cell gave a score (a 0 included) |
-| `1` | an error the command reports as `Error: ...`: no configs folder, an unknown evaluation or leaderboard name, files in the way of `init`, no finished runs to rank, an invalid evaluation config, a `${NAME}` whose variable is not set, a leaderboard entry that does not validate. Also `evaluations run` when a cell ended `FAILED` or `INVALID`, `check` finding at least one error, a crash inside a run (a traceback), and an interrupt (Ctrl-C prints `Aborted!`) |
+| `1` | an error the command reports as `Error: ...`: no configs folder, an unknown evaluation or leaderboard name, files in the way of `init`, no finished runs to rank, an invalid evaluation config, a `${NAME}` whose variable is not set, a leaderboard entry that does not validate. Also `evaluations run` when a cell ended `FAILED` or `INVALID` (and `--remote` or `runs follow` when the run failed, was cancelled, or could not be reached or read: [When something goes wrong](#when-something-goes-wrong)), `check` finding at least one error, a crash inside a run (a traceback), and an interrupt (Ctrl-C prints `Aborted!`) |
 | `2` | a usage error, found before anything runs: an unknown command or option, a missing `NAME`, `--batch-size 0`, an unknown `--template`, `--dry-run` without `--remote` |
-| `130` | `evaluations run --remote` after Ctrl-C: it stopped following, the run on the platform goes on |
+| `130` | `evaluations run --remote` or `runs follow` after Ctrl-C: it stopped following, the run on the platform goes on |
 
 !!! warning "A run that exits 1 still wrote its results"
     `openarena evaluations run` runs every cell, whatever fails. A cell that
@@ -341,20 +342,74 @@ platform, then each cell as it starts, finishes (with its reward) or fails (with
 run, and writes `--json FILE` if asked. It exits 1 when a cell failed, or the run failed or was cancelled, as a local
 run does.
 
-**Ctrl-C stops following, never the run**: it goes on at the address printed, and the command exits 130 saying so.
-Running the command again starts another run, so look at the page instead. A request the network lost on the way is sent
-again with the same `Idempotency-Key`, so it never makes two runs; a platform that stays unreachable after three tries is
-reported with a reminder to check its page before running again.
+**Ctrl-C stops following, never the run**: it goes on at the address printed, and the command exits 130 saying
+so, and how to follow it again ([below](#following-a-run-again)). Running `evaluations run` again would start another
+run. A key that expires within a day is warned about before the run starts, since a run that outlasts it cannot be
+followed (the run itself does not stop).
+
+**It never makes two runs for one command.** A request the network lost on the way is sent again with the same
+`Idempotency-Key` (three tries, a 500 included). When the platform still has not confirmed the run, the key is kept
+in your user config folder (`pending-runs.json`) for 15 minutes, per platform and evaluation: the same command run
+again asks with that key, so it gets the run the first try made, if there was one, and says so. An answer, of any kind,
+forgets the key.
+
+**Following survives a redeploy.** When the platform stops answering while a run is followed, the command says so once
+(`Connection to the platform lost (...), trying again (1/16)`), once per try after that, and `Connection to the platform
+is back.` when it answers again. It waits about five minutes in all (3 s growing to 30 s between tries) before it gives
+up, saying the run goes on and how to follow it again.
 
 | the platform says | what the command prints |
 |---|---|
-| 401 | that it no longer accepts the API key: `openarena login` again |
+| 401 | that it no longer accepts the API key: `openarena login` again (or replace `OPENARENA_API_KEY` when that is set, since it wins over a saved sign-in) |
 | 403 | its reason, and that the API key may be limited: `openarena whoami` says to what, `openarena login --scope full` makes a key with every permission you have |
 | 404 with no reason of its own | that remote runs are off on that platform |
 | 404 with a reason, 422 | its reason (an unknown evaluation, a model the workspace lacks, a dataset that does not read) |
 | 429 | that the workspace is already running as many evaluations as it allows, and how long to wait (its `Retry-After`) |
 
 Whatever the platform sends is printed without control characters, as one plain line.
+
+##### Following a run again
+
+```shell
+openarena runs follow NAME/N [--json FILE]
+```
+
+Follows the run `NAME/N` on the platform you are signed in to, from any terminal: it prints the cells as they finish
+(those already done at once), then the same tables as a run that was followed from the start, and exits 1 when a cell
+failed, the run failed or it was cancelled. `NAME/N` is what the platform prints when it queues a run
+(`Queued: smoke/3 at ...`), and what every message that stops following names. A finished run prints its results.
+`--json FILE` also writes the result.
+
+##### When something goes wrong
+
+Every row exits 1 (an `Error:` line) unless another code is given; Ctrl-C exits 130.
+
+| situation | what the command says | what to do |
+|---|---|---|
+| not signed in | `` not signed in; run `openarena login` `` | sign in, or set `OPENARENA_API_KEY` and `OPENARENA_URL` |
+| the address does not resolve | `Could not find <host>: the name does not resolve. Check the address (...)` | fix `OPENARENA_URL` or `login --url`, check the network |
+| the connection is refused | `<host> refused the connection. The platform may be down or restarting, or the address or port is wrong` | check the address; try again later |
+| no answer in time | `<host> did not answer in time.` and, for the request that starts a run, that the platform reads the datasets first | try again; the platform or the network is slow |
+| a certificate is not accepted | `The security certificate of <host> was not accepted. Behind a company proxy, point SSL_CERT_FILE at your company's CA bundle` | set `SSL_CERT_FILE`, or fix the address |
+| a proxy refuses | `A proxy between you and the platform refused the connection. Check HTTPS_PROXY and HTTP_PROXY` | fix the proxy settings, or ask for the host to be allowed |
+| the connection is cut off | `The connection to <host> was cut off. The platform may be restarting` | try again in a moment |
+| a web page instead of the API (the platform's offline page, or another site) | `<url> answered with a web page, not the platform's API: the platform is down or being updated.` | wait, or check the address is the web app's |
+| the platform fails (5xx) | `The platform is not answering properly (<url> answered 503): it may be restarting.` | try again later |
+| the request that starts a run gets no answer | `The platform did not confirm the run, which may or may not have been queued. Run the same command again within 15 minutes: it asks again with the same key, so you get that run, never a second one.` | run the same command again |
+| the same command again, after that | `The last try of this command got no answer from the platform. Asking again with the same key, so it makes at most one run.` | nothing: it is following the run |
+| the platform is lost while following | `Connection to the platform lost (...), trying again (1/16). The run goes on there.`, then `Connection to the platform is back.` | nothing; it waits about five minutes |
+| the platform stays lost | `` ... Gave up after about 5 minutes. The run goes on there. Follow it again with `openarena runs follow NAME/N`, or open <page>. `` | `openarena runs follow NAME/N` once it is back |
+| Ctrl-C while following (exit 130) | `` Stopped following. The run is not stopped: it goes on at <page>. Follow it again with `openarena runs follow NAME/N` `` | the same command |
+| Ctrl-C before the platform answered (exit 130) | `Stopped before the platform answered, so a run may have been queued. Run the same command again within 15 minutes` | run the same command again |
+| 401 while following | `` The platform no longer accepts the API key: it expired or was revoked. The run goes on there. Sign in again with `openarena login` ..., then follow it again with `openarena runs follow NAME/N` `` | sign in, then follow |
+| 403 while following | `` The API key may no longer look at this run (...): `openarena whoami` shows its limit. The run goes on there. `` | ask for the permission, or `login --scope full`, then follow |
+| 404 while following | `The platform has no run NAME/N: it was deleted, or the number is wrong. There is nothing to follow.` | check the number on the platform's Evaluations page |
+| a redirect | `<url> redirected to <address>; use that address instead.` | use the address it names |
+| the run failed, or was cancelled | `The run failed: <why>. The log is at <page>` or `The run was cancelled on the platform: <page>` | read the log on the page |
+| the platform restarted under the run and did not resume it | `The platform restarted under the run and has not resumed it; resume it from <page>` | resume it from the page |
+| a cell failed in a run that succeeded | `N cell(s) failed: <model> × <dataset>`, after the tables | read each cell's reason above them |
+| the run is done but its result cannot be read | `` The run is done, but its result could not be read: ... Read it at <page>, or try `openarena runs follow NAME/N` again later. `` | read it on the page, or follow again later |
+| an API key that expires within a day (a warning, not an error) | `This API key expires <date>: a run that outlasts it cannot be followed.` | sign in again first, or follow the run later |
 
 #### Resuming, and when to use `--no-cache`
 

@@ -23,6 +23,8 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -58,7 +60,32 @@ class LoginError(Exception):
 
 
 class Unreachable(LoginError):
-    """The platform did not answer; worth waiting out while a login polls."""
+    """The platform did not answer; worth waiting out while a login polls.
+
+    `kind` says what failed: `dns`, `refused`, `timeout`, `tls`, `proxy`, `reset`, or `other`."""
+
+    def __init__(self, message: str, kind: str = "other") -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+def _kind(error: BaseException) -> str:
+    """What kind of failure `error` (or the reason inside a `URLError`) is, for a sentence that says what to do."""
+    reason = getattr(error, "reason", error)
+    said = str(reason).lower()
+    if isinstance(reason, (TimeoutError, socket.timeout)) or "timed out" in said:
+        return "timeout"
+    if isinstance(reason, ssl.SSLError):
+        return "tls"
+    if isinstance(reason, socket.gaierror):
+        return "dns"
+    if isinstance(reason, ConnectionRefusedError):
+        return "refused"
+    if "tunnel connection failed" in said or "proxy" in said:
+        return "proxy"
+    if isinstance(reason, (ConnectionError, http.client.HTTPException)):
+        return "reset"
+    return "other"
 
 
 @dataclass
@@ -183,6 +210,12 @@ def _expiry(credentials: Credentials) -> datetime | None:
 _warned_of_expiry = False
 
 
+def expires_within(credentials: Credentials, span: timedelta) -> datetime | None:
+    """When the saved API key expires, if that is within `span` from now (or past); else None."""
+    expires = _expiry(credentials)
+    return expires if expires is not None and expires - datetime.now(UTC) <= span else None
+
+
 def _check_expiry(credentials: Credentials) -> None:
     """An expired token is refused, in a sentence; one that expires within a week is warned about, once."""
     global _warned_of_expiry
@@ -303,7 +336,8 @@ def exchange(
         http.client.HTTPException,
     ) as error:
         raise Unreachable(
-            f"Could not reach {url}: {getattr(error, 'reason', error)}"
+            f"Could not reach {url}: {getattr(error, 'reason', error)}",
+            _kind(error),
         ) from None
     try:
         return status, json.loads(raw) if raw else None, got

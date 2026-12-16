@@ -25,7 +25,8 @@ dataset out, ranked on leaderboards. A uv project, Python 3.12+.
 - `src/openarena/executors.py` is where an evaluation runs: an `Executor` takes a name and gives the
   result, `LocalExecutor` is the sweep in this process, which `openarena evaluations run` calls.
 - `src/openarena/remote.py` is `RemoteExecutor`, the `Executor` behind `openarena evaluations run --remote`: it asks
-  a platform to run the saved evaluation (`POST /runs`, one `Idempotency-Key` per run) and follows it.
+  a platform to run the saved evaluation (`POST /runs`, one `Idempotency-Key` per run, remembered when unanswered) and
+  follows it, or follows a run already there (`openarena runs follow`).
 - `src/openarena/login.py` is `login`, `whoami` and `logout`: a device sign-in to an Open Arena
   platform, the API key kept in the system keyring, or in the user's config folder when there is none.
 - `src/openarena/cli/` is the `openarena` command; `templates/default/` is what
