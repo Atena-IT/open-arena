@@ -21,9 +21,8 @@ def _day(value: str | None) -> str:
     return value[:10] if value else "never"
 
 
-def _scope(key: dict) -> str:
-    scopes = key.get("scopes")
-    return "full" if scopes is None else f"{len(scopes)} permissions"
+def _scope(key: dict, named: dict) -> str:
+    return signin.scope_name(key.get("scopes"), named)
 
 
 def _credentials() -> signin.Credentials:
@@ -56,6 +55,8 @@ def list_command(as_json: bool) -> None:
         console.print("No API keys.")
         return
     mine = signin.token_id(credentials)
+    # The platform's names for the scopes, asked once, and only when a key is limited.
+    named = signin.presets(credentials) if any(key.get("scopes") is not None for key in found) else {}
     table = Table(box=None, pad_edge=False)
     for column in ("", "ID", "NAME", "SCOPE", "CREATED", "EXPIRES", "LAST USED"):
         table.add_column(column)
@@ -64,7 +65,7 @@ def list_command(as_json: bool) -> None:
             "*" if key["id"] == mine else "",
             key["id"],
             escape(key["name"]),
-            _scope(key),
+            _scope(key, named),
             _day(key.get("created_at")),
             _day(key.get("expires_at")),
             _day(key.get("last_used_at")),

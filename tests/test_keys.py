@@ -29,7 +29,11 @@ def test_keys_list_shows_the_keys_and_marks_the_one_in_use(platform):
     login.save(login.Credentials(url, SECRET))
     result = run("keys", "list")
     assert result.exit_code == 0, result.output
-    assert Platform.seen == [("GET", "/api/auth/tokens", f"Bearer {SECRET}", {})]
+    # One call for the keys, one for the platform's names of the scopes (a limited key is in the list).
+    assert Platform.seen == [
+        ("GET", "/api/auth/tokens", f"Bearer {SECRET}", {}),
+        ("GET", "/api/auth/scopes", f"Bearer {SECRET}", {}),
+    ]
     mine, other = (
         _row(result.output, "abc123def456"),
         _row(result.output, "0123456789ab"),
@@ -37,7 +41,7 @@ def test_keys_list_shows_the_keys_and_marks_the_one_in_use(platform):
     assert mine.lstrip().startswith("*") and "full" in mine and "2026-12-15" in mine
     assert (
         not other.lstrip().startswith("*")
-        and "2 permissions" in other
+        and " run " in other
         and "never" in other
     )
     assert SECRET not in result.output

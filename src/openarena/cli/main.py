@@ -8,7 +8,7 @@
     openarena evaluations run NAME [--configs DIR] [--state-dir DIR] [--no-cache] [--batch-size N] [--json FILE]
     openarena leaderboards list [--configs DIR]
     openarena leaderboards run NAME [--configs DIR] [--state-dir DIR] [--no-eol] [--json FILE]
-    openarena login [--url URL] [--name NAME] [--no-browser]
+    openarena login [--url URL] [--name NAME] [--scope read|run|manage|full] [--no-browser]
     openarena whoami
     openarena logout [--force]
 
@@ -555,16 +555,31 @@ def leaderboards_run(name: str, configs: Path, state_dir: Path, no_eol: bool, js
         _write_json(json_out, {"leaderboard": {"name": name, **saved}, **ranking})
 
 
+def _print_scope(credentials: signin.Credentials, scopes: list[str] | None) -> None:
+    name = signin.scope_name(scopes, {} if scopes is None else signin.presets(credentials))
+    if name == "full":
+        console.print("The API key has no limit of its own: it may do whatever you may.")
+    else:
+        console.print(f"The API key is limited to [bold]{escape(name)}[/].")
+
+
 @cli.command("login")
 @click.option("--url", envvar="OPENARENA_URL", help="The platform's web app, e.g. https://arena.example.com [default: the last one signed in to].")
 @click.option("--name", help="What the API key is called on the platform [default: openarena on <this host>].")
+@click.option(
+    "--scope",
+    type=click.Choice(signin.SCOPES),
+    default=signin.DEFAULT_SCOPE,
+    show_default=True,
+    help="What to ask the API key be limited to: the person approving decides.",
+)
 @click.option("--no-browser", is_flag=True, help="Print the address to open instead of opening it.")
-def login_command(url: str | None, name: str | None, no_browser: bool) -> None:
+def login_command(url: str | None, name: str | None, scope: str, no_browser: bool) -> None:
     """Sign in to an Open Arena platform: type a code in its web app, and this terminal is handed an API key."""
     saved = signin.load()
     try:
         url = signin.clean_url(url or (saved.url if saved else None) or click.prompt("The platform's web app address"))
-        started = signin.start(url, name or f"openarena on {socket.gethostname()}")
+        started = signin.start(url, name or f"openarena on {socket.gethostname()}", scope)
         code = started["user_code"]
         link = f"{url}/device?code={quote(code)}"
         console.print(f"Open [bold]{escape(link)}[/] and type the code [bold cyan]{escape(code)}[/].")
@@ -579,6 +594,8 @@ def login_command(url: str | None, name: str | None, no_browser: bool) -> None:
     where = signin.save(signin.Credentials(url, token["secret"], token.get("expires_at"), who, organisation))
     console.print(f"Signed in to [bold]{escape(url)}[/] as {escape(who or 'you')} in {escape(organisation or 'the arena')}.")
     console.print(f"The API key is in {escape(str(where))}; `openarena logout` revokes it.")
+    if "scopes" in token:  # a platform before scopes does not say
+        _print_scope(signin.Credentials(url, token["secret"]), token["scopes"])
     # Signing in again replaces the token on this machine: the one it replaces is no use to anyone.
     if saved and saved.url == url and saved.token != token["secret"]:
         try:
@@ -599,6 +616,8 @@ def whoami_command() -> None:
         raise click.ClickException(str(e)) from None
     name = me.get("name") or me["actor"]["label"]
     console.print(f"[bold]{escape(name)}[/] ({escape(me.get('email') or 'no email')}) in [bold]{escape(me['tenant']['slug'])}[/] on {escape(credentials.url)}")
+    if "scopes" in me:  # a platform before scopes does not say
+        _print_scope(credentials, me["scopes"])
     if credentials.expires_at:
         console.print(f"The API key expires {escape(credentials.expires_at)}.")
 
