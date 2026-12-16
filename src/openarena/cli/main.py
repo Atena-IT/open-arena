@@ -227,6 +227,13 @@ def _safe(value) -> str:
     return escape(signin.plain(value))
 
 
+def _value(value) -> str:
+    """A metric value as the table shows it: four decimals for a number, a dash for none, the platform's text otherwise."""
+    if value is None:
+        return "—"
+    return f"{value:.4f}" if isinstance(value, (int, float)) and not isinstance(value, bool) else _safe(value)
+
+
 def _results(result: dict) -> None:
     """One table per dataset: a row per model, a column per metric."""
     metrics = result["meta"]["metrics"]
@@ -238,7 +245,7 @@ def _results(result: dict) -> None:
         for model in result["meta"]["models"]:
             cells = {r["metric"]: r for r in result["rows"] if r["dataset"] == dataset and r["model"] == model}
             values = [cells.get(m, {}).get("value") for m in metrics]
-            table.add_row(_safe(model), *(f"{v:.4f}" if v is not None else "—" for v in values))
+            table.add_row(_safe(model), *(_value(v) for v in values))
         console.print(table)
 
 

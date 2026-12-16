@@ -773,3 +773,12 @@ def test_the_pending_file_is_private_and_a_stored_key_must_be_one_this_code_made
     assert out.exit_code == 0, out.output
     headers = platform.posts()[-1][2]
     assert len(headers["Idempotency-Key"]) == 32 and "X-Evil" not in headers
+
+
+def test_a_result_value_that_is_not_a_number_is_shown_as_text(platform):
+    odd = result()
+    odd["rows"][0]["value"] = "[bold]high\x1b[31m"
+    platform.result = (200, odd)
+    out = invoke()
+    assert out.exit_code == 0, out.output
+    assert "[bold]high[31m" in out.output and "\x1b" not in out.output and "Traceback" not in out.output
