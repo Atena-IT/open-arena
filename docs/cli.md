@@ -349,7 +349,7 @@ followed (the run itself does not stop).
 
 **It never makes two runs for one command.** A request the network lost on the way is sent again with the same
 `Idempotency-Key` (three tries, a 500 included). When the platform still has not confirmed the run, the key is kept
-in your user config folder (`pending-runs.json`) for 15 minutes, per platform and evaluation: the same command run
+in your user config folder (`pending-runs.json`, readable by you only) for 15 minutes, per platform and evaluation: the same command run
 again asks with that key, so it gets the run the first try made, if there was one, and says so. An answer, of any kind,
 forgets the key.
 
@@ -366,7 +366,9 @@ up, saying the run goes on and how to follow it again.
 | 404 with a reason, 422 | its reason (an unknown evaluation, a model the workspace lacks, a dataset that does not read) |
 | 429 | that the workspace is already running as many evaluations as it allows, and how long to wait (its `Retry-After`) |
 
-Whatever the platform sends is printed without control characters, as one plain line.
+Whatever the platform sends is printed without control characters, as one plain line (`--json FILE` holds the
+platform's result as it was sent). An address with a user name or password in it
+(`https://arena.example.com@other.example`) is refused, since the API key is sent to whatever follows the `@`.
 
 ##### Following a run again
 

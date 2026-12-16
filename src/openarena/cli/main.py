@@ -222,18 +222,23 @@ def _progress(event: dict) -> None:
             console.print(f"  [cyan]{model}[/] [red]failed[/]: {escape(str(error))}", soft_wrap=True)
 
 
+def _safe(value) -> str:
+    """Something a platform sent, as it may be printed: one plain line (`login.plain`), no Rich markup."""
+    return escape(signin.plain(value))
+
+
 def _results(result: dict) -> None:
     """One table per dataset: a row per model, a column per metric."""
     metrics = result["meta"]["metrics"]
     for dataset in result["meta"]["datasets"]:
-        table = Table(title=escape(dataset))
+        table = Table(title=_safe(dataset))
         table.add_column("model", style="cyan")
         for metric in metrics:
-            table.add_column(escape(metric), justify="right")
+            table.add_column(_safe(metric), justify="right")
         for model in result["meta"]["models"]:
             cells = {r["metric"]: r for r in result["rows"] if r["dataset"] == dataset and r["model"] == model}
             values = [cells.get(m, {}).get("value") for m in metrics]
-            table.add_row(escape(model), *(f"{v:.4f}" if v is not None else "—" for v in values))
+            table.add_row(_safe(model), *(f"{v:.4f}" if v is not None else "—" for v in values))
         console.print(table)
 
 
@@ -245,7 +250,7 @@ def _finish(result: dict, json_out: Path | None, unfinished: list[tuple[str, str
     # The scores are written either way; a cell that gave none makes the run fail, so a script or CI sees it.
     failed = sorted({(r["model"], r["dataset"]) for r in result["rows"] if str(r.get("status")) in ("FAILED", "INVALID")} | set(unfinished))
     if failed:
-        console.print(f"[red]{len(failed)} cell(s) failed[/]: " + ", ".join(escape(f"{m} × {d}") for m, d in failed))
+        console.print(f"[red]{len(failed)} cell(s) failed[/]: " + ", ".join(_safe(f"{m} × {d}") for m, d in failed))
         raise SystemExit(1)
 
 
@@ -569,15 +574,15 @@ def _price(value) -> str:
 def _plan(plan: dict) -> None:
     """The platform's dry run: what would be run, what each name calls, and what it would cost."""
     where = "the evaluation saved there" if plan.get("source") == "saved" else "the request"
-    console.print(f"Would run [bold]{escape(str(plan.get('evaluation', '')))}[/] ({where}): {plan.get('cells', '?')} cell(s). Nothing was queued.")
+    console.print(f"Would run [bold]{_safe(plan.get('evaluation', ''))}[/] ({where}): {_safe(plan.get('cells', '?'))} cell(s). Nothing was queued.")
     models = Table(title="models")
     for column in ("name", "model id", "type", "input $/M tokens", "output $/M tokens"):
         models.add_column(column)
     for m in plan.get("models") or []:
         models.add_row(
-            escape(str(m.get("name", ""))),
-            escape(str(m.get("model_id") or "—")),
-            escape(str(m.get("type") or "—")),
+            _safe(m.get("name", "")),
+            _safe(m.get("model_id") or "—"),
+            _safe(m.get("type") or "—"),
             _price(m.get("input_price")),
             _price(m.get("output_price")),
         )
@@ -586,15 +591,15 @@ def _plan(plan: dict) -> None:
     for column in ("name", "type", "rows", "reward"):
         datasets.add_column(column)
     for d in plan.get("datasets") or []:
-        datasets.add_row(escape(str(d.get("name", ""))), escape(str(d.get("type", ""))), str(d.get("rows") if d.get("rows") is not None else "—"), escape(str(d.get("reward") or "—")))
+        datasets.add_row(_safe(d.get("name", "")), _safe(d.get("type", "")), _safe(d.get("rows") if d.get("rows") is not None else "—"), _safe(d.get("reward") or "—"))
     console.print(datasets)
     if plan.get("harnesses"):
-        console.print("Harnesses: " + escape(", ".join(map(str, plan["harnesses"]))))
+        console.print("Harnesses: " + _safe(", ".join(map(str, plan["harnesses"]))))
     estimate = plan.get("estimate") or {}
     usd, unknown = estimate.get("usd"), len(estimate.get("unknown_cells") or [])
     line = f"Estimated cost: ${usd:.4f}" if isinstance(usd, (int, float)) else "Estimated cost: unknown"
     if estimate.get("basis"):
-        line += f" ({escape(str(estimate['basis']))})"
+        line += f" ({_safe(estimate['basis'])})"
     if unknown:
         line += f"; {unknown} cell(s) have no earlier run to size from"
     console.print(line, soft_wrap=True)

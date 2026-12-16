@@ -691,3 +691,85 @@ def test_a_pending_file_edited_by_hand_is_not_a_crash(platform, tmp_path):
     assert out.exit_code == 0, out.output
     (tmp_path / "pending-runs.json").write_text("not json")
     assert invoke().exit_code == 0
+
+
+# -- what the platform sends is data (the security audit's low findings) ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://arena.example.com@evil.example",
+        "https://arena.example.com\uff20evil.example",
+        "https://user:pw@arena.example.com",
+        "https://arena.example.com\\@evil.example",
+    ],
+)
+def test_an_address_with_a_user_name_in_it_is_refused(platform, monkeypatch, address):
+    with pytest.raises(login.LoginError, match="user name or password|is not an address"):
+        login.clean_url(address)
+    monkeypatch.setenv("OPENARENA_URL", address)
+    out = invoke()
+    assert out.exit_code == 1 and ("user name or password" in flat(out) or "is not an address" in flat(out))
+    assert not platform.seen and SECRET not in out.output
+
+
+def test_json_holds_what_the_platform_sent_and_the_terminal_does_not(platform, tmp_path):
+    odd = "line one\nline two\x1b[31m " + "x" * 400
+    platform.result = (200, {**result(), "note": odd})
+    out = invoke("--json", str(tmp_path / "out.json"))
+    assert out.exit_code == 0, out.output
+    assert json.loads((tmp_path / "out.json").read_text())["note"] == odd
+    assert "\x1b" not in out.output
+    platform.plan = (200, {**PLAN, "note": odd})
+    out = invoke("--dry-run", "--json", str(tmp_path / "plan.json"))
+    assert out.exit_code == 0, out.output
+    assert json.loads((tmp_path / "plan.json").read_text())["note"] == odd
+
+
+def test_a_plan_value_is_never_read_as_markup(platform):
+    link = "[link=https://evil.example]click[/link][bold]"
+    platform.plan = (
+        200,
+        {
+            **PLAN,
+            "cells": link,
+            "datasets": [{"name": "d1", "type": "hf", "rows": link, "reward": "exact"}],
+        },
+    )
+    out = invoke("--dry-run")
+    assert out.exit_code == 0, out.output
+    assert out.output.count("[link=https://evil.example]click[/link]") == 2
+    platform.result = (200, result(model=link))
+    platform.submits = [(202, run())]
+    platform.states = [run("succeeded", [cell(model=link, reward=0.5)])]
+    followed = invoke()
+    assert "[link=https://evil.example]click[/link]" in followed.output
+
+
+def test_what_the_platform_says_in_a_login_answer_is_cleaned():
+    assert login._detail({"detail": "no\x1b[31m\x9b way\n"}, 403) == "no[31m way"
+
+
+def test_the_pending_file_is_private_and_a_stored_key_must_be_one_this_code_made(
+    platform, tmp_path
+):
+    import os
+    import stat
+
+    pending = tmp_path / "pending-runs.json"
+    platform.submits = [("drop", None), ("drop", None), ("drop", None)]
+    assert invoke().exit_code == 1  # no answer: the key is kept for the next command
+    assert json.loads(pending.read_text())
+    if os.name == "posix":
+        assert stat.S_IMODE(pending.stat().st_mode) == 0o600
+    pending.write_text(
+        json.dumps(
+            {f"{platform.url}|smoke": {"key": "ab\r\nX-Evil: 1", "at": __import__("time").time()}}
+        )
+    )
+    platform.submits = [(202, run())]
+    out = invoke()
+    assert out.exit_code == 0, out.output
+    headers = platform.posts()[-1][2]
+    assert len(headers["Idempotency-Key"]) == 32 and "X-Evil" not in headers

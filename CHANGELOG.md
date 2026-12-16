@@ -25,7 +25,9 @@ change the configuration or the API.
   command run again gets the run the first try made (if any) instead of a second one; a platform that goes away while
   a run is followed (a redeploy) is waited for about five minutes, with a line when the connection drops and when it
   is back; and a network failure, an offline page, a 401, 403, 404 or redirect on the way is said in a plain sentence
-  with what to do (`docs/cli.md`, When something goes wrong).
+  with what to do (`docs/cli.md`, When something goes wrong). An address with a user name or password in it is
+  refused, `--json` writes the platform's result as it was sent (what is printed is cleaned of control characters),
+  and `pending-runs.json` is readable by its owner only, as `credentials.json` is.
 
 ### Fixed
 

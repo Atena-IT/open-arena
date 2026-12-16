@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.parse
 import uuid
@@ -45,6 +46,9 @@ TRANSIENT = (500, 502, 503, 504)
 ACTIVE = ("queued", "running")
 # Seconds a submit that got no answer is remembered, so the same command again asks with the same key.
 REMEMBER = 900
+
+# What `uuid4().hex` makes: a stored key that is anything else was not written by this code.
+KEY = re.compile(r"[0-9a-f]{32}")
 
 UNKNOWN = (
     "The platform did not confirm the run, which may or may not have been queued. Run the same command again within "
@@ -194,7 +198,11 @@ def _write(data: dict) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(path.name + ".tmp")
-        temporary.write_text(json.dumps(data))
+        # 0600 from the first byte, like `credentials.json`: the file names the platform and the evaluation.
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.chmod(temporary, 0o600)
+        with os.fdopen(descriptor, "w") as file:
+            json.dump(data, file)
         os.replace(temporary, path)
     except OSError:  # best effort: without it a retried command makes a second run only if the first did not answer
         pass
@@ -210,6 +218,7 @@ def _fresh(entry, now: float) -> bool:
         return (
             isinstance(entry, dict)
             and isinstance(entry.get("key"), str)
+            and KEY.fullmatch(entry["key"]) is not None
             and now - float(entry["at"]) < REMEMBER
         )
     except (KeyError, TypeError, ValueError):
@@ -313,7 +322,7 @@ class RemoteExecutor:
             raise Refused(_down(status, got, url))
         if status != 200 or not isinstance(answer, dict):
             raise self._refused(status, answer, got)
-        return _clean(answer)
+        return answer
 
     def run(
         self, name: str, *, batch_size: int | None = None, on_event: Event | None = None
@@ -529,7 +538,8 @@ class RemoteExecutor:
             raise Refused(
                 f"The run is done, but its result could not be read: {said} {read}"
             )
-        return _clean(answer)
+        # As received: `--json` writes what the platform sent; the CLI cleans a value where it prints it.
+        return answer
 
     @staticmethod
     def _announce(state: dict, seen: dict, say) -> None:

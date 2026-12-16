@@ -100,10 +100,18 @@ class Credentials:
 def clean_url(url: str) -> str:
     """The web app's address as the token may be sent to it: https, or http for this machine only."""
     url = url.strip().rstrip("/")
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:  # e.g. a netloc that holds an `@` only once normalised (the fullwidth one)
+        parts = None
+    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname:
         raise LoginError(
             f"{url!r} is not an address; write it as https://arena.example.com"
+        )
+    # A user name or password in front of the host is how `https://arena.example.com@evil.example` goes to evil.example.
+    if "@" in unicodedata.normalize("NFKC", parts.netloc):
+        raise LoginError(
+            f"{plain(url)} has a user name or password in it, and the API key would go to whatever follows the `@`; write the address alone, like https://arena.example.com"
         )
     if parts.scheme == "http" and parts.hostname not in LOOPBACK:
         raise LoginError(f"{url} would send your API key in the clear; use https://")
@@ -347,7 +355,7 @@ def exchange(
 
 def _detail(answer, status: int) -> str:
     detail = answer.get("detail") if isinstance(answer, dict) else None
-    return detail if isinstance(detail, str) else f"HTTP {status}"
+    return plain(detail) if isinstance(detail, str) else f"HTTP {status}"
 
 
 SCOPES = ("read", "run", "manage", "full")
