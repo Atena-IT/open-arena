@@ -368,7 +368,8 @@ def test_rows_an_earlier_attempt_answered_are_reported_and_take_no_slot(
 
 def _harbor_config(tmp_path, tasks, models=("gpt-4o-mini", "gpt-4o"), batch_size=3):
     """A workspace's `harbor_tasks` dataset over `tasks`, scored by their tests, for each of `models`."""
-    from openarena.cli.main import evaluation_config, init
+    from openarena.cli.main import init
+    from openarena.config.files import evaluation_config
 
     init(tmp_path / "ws")
     raw = evaluation_config(tmp_path / "ws" / "configs", "harbor")

@@ -61,7 +61,6 @@ Run it as a tool (`uv tool install open-arena`), or with `uv run` in this projec
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import shutil
@@ -79,7 +78,7 @@ from rich.table import Table
 from rich.text import Text
 
 from openarena import login as signin
-from openarena.config.files import evaluation_config, expand, load_yaml, registries
+from openarena.config.files import load_yaml, registries
 from openarena.config.tags import TagFilter, describe_tag_filter, lenient_tags
 
 TEMPLATES = Path(__file__).parent / "templates"
@@ -198,7 +197,9 @@ def finished_runs(state_dir: Path) -> list[dict]:
 
 def _progress(event: dict) -> None:
     kind = event.get("event")
-    if kind == "dataset_start":
+    if kind == "run_start":
+        console.print(f"Running [bold]{event.get('name', '')}[/] ({event.get('config', '')})")
+    elif kind == "dataset_start":
         console.print(f"[bold]{event.get('dataset', '')}[/]")
     elif kind == "cell_start":
         console.print(f"  [cyan]{event.get('model', '')}[/] running…")
@@ -481,66 +482,17 @@ def evaluations_run(
     name: str, configs: Path, state_dir: Path, no_cache: bool, batch_size: int | None, json_out: Path | None, verbose: int
 ) -> None:
     """Run the evaluation saved as NAME."""
-    from openarena.config import Config
+    from openarena.executors import LocalExecutor, Refused
 
     # The workspace's keys and endpoints, before anything reads them (a provider client, tracing).
     if load_env(configs.parent):
         console.print(f"Read [bold]{configs.parent / '.env'}[/]")
     try:
-        raw = evaluation_config(configs, name)
-        # As the run will read it, `${NAME}`s replaced: validated, and what the folders below are copied from.
-        # The snapshot keeps the references, not the values.
-        resolved = expand(raw)
-        Config.model_validate(resolved)
-    except (FileNotFoundError, ValueError) as e:
-        raise click.ClickException(str(e)) from None
-    except KeyError as e:
-        raise click.ClickException(e.args[0]) from None
-
-    run_dir = state_dir / name
-    run_dir.mkdir(parents=True, exist_ok=True)
-    config_path = run_dir / "config.yaml"
-    config_path.write_text(yaml.safe_dump(raw, sort_keys=False))
-    # Each environment's task folder beside the config, as the app snapshots it: what the tasks build from.
-    for environment in resolved.get("environments") or {}:
-        source, copy = configs.parent / "environments" / environment, run_dir / "environments" / environment
-        # As it is now: a file removed since the last run must not linger in this one.
-        shutil.rmtree(copy, ignore_errors=True)
-        if source.is_dir():
-            shutil.copytree(source, copy)
-    # A `harbor_tasks` dataset's task folders, read from its `path` relative to the config, as the app copies them.
-    for dataset in (resolved.get("datasets") or {}).values():
-        tasks = (dataset.get("config") or {}).get("path") if dataset.get("type") == "harbor_tasks" else None
-        if tasks and not Path(tasks).is_absolute():
-            source, copy = configs.parent / tasks, run_dir / tasks
-            shutil.rmtree(copy, ignore_errors=True)
-            if source.is_dir():
-                shutil.copytree(source, copy)
-    console.print(f"Running [bold]{name}[/] ({config_path})")
-
-    # Imported here: the engine's imports are heavy, and `init` does not need them.
-    from openarena.evaluate import run_sweep
-    from openarena.hooks.langsmith_prices import price_models
-    from openarena.hooks.otel import config_from_env, use_tracing
-    from openarena.programs.observability import run_experiment_name
-
-    # The trace destinations the environment names (ARENA_TRACE_DESTINATIONS), the run filed under its name.
-    trace = config_from_env()
-    # LangSmith prices tokens itself: each model the run calls gets its row there first.
-    # The ids the run calls, `${NAME}`s replaced: what its spans carry.
-    price_models(trace, (m.get("model", "") for m in (resolved.get("models") or {}).values()))
-    with use_tracing(trace, run=run_experiment_name(name)):
-        result = asyncio.run(
-            run_sweep(
-                str(config_path),
-                no_cache=no_cache,
-                verbose=verbose,
-                state_dir=run_dir,
-                on_event=_progress,
-                batch_size=batch_size,
-            )
+        result = LocalExecutor(configs, state_dir, no_cache=no_cache, verbose=verbose).run(
+            name, batch_size=batch_size, on_event=_progress
         )
-    (run_dir / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+    except Refused as e:
+        raise click.ClickException(str(e)) from None
     _results(result)
     if json_out is not None:
         _write_json(json_out, result)
