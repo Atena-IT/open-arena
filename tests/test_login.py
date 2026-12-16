@@ -232,7 +232,7 @@ def test_login_waits_for_the_approval_names_the_token_and_keeps_it_private(platf
         "POST",
         "/api/auth/device/code",
         None,
-        {"name": "my laptop", "scope": "run"},
+        {"name": "my laptop", "scope": "full"},
     )
     assert sum(path == "/api/auth/device/token" for _, path, _, _ in Platform.seen) == 3
     saved = login.load()
