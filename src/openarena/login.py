@@ -27,6 +27,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -36,6 +37,11 @@ import click
 ENV_URL = "OPENARENA_URL"
 ENV_API_KEY = "OPENARENA_API_KEY"
 TOKEN_PREFIX = "arena_"
+BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+# An API key made with a checksum: `arena_<12 hex>_<43 base62><6 base62 CRC32 of what precedes>`. One made before it is
+# 62 characters and has none; the platform's `auth/tokens.py` is where the format is defined.
+CHECKSUM_CHARS = 6
+KEY_LENGTH = 68
 # Seconds a request waits for the platform.
 TIMEOUT = 20
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
@@ -201,6 +207,10 @@ def current() -> Credentials | None:
     A saved token past its expiry is a `LoginError`; one near it is warned about."""
     token = os.environ.get(ENV_API_KEY)
     if token:
+        if mistyped(token):
+            raise LoginError(
+                f"{ENV_API_KEY} is not an API key: its last six characters do not match the rest. Check for a typo or a cut-off paste."
+            )
         url = os.environ.get(ENV_URL) or _read_file().get("url")
         if not isinstance(url, str) or not url:
             raise LoginError(
@@ -326,6 +336,23 @@ def who(credentials: Credentials) -> dict:
             f"{credentials.url} answered {status}: {_detail(answer, status)}"
         )
     return answer
+
+
+def _checksum(payload: str) -> str:
+    number, digits = zlib.crc32(payload.encode()), []
+    for _ in range(CHECKSUM_CHARS):
+        number, digit = divmod(number, 62)
+        digits.append(BASE62[digit])
+    return "".join(reversed(digits))
+
+
+def mistyped(token: str) -> bool:
+    """Whether `token` has the length of a key with a checksum and the checksum does not match: a typo or a cut-off
+    paste, said here instead of by the platform. Any other length is not judged: a key made before the checksum has
+    none, and the platform refuses the rest."""
+    if len(token) != KEY_LENGTH:
+        return False
+    return _checksum(token[:-CHECKSUM_CHARS]) != token[-CHECKSUM_CHARS:]
 
 
 def token_id(credentials: Credentials) -> str:
