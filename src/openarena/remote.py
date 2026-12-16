@@ -3,18 +3,20 @@
 """A run on an Open Arena platform: `openarena evaluations run NAME --remote`, and `openarena runs follow NAME/N`.
 
 `RemoteExecutor` is an `Executor` (`executors.py`) whose sweep is the platform's: it asks `POST /runs` to run the
-evaluation saved under NAME in the signed-in workspace (the platform's models, datasets and keys, none of this
-machine's), follows the run until it ends, and gives back the result the engine would have, `meta` and `rows`.
+evaluation saved under NAME in the workspace chosen with `--workspace`, `OPENARENA_WORKSPACE` or `openarena login
+--workspace`, `default` when none is (the platform's models, datasets and keys, none of this machine's), follows the run until it ends, and gives back the result the engine would have, `meta` and `rows`.
 
 What can go wrong on the way is said in plain sentences, each with what to do (`unreachable`, `refusal`):
 
 - One `Idempotency-Key` is made per run and sent with every try of the request, so a try lost on the way and sent
   again makes one run, never two. When the request's outcome stays unknown (no answer, a 5xx), the key is kept in the
-  user's config folder for `REMEMBER` seconds, per platform and evaluation: the same command run again asks with the
+  user's config folder for `REMEMBER` seconds, per platform, workspace and evaluation: the same command run again asks with the
   same key, and gets the run the first try made if there was one.
 - Following a run backs off when the platform stops answering (a redeploy takes a minute or more) and says so, once
   per try, and when it is back. Stopping (Ctrl-C, or the platform gone for `BACKOFF`'s whole length) never stops the
   run: the message names `openarena runs follow NAME/N`, which follows it again from any terminal.
+- The workspace is sent as `X-Arena-Workspace` on every call, and named wherever a link or a command is printed for a
+  workspace that is not `default`.
 - Everything the platform says goes through `login.plain` before it reaches the terminal.
 """
 
@@ -143,9 +145,23 @@ def _html(got) -> bool:
     return "html" in str(got.get("Content-Type") or "").lower() if got else False
 
 
-def refusal(status: int, answer, url: str, retry_after=None) -> str:
+def no_workspace(workspace: str, url: str) -> str:
+    return (
+        f"There is no workspace {workspace!r} on {url}. `openarena workspaces` lists the ones you can use; choose one with "
+        f"--workspace, {signin.ENV_WORKSPACE}, or `openarena login --workspace`."
+    )
+
+
+def _unknown_workspace(status: int, answer) -> bool:
+    """Whether the platform said the workspace named in the request does not exist (a 404 with that reason)."""
+    return status == 404 and _reason(answer).startswith("No workspace named")
+
+
+def refusal(status: int, answer, url: str, retry_after=None, workspace: str = signin.DEFAULT_WORKSPACE) -> str:
     """What to tell the person when the platform said no: one plain sentence, with the platform's own reason."""
     reason = _reason(answer)
+    if _unknown_workspace(status, answer):
+        return no_workspace(workspace, url)
     if status == 401:
         if os.environ.get(signin.ENV_API_KEY):
             return f"{url} does not accept {signin.ENV_API_KEY}, which wins over a saved sign-in: replace it, or unset it and run `openarena login`."
@@ -208,8 +224,8 @@ def _write(data: dict) -> None:
         pass
 
 
-def _slot(url: str, name: str) -> str:
-    return f"{url}|{name}"
+def _slot(url: str, workspace: str, name: str) -> str:
+    return f"{url}|{workspace}|{name}"
 
 
 def _fresh(entry, now: float) -> bool:
@@ -225,30 +241,31 @@ def _fresh(entry, now: float) -> bool:
         return False
 
 
-def _recall(url: str, name: str) -> str | None:
-    """The key of the last submit of NAME to this platform that got no answer, while it is fresh."""
-    entry = _load().get(_slot(url, name))
+def _recall(url: str, workspace: str, name: str) -> str | None:
+    """The key of the last submit of NAME to this workspace of the platform that got no answer, while it is fresh."""
+    entry = _load().get(_slot(url, workspace, name))
     return entry["key"] if _fresh(entry, time.time()) else None
 
 
-def _remember(url: str, name: str, key: str) -> None:
+def _remember(url: str, workspace: str, name: str, key: str) -> None:
     now = time.time()
     data = {k: v for k, v in _load().items() if _fresh(v, now)}
-    data[_slot(url, name)] = {"key": key, "at": now}
+    data[_slot(url, workspace, name)] = {"key": key, "at": now}
     _write(data)
 
 
-def _forget(url: str, name: str) -> None:
+def _forget(url: str, workspace: str, name: str) -> None:
     data = _load()
-    if data.pop(_slot(url, name), None) is not None:
+    if data.pop(_slot(url, workspace, name), None) is not None:
         _write(data)
 
 
 class RemoteExecutor:
-    """Runs the evaluation saved as NAME on the platform `credentials` belong to, or follows a run already there."""
+    """Runs the evaluation saved as NAME in a workspace of the platform `credentials` belong to, or follows a run there."""
 
-    def __init__(self, credentials: signin.Credentials) -> None:
+    def __init__(self, credentials: signin.Credentials, workspace: str = signin.DEFAULT_WORKSPACE) -> None:
         self.credentials = credentials
+        self.workspace = workspace
         # The run, once it is queued or attached to: what the CLI shows if the person stops following.
         self.run_id: str | None = None
         self.link: str | None = None
@@ -258,9 +275,25 @@ class RemoteExecutor:
         self.unfinished: list[tuple[str, str]] = []
 
     @property
+    def command(self) -> str:
+        """The command that follows the run again, in the workspace it is in."""
+        return f"openarena runs follow {self.run_id}" + self._flag
+
+    @property
     def again(self) -> str:
-        """The command that follows the run again."""
-        return f"`openarena runs follow {self.run_id}`"
+        return f"`{self.command}`"
+
+    @property
+    def _flag(self) -> str:
+        return "" if self.workspace == signin.DEFAULT_WORKSPACE else f" --workspace {self.workspace}"
+
+    @property
+    def page(self) -> str:
+        """The run's page, and for a workspace that is not `default` how to see it there: the web app shows the one
+        its switcher chose, whatever the address says."""
+        if self.workspace == signin.DEFAULT_WORKSPACE:
+            return str(self.link)
+        return f"{self.link} (the run is in workspace `{self.workspace}`: choose it in the web app's sidebar first)"
 
     def _send(
         self,
@@ -282,7 +315,7 @@ class RemoteExecutor:
                     method=method,
                     body=body,
                     token=self.credentials.token,
-                    headers=headers,
+                    headers={signin.WORKSPACE_HEADER: self.workspace, **(headers or {})},
                     timeout=timeout,
                 )
             except signin.Unreachable as e:
@@ -302,6 +335,7 @@ class RemoteExecutor:
                 answer,
                 self.credentials.url,
                 got.get("Retry-After") if got else None,
+                self.workspace,
             )
         )
 
@@ -333,12 +367,12 @@ class RemoteExecutor:
                 "--batch-size is for a local run: the platform runs the evaluation as it is saved."
             )
         url = self.credentials.url
-        key = _recall(url, name)
+        key = _recall(url, self.workspace, name)
         if key:
             say({"event": "key_reused"})
         key = key or uuid.uuid4().hex
         # Before the request, whatever becomes of it: the same command run again asks with this key.
-        _remember(url, name, key)
+        _remember(url, self.workspace, name, key)
         self.unconfirmed = True
         try:
             status, answer, got = self._send(
@@ -371,6 +405,8 @@ class RemoteExecutor:
                 "event": "run_queued",
                 "id": self.run_id,
                 "link": self.link,
+                "workspace": self.workspace,
+                "again": self.command,
                 "replayed": got.get("Idempotency-Replayed") == "true",
             }
         )
@@ -380,13 +416,13 @@ class RemoteExecutor:
         """Follow the run `name/number` that is already on the platform, as `run` follows the one it queued."""
         say = on_event or (lambda _event: None)
         self._attach(name, number)
-        say({"event": "run_following", "id": self.run_id, "link": self.link})
+        say({"event": "run_following", "id": self.run_id, "link": self.link, "workspace": self.workspace})
         return self._follow(None, say)
 
     def _settled(self, name: str) -> None:
         """The submit was answered, whatever the answer: its key is no use to a next command."""
         self.unconfirmed = False
-        _forget(self.credentials.url, name)
+        _forget(self.credentials.url, self.workspace, name)
 
     def _attach(self, name: str, number: int) -> None:
         quoted = urllib.parse.quote(name, safe="")
@@ -402,7 +438,7 @@ class RemoteExecutor:
             else "Follow"
         )
         return Refused(
-            f"{text} The run goes on there. {first} it again with {self.again}, or open {self.link}."
+            f"{text} The run goes on there. {first} it again with {self.again}, or open {self.page}."
         )
 
     def _follow(self, state: dict | None, say) -> dict:
@@ -428,12 +464,12 @@ class RemoteExecutor:
         error = _reason({"detail": state.get("error")})
         if status == "failed":
             raise Refused(
-                f"The run failed{f': {error}' if error else ''}. The log is at {self.link}"
+                f"The run failed{f': {error}' if error else ''}. The log is at {self.page}"
             )
         if status == "cancelled":
-            raise Refused(f"The run was cancelled on the platform: {self.link}")
+            raise Refused(f"The run was cancelled on the platform: {self.page}")
         raise Refused(
-            f"The platform restarted under the run and has not resumed it; resume it from {self.link}"
+            f"The platform restarted under the run and has not resumed it; resume it from {self.page}"
         )
 
     def _look(self, say) -> dict:
@@ -483,6 +519,8 @@ class RemoteExecutor:
     def _midway(self, code, answer, got) -> Refused:
         """A refusal while following: what it means for the run, which is not stopped by it."""
         reason = _reason(answer)
+        if _unknown_workspace(code, answer):
+            return Refused(no_workspace(self.workspace, self.credentials.url))
         if code == 401:
             return self._stopped(
                 "The platform no longer accepts the API key: it expired or was revoked.",
@@ -502,12 +540,29 @@ class RemoteExecutor:
                 answer,
                 self.credentials.url,
                 got.get("Retry-After") if got else None,
+                self.workspace,
             )
         )
 
+    def workspaces(self) -> list[dict]:
+        """The workspaces of the organisation of this API key, `default` first, each with what it holds."""
+        url = self.credentials.url
+        try:
+            status, answer, got = self._send("GET", "/workspaces", attempts=ATTEMPTS)
+        except signin.Unreachable as e:
+            raise Refused(unreachable(e, url)) from None
+        if status in TRANSIENT:
+            raise Refused(_down(status, got, url))
+        listed = answer.get("workspaces") if isinstance(answer, dict) else None
+        if status != 200 or not isinstance(listed, list):
+            if status == 200:
+                raise Refused(f"{url} answered with something that is not a list of workspaces: is it an Open Arena platform's web app?")
+            raise self._refused(status, answer, got)
+        return [w for w in _clean(listed) if isinstance(w, dict) and isinstance(w.get("name"), str)]
+
     def _result(self) -> dict:
         url = self.credentials.url
-        read = f"Read it at {self.link}, or try {self.again} again later."
+        read = f"Read it at {self.page}, or try {self.again} again later."
         try:
             status, answer, got = self._send(
                 "GET", f"{self._path}/result", attempts=ATTEMPTS

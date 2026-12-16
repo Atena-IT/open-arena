@@ -88,6 +88,15 @@ PLAN = {
 }
 
 
+WORKSPACES = {
+    "current": "default",
+    "workspaces": [
+        {"name": "default", "path": "/srv/a", "datasets": 2, "models": 3, "evaluations": 1, "runs": 4},
+        {"name": "research", "path": "/srv/b", "datasets": 0, "models": 1, "evaluations": 0, "runs": 0},
+    ],
+}
+
+
 class Platform:
     """What the stand-in answers, in order per route (the last answer repeats), and every request it got."""
 
@@ -96,6 +105,7 @@ class Platform:
         self.states = [run("succeeded", [cell(reward=0.5)])]
         self.result = (200, result())
         self.plan = (200, PLAN)
+        self.workspaces = (200, WORKSPACES)
         self.seen = []  # (method, path, headers, body)
         self.polled = 0
 
@@ -148,6 +158,8 @@ def platform(monkeypatch, tmp_path):
                 return self._send(
                     *(answer if isinstance(answer, tuple) else (200, answer))
                 )
+            if self.path == "/api/workspaces":
+                return self._send(*state.workspaces)
             if self.path == "/api/runs/smoke/1/result":
                 return self._send(*state.result)
             self._send(404, {"detail": "Not Found"})
@@ -157,6 +169,7 @@ def platform(monkeypatch, tmp_path):
     state.url = f"http://127.0.0.1:{server.server_port}"
     monkeypatch.setenv("OPENARENA_URL", state.url)
     monkeypatch.setenv("OPENARENA_API_KEY", SECRET)
+    monkeypatch.delenv(login.ENV_WORKSPACE, raising=False)
     monkeypatch.setattr(remote, "POLL", 0)
     monkeypatch.setattr(remote, "PAUSE", 0)
     monkeypatch.setattr(remote, "BACKOFF", (0, 0, 0, 0))
@@ -782,3 +795,148 @@ def test_a_result_value_that_is_not_a_number_is_shown_as_text(platform):
     out = invoke()
     assert out.exit_code == 0, out.output
     assert "[bold]high[31m" in out.output and "\x1b" not in out.output and "Traceback" not in out.output
+
+
+# -- which workspace ---------------------------------------------------------------------------------------------------
+
+NO_WORKSPACE = {"detail": "No workspace named 'nope'.", "hint": "It may have been deleted.", "raw": "nope"}
+
+
+def workspaces_sent(platform):
+    return {s[2].get("X-Arena-Workspace") for s in platform.seen}
+
+
+def test_every_call_names_the_workspace_default_when_none_is_chosen(platform):
+    assert invoke().exit_code == 0
+    assert len(platform.seen) >= 3 and workspaces_sent(platform) == {"default"}
+
+
+def test_the_workspace_flag_goes_on_every_call_and_beside_the_address(platform):
+    out = invoke("--workspace", "research")
+    assert out.exit_code == 0, out.output
+    assert workspaces_sent(platform) == {"research"}
+    flat_out = flat(out)
+    assert f"at {platform.url}/evaluations/smoke/1 (workspace research: choose it in the web app's sidebar" in flat_out
+    assert "`openarena runs follow smoke/1 --workspace research` follows it again" in flat_out
+
+
+def test_the_default_workspace_adds_nothing_to_the_address(platform):
+    out = invoke("--workspace", "default")
+    assert "(workspace" not in out.output and "--workspace" not in flat(out).split("Following it.")[1]
+
+
+def test_a_dry_run_and_runs_follow_take_the_workspace_too(platform):
+    assert invoke("--dry-run", "--workspace", "research").exit_code == 0
+    assert follow("smoke/1", "--workspace", "research").exit_code == 0
+    assert workspaces_sent(platform) == {"research"}
+
+
+def test_flag_beats_environment_beats_the_saved_choice_beats_default(monkeypatch):
+    choose = login.choose_workspace
+    assert choose(None, None) == ("default", "default")
+    assert choose(None, "saved-one") == ("saved-one", "saved")
+    monkeypatch.setenv(login.ENV_WORKSPACE, "from-env")
+    assert choose(None, "saved-one") == ("from-env", "env")
+    assert choose("from-flag", "saved-one") == ("from-flag", "flag")
+    monkeypatch.setenv(login.ENV_WORKSPACE, "  ")  # blank is none
+    assert choose("", "saved-one") == ("saved-one", "saved")
+
+
+def test_the_environment_and_the_saved_choice_reach_the_platform(platform, monkeypatch):
+    monkeypatch.setenv(login.ENV_WORKSPACE, "research")
+    assert invoke().exit_code == 0
+    assert workspaces_sent(platform) == {"research"}
+    platform.seen.clear()
+    monkeypatch.delenv(login.ENV_WORKSPACE)
+    monkeypatch.setattr(login, "current", lambda: login.Credentials(platform.url, SECRET, workspace="kept"))
+    invoke()
+    assert workspaces_sent(platform) == {"kept"}
+    platform.seen.clear()
+    invoke("--workspace", "flagged")
+    assert workspaces_sent(platform) == {"flagged"}
+
+
+@pytest.mark.parametrize("name", ["a b", "../x", "-x", "x" * 65, "x\x1b[31m", "é", "a\nb"])
+def test_a_name_the_platform_would_not_accept_is_refused_before_any_call(platform, monkeypatch, name):
+    out = invoke("--workspace", name)
+    assert out.exit_code == 1 and "is not a workspace name" in flat(out) and "(from --workspace)" in flat(out)
+    assert "\x1b" not in out.output and not platform.seen
+    monkeypatch.setenv(login.ENV_WORKSPACE, name)
+    out = invoke()
+    assert out.exit_code == 1 and f"(from {login.ENV_WORKSPACE})" in flat(out) and not platform.seen
+
+
+def test_a_saved_name_edited_into_something_else_is_refused_too(platform, monkeypatch):
+    monkeypatch.setattr(login, "current", lambda: login.Credentials(platform.url, SECRET, workspace="x y"))
+    out = invoke()
+    assert out.exit_code == 1 and "(from the saved sign-in)" in flat(out) and not platform.seen
+
+
+def test_a_local_run_has_no_workspace(platform):
+    out = CliRunner().invoke(cli, ["evaluations", "run", "smoke", "--workspace", "x"])
+    assert out.exit_code == 2 and "--workspace goes with --remote" in out.output
+
+
+def test_the_replay_key_is_per_workspace(platform, tmp_path):
+    pending = tmp_path / "pending-runs.json"
+    platform.submits = [("drop", None)]
+    assert invoke("--workspace", "research").exit_code == 1
+    kept = json.loads(pending.read_text())
+    assert list(kept) == [f"{platform.url}|research|smoke"]
+    key = kept[f"{platform.url}|research|smoke"]["key"]
+    platform.submits = [(202, run())]
+    out = invoke()  # default: another workspace, so another key and no replay
+    assert out.exit_code == 0 and "Asking again" not in out.output
+    assert platform.posts()[-1][2]["Idempotency-Key"] != key
+    out = invoke("--workspace", "research")
+    assert "Asking again with the same key" in out.output
+    assert platform.posts()[-1][2]["Idempotency-Key"] == key
+
+
+def test_a_workspace_the_platform_does_not_have_says_how_to_find_one(platform):
+    platform.submits = [(404, NO_WORKSPACE)]
+    out = invoke("--workspace", "nope")
+    assert out.exit_code == 1
+    said = flat(out)
+    assert "There is no workspace 'nope' on" in said and "`openarena workspaces` lists the ones you can use" in said
+    assert "Remote runs are off" not in said
+    platform.plan = (404, NO_WORKSPACE)
+    assert "There is no workspace 'nope'" in flat(invoke("--dry-run", "--workspace", "nope"))
+    platform.states = [(404, NO_WORKSPACE)]
+    platform.submits = [(202, run())]
+    out = invoke("--workspace", "nope")
+    assert out.exit_code == 1 and "There is no workspace 'nope'" in flat(out) and "no run smoke/1" not in flat(out)
+
+
+def test_the_command_that_follows_a_run_again_carries_the_workspace(platform):
+    platform.states = [run("running", [cell(status="running")]), (401, {"detail": "no"})]
+    out = invoke("--workspace", "research")
+    said = flat(out)
+    assert out.exit_code == 1 and "then follow it again with `openarena runs follow smoke/1 --workspace research`" in said
+    assert "(the run is in workspace `research`: choose it in the web app's sidebar first)" in said
+
+
+def test_workspaces_lists_the_organisations_and_marks_the_one_in_use(platform):
+    out = CliRunner().invoke(cli, ["workspaces", "--workspace", "research"])
+    assert out.exit_code == 0, out.output
+    rows = [line for line in out.output.splitlines() if "default" in line or "research" in line]
+    assert any("default" in r and "→" not in r and "4" in r for r in rows)
+    assert any("research" in r and "→" in r for r in rows)
+    assert "/srv" not in out.output and "Commands use research" in flat(out)
+    assert workspaces_sent(platform) == {"research"}
+
+
+def test_workspaces_says_when_the_one_in_use_is_not_there(platform):
+    out = CliRunner().invoke(cli, ["workspaces", "--workspace", "nope"])
+    assert out.exit_code == 0 and "There is no workspace 'nope'" in flat(out)
+
+
+def test_workspaces_is_cleaned_and_never_a_traceback(platform):
+    platform.workspaces = (200, {"workspaces": [{"name": "r[link=https://evil.example]x[/link]\x1b[31m", "datasets": "many"}, 3, {"name": 4}]})
+    out = CliRunner().invoke(cli, ["workspaces"])
+    assert out.exit_code == 0, out.output
+    assert "\x1b" not in out.output and "[link=https://evil.example]x[/link]" in out.output
+    for answer, said in (((403, {"detail": "no"}), "does not allow this"), ((200, {"nope": 1}), "not a list of workspaces"), ((500, None), "not answering properly")):
+        platform.workspaces = answer
+        bad = CliRunner().invoke(cli, ["workspaces"])
+        assert bad.exit_code == 1 and said in flat(bad) and "Traceback" not in bad.output

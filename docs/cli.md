@@ -26,6 +26,7 @@ From a checkout of the library, prefix it with `uv run`:
 | [`openarena login`](#signing-in-to-a-platform) | signs this terminal in to an Open Arena platform | the platform | the system keyring, the user's config folder |
 | [`openarena whoami`](#signing-in-to-a-platform) | says who the terminal is signed in as | the platform | nothing |
 | [`openarena logout`](#signing-in-to-a-platform) | revokes the API key and forgets it | the system keyring, the user's config folder | the platform, the system keyring, the user's config folder |
+| [`openarena workspaces`](#workspaces) | lists the workspaces of your organisation on the platform, and marks the one commands use | the platform | nothing |
 | [`openarena runs follow`](#following-a-run-again) | follows a run on the platform again, from its `NAME/N` | the platform | nothing, unless `--json` |
 | [`openarena keys list`](#your-api-keys) | lists your API keys on the platform | the platform | nothing |
 | [`openarena keys revoke`](#your-api-keys) | revokes one of them | the platform | the platform |
@@ -273,7 +274,7 @@ every dataset of its `datasets`, one cell per pair.
 ```shell
 openarena evaluations run NAME [--configs DIR] [--state-dir DIR] [--no-cache]
                                [--batch-size N] [--json FILE] [-v | -vv]
-openarena evaluations run NAME --remote [--dry-run] [--json FILE]
+openarena evaluations run NAME --remote [--dry-run] [--workspace NAME] [--json FILE]
 ```
 
 | argument / option | type | default | effect |
@@ -287,6 +288,7 @@ openarena evaluations run NAME --remote [--dry-run] [--json FILE]
 | `-v`, `--verbose` | count | silent | `-v` a progress bar per cell, `-vv` a line per batch |
 | `--remote` | flag | off | run it on the platform you signed in to instead of here ([On the platform](#on-the-platform)); not with `--no-cache` or `--batch-size` |
 | `--dry-run` | flag | off | with `--remote`: print what would run and its estimated cost, and queue nothing |
+| `--workspace NAME` | text | `OPENARENA_WORKSPACE`, else the one `login --workspace` kept, else `default` | with `--remote`: the platform's workspace to run in ([Which workspace](#which-workspace)) |
 
 What it does, in order:
 
@@ -342,6 +344,21 @@ platform, then each cell as it starts, finishes (with its reward) or fails (with
 run, and writes `--json FILE` if asked. It exits 1 when a cell failed, or the run failed or was cancelled, as a local
 run does.
 
+##### Which workspace
+
+A platform keeps one set of models, datasets and evaluations per workspace, and an organisation has several. The
+command sends the workspace it is for as `X-Arena-Workspace` on every call, and the platform has no other way to
+know: without one, it is `default`. It is chosen, strongest first, by `--workspace NAME`, by `OPENARENA_WORKSPACE`, by
+the workspace `openarena login --workspace NAME` kept with the sign-in, and else it is `default`. A name is letters,
+digits, `-` and `_`, starts with a letter or a digit and is at most 64 characters, as on the platform; anything else
+exits 1 before a call, saying where it came from. A key from `OPENARENA_API_KEY` has no kept choice: the saved one
+belongs to the saved sign-in. `openarena workspaces` lists the ones you can use and
+`openarena whoami` says which one commands will use. The run's `--json` and the replay key below are per workspace.
+
+For a workspace that is not `default`, the command names it next to the run's address, and the command it prints to
+follow the run again carries it (`openarena runs follow smoke/3 --workspace research`). The web app shows the
+workspace its sidebar switcher chose whatever the address says, so choose that one there to see the page.
+
 **Ctrl-C stops following, never the run**: it goes on at the address printed, and the command exits 130 saying
 so, and how to follow it again ([below](#following-a-run-again)). Running `evaluations run` again would start another
 run. A key that expires within a day is warned about before the run starts, since a run that outlasts it cannot be
@@ -349,7 +366,7 @@ followed (the run itself does not stop).
 
 **It never makes two runs for one command.** A request the network lost on the way is sent again with the same
 `Idempotency-Key` (three tries, a 500 included). When the platform still has not confirmed the run, the key is kept
-in your user config folder (`pending-runs.json`, readable by you only) for 15 minutes, per platform and evaluation: the same command run
+in your user config folder (`pending-runs.json`, readable by you only) for 15 minutes, per platform, workspace and evaluation: the same command run
 again asks with that key, so it gets the run the first try made, if there was one, and says so. An answer, of any kind,
 forgets the key.
 
@@ -373,14 +390,15 @@ platform's result as it was sent). An address with a user name or password in it
 ##### Following a run again
 
 ```shell
-openarena runs follow NAME/N [--json FILE]
+openarena runs follow NAME/N [--workspace NAME] [--json FILE]
 ```
 
 Follows the run `NAME/N` on the platform you are signed in to, from any terminal: it prints the cells as they finish
 (those already done at once), then the same tables as a run that was followed from the start, and exits 1 when a cell
 failed, the run failed or it was cancelled. `NAME/N` is what the platform prints when it queues a run
 (`Queued: smoke/3 at ...`), and what every message that stops following names. A finished run prints its results.
-`--json FILE` also writes the result.
+`--json FILE` also writes the result. The run is looked for in the workspace `--workspace`, `OPENARENA_WORKSPACE` or
+the saved choice gives ([Which workspace](#which-workspace)): a run of another workspace is not found.
 
 ##### When something goes wrong
 
@@ -405,6 +423,7 @@ Every row exits 1 (an `Error:` line) unless another code is given; Ctrl-C exits 
 | Ctrl-C before the platform answered (exit 130) | `Stopped before the platform answered, so a run may have been queued. Run the same command again within 15 minutes` | run the same command again |
 | 401 while following | `` The platform no longer accepts the API key: it expired or was revoked. The run goes on there. Sign in again with `openarena login` ..., then follow it again with `openarena runs follow NAME/N` `` | sign in, then follow |
 | 403 while following | `` The API key may no longer look at this run (...): `openarena whoami` shows its limit. The run goes on there. `` | ask for the permission, or `login --scope full`, then follow |
+| the workspace does not exist (404 `No workspace named ...`) | `` There is no workspace 'x' on <url>. `openarena workspaces` lists the ones you can use; choose one with --workspace, OPENARENA_WORKSPACE, or `openarena login --workspace`. `` | pick one from the list |
 | 404 while following | `The platform has no run NAME/N: it was deleted, or the number is wrong. There is nothing to follow.` | check the number on the platform's Evaluations page |
 | a redirect | `<url> redirected to <address>; use that address instead.` | use the address it names |
 | the run failed, or was cancelled | `The run failed: <why>. The log is at <page>` or `The run was cancelled on the platform: <page>` | read the log on the page |
@@ -574,11 +593,13 @@ anyone copying an API key by hand.
 openarena login --url https://arena.example.com   # prints a code, opens the browser
 openarena whoami                                  # Ada (ada@example.com) in org-one on https://arena.example.com
 openarena logout                                  # revokes the API key, forgets it
+openarena workspaces                              # the organisation's workspaces; → marks the one commands use
 ```
 
 | variable | for |
 |---|---|
 | `OPENARENA_URL` | the web app's address, instead of `--url` |
+| `OPENARENA_WORKSPACE` | the workspace commands on the platform use, instead of the one `login --workspace` kept (`--workspace` wins over both) |
 | `OPENARENA_API_KEY` | the API key `whoami` uses instead of the saved sign-in, for CI, with `OPENARENA_URL` or else the saved address |
 
 **`openarena login`** asks the platform for a code, prints it with the address to
@@ -597,6 +618,7 @@ loses its API key the next time you sign in. Press Ctrl-C to stop waiting; the c
 | `--name NAME` | `openarena on <this host>` | what the API key is called in the platform's list of API keys |
 | `--scope read\|run\|manage\|full` | `full` | what to ask the API key be limited to: `read` looks, `run` also submits runs, `manage` also cancels and deletes them, `full` has no limit of its own. It is only a request: the person approving it in the browser decides, and a platform before scopes ignores it |
 | `--no-browser` | off | print the address instead of opening it, for a remote shell |
+| `--workspace NAME` | the one kept now, when you sign in to the same platform again | the workspace commands use when they name none (`default` clears it); kept in `credentials.json` with the sign-in, and checked against the platform's rule for a name, not against its list |
 
 The API key acts as you in the organisation you approved it in, with the
 permissions you hold there, and never as an admin; it lasts 90 days unless you
@@ -609,7 +631,7 @@ keeps both and names the API key, so you can try again; `--force` forgets it her
 API key is yours to revoke from the Profile page.
 
 **`openarena whoami`** asks the platform who the saved API key belongs to and prints
-the name, email, organisation, what the API key is limited to (`read`, `run`, `manage`, `full` for no limit, or the number of permissions when it is none of those) and its expiry. It exits 1, saying to sign
+the name, email, organisation, what the API key is limited to (`read`, `run`, `manage`, `full` for no limit, or the number of permissions when it is none of those) and its expiry, then the workspace commands will use and where that came from (`OPENARENA_WORKSPACE`, `login --workspace`, or none chosen, which is `default`). It exits 1, saying to sign
 in again, when the API key has expired (it does not ask the platform) or the platform no longer accepts it; an
 API key that expires within seven days is warned about.
 
@@ -619,6 +641,17 @@ sent to the address you last signed in to, and with no saved address it is an er
 `logout` only ever touches a saved sign-in. An `OPENARENA_API_KEY` that is the length of a current
 API key but whose last six characters (its checksum) do not match the rest is refused at once as a typo or a cut-off
 paste, before any call.
+
+### Workspaces
+
+```shell
+openarena workspaces [--workspace NAME]
+```
+
+Lists the workspaces of the organisation your API key acts in (`GET /workspaces`): a table of name, datasets, models,
+evaluations and runs, `→` marking the one commands use now (`--workspace`, `OPENARENA_WORKSPACE`, what `login --workspace`
+kept, else `default`). When the one in use is not among them it says so, with the same sentence a run gives, and exits 0
+because the list itself was read. Other organisations' workspaces are never listed.
 
 ### Your API keys
 

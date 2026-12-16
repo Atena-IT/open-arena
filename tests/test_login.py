@@ -569,3 +569,35 @@ def test_a_token_with_time_left_or_no_expiry_is_not_warned_about(platform):
         login.save(login.Credentials(url, SECRET, expires))
         result = run("whoami")
         assert result.exit_code == 0 and "login again" not in result.output
+
+
+def test_login_keeps_a_workspace_and_signing_in_again_keeps_it(platform):
+    url, _ = platform
+    assert run("login", "--url", url, "--no-browser", "--workspace", "research").exit_code == 0
+    assert login.load().workspace == "research"
+    Platform.polls, Platform.answered = [APPROVED], 0
+    assert run("login", "--url", url, "--no-browser").exit_code == 0
+    assert login.load().workspace == "research"
+    Platform.polls, Platform.answered = [APPROVED], 0
+    assert run("login", "--url", url, "--no-browser", "--workspace", "default").exit_code == 0
+    assert login.load().workspace is None
+
+
+def test_login_refuses_a_workspace_name_before_asking_the_platform(platform):
+    url, _ = platform
+    result = run("login", "--url", url, "--no-browser", "--workspace", "no good")
+    assert result.exit_code == 1 and "is not a workspace name" in result.output
+    assert not Platform.seen and login.load() is None
+
+
+def test_whoami_says_which_workspace_commands_use_and_why(platform, monkeypatch):
+    url, _ = platform
+    login.save(login.Credentials(url, SECRET))
+    assert "Commands use workspace default (none chosen)" in " ".join(run("whoami").output.split())
+    login.save(login.Credentials(url, SECRET, workspace="research"))
+    assert "workspace research (kept by `openarena login --workspace`)" in " ".join(run("whoami").output.split())
+    monkeypatch.setenv(login.ENV_WORKSPACE, "ci")
+    assert "workspace ci (from OPENARENA_WORKSPACE)" in " ".join(run("whoami").output.split())
+    monkeypatch.setenv(login.ENV_WORKSPACE, "no good")
+    bad = run("whoami")
+    assert bad.exit_code == 1 and "is not a workspace name" in bad.output

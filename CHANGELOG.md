@@ -28,6 +28,12 @@ change the configuration or the API.
   with what to do (`docs/cli.md`, When something goes wrong). An address with a user name or password in it is
   refused, `--json` writes the platform's result as it was sent (what is printed is cleaned of control characters),
   and `pending-runs.json` is readable by its owner only, as `credentials.json` is.
+- `--workspace NAME` (or `OPENARENA_WORKSPACE`, or the choice `openarena login --workspace NAME` keeps with the
+  sign-in) picks the platform workspace of `evaluations run --remote`, `--dry-run`, `runs follow` and `workspaces`,
+  sent as `X-Arena-Workspace` on every call; before, every remote call landed in `default`. `openarena workspaces`
+  lists the organisation's, marking the one in use, and `whoami` says which one commands will use. A run in another
+  workspace says so beside its address and in the command that follows it again, the remembered request key is per
+  workspace, and a workspace the platform does not have is said in one sentence naming `openarena workspaces`.
 
 ### Fixed
 
