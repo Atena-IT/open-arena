@@ -513,7 +513,7 @@ keeps both and names the API key, so you can try again; `--force` forgets it her
 API key is yours to revoke from the Profile page.
 
 **`openarena whoami`** asks the platform who the saved API key belongs to and prints
-the name, email, organisation, what the API key is limited to (`read`, `run`, `manage`, or `full` for no limit) and its expiry. It exits 1, saying to sign
+the name, email, organisation, what the API key is limited to (`read`, `run`, `manage`, `full` for no limit, or the number of permissions when it is none of those) and its expiry. It exits 1, saying to sign
 in again, when the API key has expired (it does not ask the platform) or the platform no longer accepts it; an
 API key that expires within seven days is warned about.
 

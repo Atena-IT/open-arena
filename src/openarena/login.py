@@ -342,11 +342,12 @@ def presets(credentials: Credentials) -> dict[str, list[str] | None]:
 
 def scope_name(scopes: list[str] | None, named: dict[str, list[str] | None]) -> str:
     """What an API key is limited to, in words: `full` (no limit), the preset in `named` that holds exactly these
-    permissions, else their number."""
+    permissions, else their number. Only a name this CLI knows is printed: what the platform sends is not trusted
+    to be free of terminal escapes."""
     if scopes is None:
         return "full"
     for name, keys in named.items():
-        if keys is not None and set(keys) == set(scopes):
+        if name in SCOPES and keys is not None and set(keys) == set(scopes):
             return name
     return f"{len(scopes)} permissions"
 

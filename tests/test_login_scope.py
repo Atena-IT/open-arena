@@ -67,6 +67,13 @@ def test_whoami_names_the_scope_of_the_key(platform):
     assert "limit" not in run("whoami").output
 
 
+def test_a_scope_name_the_cli_does_not_know_is_never_printed(platform):
+    url, _ = platform
+    login.save(login.Credentials(url, SECRET))
+    hostile = "\x1b[2Jevil"
+    assert login.scope_name(["evaluations.view"], {hostile: ["evaluations.view"]}) == "1 permissions"
+
+
 def test_a_platform_that_will_not_name_its_scopes_gets_the_number(platform):
     url, _ = platform
     login.save(login.Credentials(url, SECRET))
