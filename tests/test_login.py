@@ -115,6 +115,10 @@ class Platform(BaseHTTPRequestHandler):
                     "tenant": {"slug": "org-one"},
                 },
             )
+        if self.path == "/api/auth/tokens" and self.headers.get(
+            "Authorization"
+        ) == f"Bearer {SECRET}":
+            return self._send(200, KEYS)
         if self.path == "/api/auth/me" and self.other_origin:
             return self._send(
                 302, None, {"Location": f"{self.other_origin}/api/auth/me"}
@@ -127,6 +131,24 @@ class Platform(BaseHTTPRequestHandler):
         self._send(status, None if status == 204 else {"detail": "refused"})
 
 
+KEYS = [
+    {
+        "id": "abc123def456",
+        "name": "openarena on lap",
+        "created_at": "2026-12-01T09:00:00Z",
+        "expires_at": "2027-03-01T09:00:00Z",
+        "last_used_at": "2026-12-15T08:00:00Z",
+        "scopes": None,
+    },
+    {
+        "id": "0123456789ab",
+        "name": "ci",
+        "created_at": "2026-11-20T09:00:00Z",
+        "expires_at": "2027-02-18T09:00:00Z",
+        "last_used_at": None,
+        "scopes": ["evaluations.view", "evaluations.run"],
+    },
+]
 PENDING = (400, {"error": "authorization_pending", "detail": "waiting"})
 APPROVED = (
     200,

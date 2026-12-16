@@ -78,6 +78,7 @@ from rich.table import Table
 from rich.text import Text
 
 from openarena import login as signin
+from openarena.cli.keys import keys
 from openarena.config.files import load_yaml, registries
 from openarena.config.tags import TagFilter, describe_tag_filter, lenient_tags
 
@@ -623,6 +624,9 @@ def logout_command(force: bool) -> None:
     console.print("Signed out.")
     if os.environ.get(signin.ENV_API_KEY):
         console.print(f"[yellow]{signin.ENV_API_KEY} is still set in this shell.[/]")
+
+
+cli.add_command(keys)
 
 
 if __name__ == "__main__":
