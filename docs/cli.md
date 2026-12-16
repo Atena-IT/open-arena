@@ -76,7 +76,8 @@ that uses it, and goes after the command (`openarena evaluations run smoke
 |---|---|
 | `0` | the command did what it was asked. For `check`: no error (warnings are allowed). For `evaluations run`: the sweep finished and every cell gave a score (a 0 included) |
 | `1` | an error the command reports as `Error: ...`: no configs folder, an unknown evaluation or leaderboard name, files in the way of `init`, no finished runs to rank, an invalid evaluation config, a `${NAME}` whose variable is not set, a leaderboard entry that does not validate. Also `evaluations run` when a cell ended `FAILED` or `INVALID`, `check` finding at least one error, a crash inside a run (a traceback), and an interrupt (Ctrl-C prints `Aborted!`) |
-| `2` | a usage error, found before anything runs: an unknown command or option, a missing `NAME`, `--batch-size 0`, an unknown `--template` |
+| `2` | a usage error, found before anything runs: an unknown command or option, a missing `NAME`, `--batch-size 0`, an unknown `--template`, `--dry-run` without `--remote` |
+| `130` | `evaluations run --remote` after Ctrl-C: it stopped following, the run on the platform goes on |
 
 !!! warning "A run that exits 1 still wrote its results"
     `openarena evaluations run` runs every cell, whatever fails. A cell that
@@ -271,6 +272,7 @@ every dataset of its `datasets`, one cell per pair.
 ```shell
 openarena evaluations run NAME [--configs DIR] [--state-dir DIR] [--no-cache]
                                [--batch-size N] [--json FILE] [-v | -vv]
+openarena evaluations run NAME --remote [--dry-run] [--json FILE]
 ```
 
 | argument / option | type | default | effect |
@@ -282,6 +284,8 @@ openarena evaluations run NAME [--configs DIR] [--state-dir DIR] [--no-cache]
 | `--batch-size N` | integer, at least 1 | the evaluation's `batch_size`, else each dataset's own, else 1 | rows sent at once, for every dataset of this run |
 | `--json FILE` | file | none | also write the result to `FILE`; parent folders are created |
 | `-v`, `--verbose` | count | silent | `-v` a progress bar per cell, `-vv` a line per batch |
+| `--remote` | flag | off | run it on the platform you signed in to instead of here ([On the platform](#on-the-platform)); not with `--no-cache` or `--batch-size` |
+| `--dry-run` | flag | off | with `--remote`: print what would run and its estimated cost, and queue nothing |
 
 What it does, in order:
 
@@ -316,6 +320,41 @@ What it does, in order:
 !!! tip "Check first"
     The run validates only the entries the evaluation names. Run
     `openarena check` before it to catch every problem at once, with the fix.
+
+#### On the platform
+
+`--remote` runs the evaluation that is saved as `NAME` **on the platform** you signed in to
+([Signing in to a platform](#signing-in-to-a-platform)), with that workspace's own models, datasets, rewards and
+keys: nothing is read from `--configs` or `.env`, and nothing runs on this machine. The credentials and the address are
+the ones `whoami` uses (the keyring, or `OPENARENA_API_KEY` and `OPENARENA_URL`); with none it exits 1, saying to run
+`openarena login`. The platform must have remote runs turned on, and the API key must be allowed to run evaluations
+(a key made with `login --scope run` or `full` is).
+
+```shell
+openarena evaluations run smoke --remote --dry-run   # the plan and its cost; nothing is queued
+openarena evaluations run smoke --remote             # run it, and follow it
+```
+
+`--dry-run` prints the cells, what each model and dataset name resolves to, and the cost of each cell the last time it
+ran (none for a cell that never ran). A real run prints `Queued: <name>/<number>` with the address of its page on the
+platform, then each cell as it starts, finishes (with its reward) or fails (with why), then the same tables as a local
+run, and writes `--json FILE` if asked. It exits 1 when a cell failed, or the run failed or was cancelled, as a local
+run does.
+
+**Ctrl-C stops following, never the run**: it goes on at the address printed, and the command exits 130 saying so.
+Running the command again starts another run, so look at the page instead. A request the network lost on the way is sent
+again with the same `Idempotency-Key`, so it never makes two runs; a platform that stays unreachable after three tries is
+reported with a reminder to check its page before running again.
+
+| the platform says | what the command prints |
+|---|---|
+| 401 | that it no longer accepts the API key: `openarena login` again |
+| 403 | its reason, and that the API key may be limited: `openarena whoami` says to what, `openarena login --scope full` makes a key with every permission you have |
+| 404 with no reason of its own | that remote runs are off on that platform |
+| 404 with a reason, 422 | its reason (an unknown evaluation, a model the workspace lacks, a dataset that does not read) |
+| 429 | that the workspace is already running as many evaluations as it allows, and how long to wait (its `Retry-After`) |
+
+Whatever the platform sends is printed without control characters, as one plain line.
 
 #### Resuming, and when to use `--no-cache`
 
@@ -538,5 +577,5 @@ secrets; `SCOPE` is `full` for a key that has no limit. It works with any of you
 with an API key rather than from the Profile page, and it refuses the API key this terminal is signed in with:
 `openarena logout` revokes that one and forgets it.
 
-Signing in sends the platform nothing about your runs, and your runs stay in
-`.open-arena/`. It only proves who you are, for what talks to the platform next.
+Signing in sends the platform nothing about your runs: it only proves who you are. A run goes there only with
+`openarena evaluations run NAME --remote` ([On the platform](#on-the-platform)); every other run stays in `.open-arena/`.

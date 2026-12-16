@@ -6,6 +6,7 @@
     openarena check [PATH] [--configs DIR]
     openarena evaluations list [--configs DIR]
     openarena evaluations run NAME [--configs DIR] [--state-dir DIR] [--no-cache] [--batch-size N] [--json FILE]
+    openarena evaluations run NAME --remote [--dry-run] [--json FILE]
     openarena leaderboards list [--configs DIR]
     openarena leaderboards run NAME [--configs DIR] [--state-dir DIR] [--no-eol] [--json FILE]
     openarena login [--url URL] [--name NAME] [--scope read|run|manage|full] [--no-browser]
@@ -41,6 +42,11 @@ and so is a `harbor_tasks` dataset's folder of tasks (`tasks/`).
 Trial state stays in
 that folder, so running NAME again resumes where it stopped, unless
 `--no-cache` is given.
+
+`evaluations run NAME --remote` runs the evaluation saved under NAME on the platform `login` signed in to,
+with the platform's own models, datasets and keys (`remote.py`): it prints the run's id and its page there,
+follows the run until it ends and prints the same results. `--dry-run` prints the plan and queues nothing.
+Ctrl-C stops following, never the run.
 
 `leaderboards run` reads the leaderboard saved as NAME (`leaderboards.yaml`:
 a scope of datasets and models, and each metric's share of the score) over
@@ -218,15 +224,27 @@ def _results(result: dict) -> None:
     """One table per dataset: a row per model, a column per metric."""
     metrics = result["meta"]["metrics"]
     for dataset in result["meta"]["datasets"]:
-        table = Table(title=dataset)
+        table = Table(title=escape(dataset))
         table.add_column("model", style="cyan")
         for metric in metrics:
-            table.add_column(metric, justify="right")
+            table.add_column(escape(metric), justify="right")
         for model in result["meta"]["models"]:
             cells = {r["metric"]: r for r in result["rows"] if r["dataset"] == dataset and r["model"] == model}
             values = [cells.get(m, {}).get("value") for m in metrics]
-            table.add_row(model, *(f"{v:.4f}" if v is not None else "—" for v in values))
+            table.add_row(escape(model), *(f"{v:.4f}" if v is not None else "—" for v in values))
         console.print(table)
+
+
+def _finish(result: dict, json_out: Path | None, unfinished: list[tuple[str, str]] = ()) -> None:
+    """Print the results, write `--json`, and exit 1 when a cell gave no score (`unfinished`: the cells a platform run left)."""
+    _results(result)
+    if json_out is not None:
+        _write_json(json_out, result)
+    # The scores are written either way; a cell that gave none makes the run fail, so a script or CI sees it.
+    failed = sorted({(r["model"], r["dataset"]) for r in result["rows"] if str(r.get("status")) in ("FAILED", "INVALID")} | set(unfinished))
+    if failed:
+        console.print(f"[red]{len(failed)} cell(s) failed[/]: " + ", ".join(escape(f"{m} × {d}") for m, d in failed))
+        raise SystemExit(1)
 
 
 def _fmt(value: float) -> str:
@@ -479,12 +497,28 @@ def check_command(path: Path, configs: Path | None) -> None:
 @click.option("--batch-size", type=click.IntRange(min=1), help="Override the evaluation's batch size.")
 @click.option("--json", "json_out", type=click.Path(dir_okay=False, path_type=Path), help="Also write the result as JSON.")
 @click.option("-v", "--verbose", count=True, help="Show progress (-v bar, -vv per batch).")
+@click.option("--remote", is_flag=True, help="Run it on the platform you signed in to (`openarena login`), as it is saved there.")
+@click.option("--dry-run", is_flag=True, help="With --remote: print what would run and its estimated cost, and queue nothing.")
 def evaluations_run(
-    name: str, configs: Path, state_dir: Path, no_cache: bool, batch_size: int | None, json_out: Path | None, verbose: int
+    name: str,
+    configs: Path,
+    state_dir: Path,
+    no_cache: bool,
+    batch_size: int | None,
+    json_out: Path | None,
+    verbose: int,
+    remote: bool,
+    dry_run: bool,
 ) -> None:
     """Run the evaluation saved as NAME."""
     from openarena.executors import LocalExecutor, Refused
 
+    if dry_run and not remote:
+        raise click.UsageError("--dry-run goes with --remote: a local run has no plan to print.")
+    if remote:
+        if no_cache or batch_size is not None:
+            raise click.UsageError("--no-cache and --batch-size are for a local run: the platform runs the evaluation as it is saved.")
+        return _run_remote(name, dry_run=dry_run, json_out=json_out)
     # The workspace's keys and endpoints, before anything reads them (a provider client, tracing).
     if load_env(configs.parent):
         console.print(f"Read [bold]{configs.parent / '.env'}[/]")
@@ -494,14 +528,92 @@ def evaluations_run(
         )
     except Refused as e:
         raise click.ClickException(str(e)) from None
-    _results(result)
-    if json_out is not None:
-        _write_json(json_out, result)
-    # The scores are written either way; a cell that gave none makes the run fail, so a script or CI sees it.
-    failed = sorted({(r["model"], r["dataset"]) for r in result["rows"] if str(r.get("status")) in ("FAILED", "INVALID")})
-    if failed:
-        console.print(f"[red]{len(failed)} cell(s) failed[/]: " + ", ".join(f"{m} × {d}" for m, d in failed))
-        raise SystemExit(1)
+    _finish(result, json_out)
+
+
+def _remote_progress(event: dict) -> None:
+    """What a run on the platform reports as it goes: `RemoteExecutor`'s events, already stripped of control characters."""
+    kind = event.get("event")
+    cell = f"[cyan]{escape(event.get('model', ''))}[/] × [bold]{escape(event.get('dataset', ''))}[/]"
+    if kind == "run_queued":
+        said = "Already queued by an earlier try of this command" if event["replayed"] else "Queued"
+        console.print(f"{said}: [bold]{escape(event['id'])}[/] at {escape(event['link'])}", soft_wrap=True)
+        console.print("Following it. Ctrl-C stops following, not the run.")
+    elif kind == "cell_start":
+        console.print(f"  {cell} running…")
+    elif kind == "cell_end":
+        shown = ", ".join(f"{k} {v:.4f}" for k, v in (event.get("metrics") or {}).items())
+        console.print(f"  {cell} done {shown}")
+    elif kind == "cell_failed":
+        console.print(f"  {cell} [red]failed[/]: {escape(event['error'])}", soft_wrap=True)
+
+
+def _price(value) -> str:
+    return f"${value:g}" if isinstance(value, (int, float)) else "—"
+
+
+def _plan(plan: dict) -> None:
+    """The platform's dry run: what would be run, what each name calls, and what it would cost."""
+    where = "the evaluation saved there" if plan.get("source") == "saved" else "the request"
+    console.print(f"Would run [bold]{escape(str(plan.get('evaluation', '')))}[/] ({where}): {plan.get('cells', '?')} cell(s). Nothing was queued.")
+    models = Table(title="models")
+    for column in ("name", "model id", "type", "input $/M tokens", "output $/M tokens"):
+        models.add_column(column)
+    for m in plan.get("models") or []:
+        models.add_row(
+            escape(str(m.get("name", ""))),
+            escape(str(m.get("model_id") or "—")),
+            escape(str(m.get("type") or "—")),
+            _price(m.get("input_price")),
+            _price(m.get("output_price")),
+        )
+    console.print(models)
+    datasets = Table(title="datasets")
+    for column in ("name", "type", "rows", "reward"):
+        datasets.add_column(column)
+    for d in plan.get("datasets") or []:
+        datasets.add_row(escape(str(d.get("name", ""))), escape(str(d.get("type", ""))), str(d.get("rows") if d.get("rows") is not None else "—"), escape(str(d.get("reward") or "—")))
+    console.print(datasets)
+    if plan.get("harnesses"):
+        console.print("Harnesses: " + escape(", ".join(map(str, plan["harnesses"]))))
+    estimate = plan.get("estimate") or {}
+    usd, unknown = estimate.get("usd"), len(estimate.get("unknown_cells") or [])
+    line = f"Estimated cost: ${usd:.4f}" if isinstance(usd, (int, float)) else "Estimated cost: unknown"
+    if estimate.get("basis"):
+        line += f" ({escape(str(estimate['basis']))})"
+    if unknown:
+        line += f"; {unknown} cell(s) have no earlier run to size from"
+    console.print(line, soft_wrap=True)
+
+
+def _run_remote(name: str, *, dry_run: bool, json_out: Path | None) -> None:
+    """`evaluations run --remote`: the credentials `whoami` uses, the run on the platform, the results as a local run prints them."""
+    from openarena.executors import Refused
+    from openarena.remote import RemoteExecutor
+
+    remote = None
+    try:
+        credentials = signin.current()
+        if credentials is None:
+            raise click.ClickException("not signed in; run `openarena login`")
+        remote = RemoteExecutor(credentials)
+        if dry_run:
+            plan = remote.plan(name)
+            _plan(plan)
+            if json_out is not None:
+                _write_json(json_out, plan)
+            return
+        result = remote.run(name, on_event=_remote_progress)
+    except (Refused, signin.LoginError) as e:
+        raise click.ClickException(str(e)) from None
+    except KeyboardInterrupt:
+        console.print()
+        if remote is not None and remote.link:
+            console.print(f"Stopped following. The run is not stopped: it goes on at {escape(remote.link)}. Open it to look again; running this command again would start another run.", soft_wrap=True)
+        elif remote is not None:
+            console.print(f"Stopped before the platform answered, so a run may have been queued: look at {escape(remote.credentials.url)}/evaluations.", soft_wrap=True)
+        raise SystemExit(130) from None
+    _finish(result, json_out, remote.unfinished)
 
 
 @leaderboards.command("run")
