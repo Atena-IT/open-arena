@@ -9,7 +9,7 @@ The arena's leaderboard ranks **cells**: one model on one dataset. An import
 is a JSON file in the shape the arena writes for its own runs. Your job is to
 turn the user's file into that shape, faithfully, and to get it past the
 arena's validator. `schema.json` beside this file (added when the skill is
-downloaded from the Import dialog, `/imports/skill.zip`) is the exact schema;
+downloaded from the Import dialog, `/api/imports/skill.zip`) is the exact schema;
 with the engine installed, this prints the same:
 
 ```bash
@@ -135,12 +135,13 @@ report the reason as an error.
 ## Check it
 
 Validate against the arena before handing the file over. With access to the
-arena's backend (`ARENA_URL`, `http://localhost:8000` by default; `ARENA_TOKEN`
-for a signed-in deployment, needing `leaderboards.view`; the
-`X-Arena-Workspace` header picks a workspace, `default` when absent):
+arena's platform (`OPENARENA_URL` is the address of its web app, which serves the
+API under `/api`; `OPENARENA_API_KEY` is an API key, from `openarena login` or the
+Profile page, needing `leaderboards.view`; the `X-Arena-Workspace` header picks a
+workspace, `default` when absent):
 
 ```bash
-curl -sS -F "file=@out.json" -H "Authorization: Bearer $ARENA_TOKEN" -H "X-Arena-Workspace: ${ARENA_WORKSPACE:-default}" "$ARENA_URL/imports/check"
+curl -sS -F "file=@out.json" -H "Authorization: Bearer $OPENARENA_API_KEY" -H "X-Arena-Workspace: ${ARENA_WORKSPACE:-default}" "$OPENARENA_URL/api/imports/check"
 ```
 
 It stores nothing. A 200 answers what it would add (models, datasets, rows),

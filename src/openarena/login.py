@@ -2,14 +2,18 @@
 
 """Signing in to an Open Arena platform from a terminal: `openarena login`, `whoami` and `logout`.
 
-The platform hands a terminal an access token the way `gh auth login` does (device sign-in, RFC 8628): the CLI
+The platform hands a terminal an API key the way `gh auth login` does (device sign-in, RFC 8628): the CLI
 asks the platform for a short code, the person types that code in the platform's web app, signed in, and the
-CLI, polling meanwhile, is given the token once. Nothing is copied by hand. The token acts as that person in
+CLI, polling meanwhile, is given the key once. Nothing is copied by hand. The key acts as that person in
 the organisation they approved it in, with the permissions they hold there, for 90 days unless they said
 otherwise; it never carries an admin role.
 
-The token is kept in `credentials.json` under the user's config folder (`click.get_app_dir`, mode 0600).
-`ARENA_URL` and `ARENA_TOKEN` in the environment win over it, for CI. The token is sent only to the address
+The API key is kept in the operating system's keyring (macOS Keychain, Windows Credential Manager, Secret
+Service) when there is one; the rest of the sign-in (address, expiry, who) is `credentials.json` under the
+user's config folder (`click.get_app_dir`, mode 0600). Without a keyring the key goes in that file too, with
+one warning, and a file written by an older version, key and all, keeps working. `OPENARENA_API_KEY` in the
+environment (with `OPENARENA_URL`, or the saved address) wins over all of it, for CI. A key past its expiry is
+refused before any call, and one within a week of it is warned about. The key is sent only to the address
 the person named, over https (http only to this machine), and never follows a redirect. Signing in sends
 nothing about a run: this module only proves who you are, for whatever talks to the platform next.
 """
@@ -24,16 +28,22 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import click
 
-ENV_URL = "ARENA_URL"
-ENV_TOKEN = "ARENA_TOKEN"
+ENV_URL = "OPENARENA_URL"
+ENV_API_KEY = "OPENARENA_API_KEY"
 TOKEN_PREFIX = "arena_"
 # Seconds a request waits for the platform.
 TIMEOUT = 20
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+# The keyring's service name; the account is the platform's address, so a token is only ever read back for the
+# address it was made for, whatever the file says.
+KEYRING_SERVICE = "openarena"
+# A token this close to its expiry is worth a warning.
+EXPIRY_WARNING = timedelta(days=7)
 
 
 class LoginError(Exception):
@@ -62,7 +72,7 @@ def clean_url(url: str) -> str:
             f"{url!r} is not an address; write it as https://arena.example.com"
         )
     if parts.scheme == "http" and parts.hostname not in LOOPBACK:
-        raise LoginError(f"{url} would send your token in the clear; use https://")
+        raise LoginError(f"{url} would send your API key in the clear; use https://")
     return url
 
 
@@ -70,34 +80,137 @@ def credentials_path() -> Path:
     return Path(click.get_app_dir("openarena")) / "credentials.json"
 
 
-def load() -> Credentials | None:
-    """The saved sign-in, or None when there is none or the file is not one."""
+def _read_file() -> dict:
+    """The saved sign-in's file as a dict, `{}` when there is none or it is not one."""
     try:
-        return Credentials(**json.loads(credentials_path().read_text()))
-    except (OSError, ValueError, TypeError):
+        data = json.loads(credentials_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _keyring_get(url: str) -> str | None:
+    import keyring
+
+    try:
+        return keyring.get_password(KEYRING_SERVICE, url)
+    except Exception:  # a locked or missing keyring is "no token here", whatever the backend raises
         return None
 
 
-def save(credentials: Credentials) -> Path:
-    """Write the sign-in where only this user reads it, replacing the old file whole or not at all."""
+def _keyring_set(url: str, token: str) -> bool:
+    """Put the token in the keyring and read it back; False when there is no keyring or it kept nothing."""
+    import keyring
+
+    try:
+        keyring.set_password(KEYRING_SERVICE, url, token)
+        return keyring.get_password(KEYRING_SERVICE, url) == token
+    except Exception:  # the file takes over, whatever the backend raises
+        return False
+
+
+def _keyring_delete(url: str | None) -> None:
+    import keyring
+
+    if url:
+        try:
+            keyring.delete_password(KEYRING_SERVICE, url)
+        except Exception:  # nothing there, or no keyring: nothing to forget
+            pass
+
+
+def load() -> Credentials | None:
+    """The saved sign-in, or None when there is none, the file is not one, or its token is nowhere to be found.
+
+    The token is in the file when the keyring was not available (or an older version wrote it), else in the keyring."""
+    data = _read_file()
+    url = data.get("url")
+    token = data.pop("token", None) or (_keyring_get(url) if isinstance(url, str) else None)
+    if not token:
+        return None
+    try:
+        return Credentials(**data, token=token)
+    except TypeError:
+        return None
+
+
+def save(credentials: Credentials) -> str:
+    """Keep the sign-in where only this user reads it; says where the token went.
+
+    The token goes in the keyring, the rest in the file; with no keyring the token goes in the file too, with one
+    warning. The file is replaced whole or not at all."""
     path = credentials_path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    previous = _read_file().get("url")
+    data = asdict(credentials)
+    if _keyring_set(credentials.url, credentials.token):
+        del data["token"]
+        where = "the system keyring"
+    else:
+        click.echo(
+            f"No system keyring is available, so the API key is saved in {path}"
+            + (" (readable by you only)." if os.name == "posix" else "."),
+            err=True,
+        )
+        where = str(path)
+    if isinstance(previous, str) and previous != credentials.url:
+        _keyring_delete(previous)
     temporary = path.with_name(path.name + ".tmp")
     # 0600 before the first byte, whatever an older file's mode was.
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.chmod(temporary, 0o600)
     with os.fdopen(descriptor, "w") as file:
-        json.dump(asdict(credentials), file, indent=2)
+        json.dump(data, file, indent=2)
     os.replace(temporary, path)
-    return path
+    return where
+
+
+def _expiry(credentials: Credentials) -> datetime | None:
+    try:
+        when = datetime.fromisoformat(credentials.expires_at or "")
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
+_warned_of_expiry = False
+
+
+def _check_expiry(credentials: Credentials) -> None:
+    """An expired token is refused, in a sentence; one that expires within a week is warned about, once."""
+    global _warned_of_expiry
+    expires = _expiry(credentials)
+    if expires is None:
+        return
+    left = expires - datetime.now(UTC)
+    if left <= timedelta(0):
+        raise LoginError(
+            f"The saved API key for {credentials.url} expired on {expires:%Y-%m-%d}. Run `openarena login` again."
+        )
+    if left <= EXPIRY_WARNING and not _warned_of_expiry:
+        _warned_of_expiry = True
+        click.echo(
+            f"The saved API key for {credentials.url} expires on {expires:%Y-%m-%d}; run `openarena login` again soon.",
+            err=True,
+        )
 
 
 def current() -> Credentials | None:
-    """The sign-in in force: `ARENA_URL` and `ARENA_TOKEN` when both are set, else the saved one."""
-    url, token = os.environ.get(ENV_URL), os.environ.get(ENV_TOKEN)
-    if url and token:
+    """The sign-in in force: `OPENARENA_API_KEY` when set (with `OPENARENA_URL`, else the saved address), else the saved one.
+
+    A saved token past its expiry is a `LoginError`; one near it is warned about."""
+    token = os.environ.get(ENV_API_KEY)
+    if token:
+        url = os.environ.get(ENV_URL) or _read_file().get("url")
+        if not isinstance(url, str) or not url:
+            raise LoginError(
+                f"{ENV_API_KEY} is set but there is no platform address: set {ENV_URL}, or run `openarena login`."
+            )
         return Credentials(url=clean_url(url), token=token)
-    return load()
+    saved = load()
+    if saved:
+        _check_expiry(saved)
+    return saved
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -206,7 +319,7 @@ def who(credentials: Credentials) -> dict:
     )
     if status == 401:
         raise LoginError(
-            f"{credentials.url} no longer accepts this token ({_detail(answer, status)}). Run `openarena login`."
+            f"{credentials.url} no longer accepts this API key ({_detail(answer, status)}). Run `openarena login`."
         )
     if status != 200 or not isinstance(answer, dict) or "tenant" not in answer:
         raise LoginError(
@@ -224,7 +337,7 @@ def revoke(credentials: Credentials) -> None:
     """Revoke the token on the platform, so a copy of the file is worth nothing; a `LoginError` when it did not go through."""
     if not credentials.token.startswith(TOKEN_PREFIX):
         raise LoginError(
-            "This is not an access token (arena_...), so there is nothing to revoke."
+            "This is not an API key (arena_...), so there is nothing to revoke."
         )
     # A token ends its own sign-in through `/self`, which needs no permission: a device token has no role, so
     # an admin's holds `tokens.make` only if the matrix gave it. A platform without `/self` answers it as a token id.
@@ -242,9 +355,11 @@ def revoke(credentials: Credentials) -> None:
     # Already gone (expired, or revoked from the Profile) is what revoking wanted.
     if status not in (204, 401, 404):
         raise LoginError(
-            f"{credentials.url} did not revoke the token {token_id(credentials)} ({_detail(answer, status)})."
+            f"{credentials.url} did not revoke the API key {token_id(credentials)} ({_detail(answer, status)})."
         )
 
 
 def delete_saved() -> None:
+    """Forget the sign-in here: the token in the keyring and the file."""
+    _keyring_delete(_read_file().get("url"))
     credentials_path().unlink(missing_ok=True)

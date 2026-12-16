@@ -11,8 +11,10 @@ change the configuration or the API.
 ### Added
 
 - `openarena login`, `whoami` and `logout`: sign this terminal in to an Open Arena platform by approving
-  a code in its web app, with no token copied by hand. The token is kept in the user's config folder,
-  and `ARENA_URL` and `ARENA_TOKEN` stand in for it in CI.
+  a code in its web app, with no API key copied by hand. The API key is kept in the system keyring (a file in the
+  user's config folder, mode 0600, when there is none, with one warning), an API key past its expiry is refused
+  before any call and one near it is warned about, and `OPENARENA_API_KEY` (with `OPENARENA_URL`, or the saved address)
+  stands in for it in CI.
 
 ### Fixed
 

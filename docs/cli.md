@@ -23,9 +23,9 @@ From a checkout of the library, prefix it with `uv run`:
 | [`openarena <registry> list`](#registry-listings) | prints one registry as a table | `configs/` | nothing |
 | [`openarena evaluations run`](#openarena-evaluations-run) | runs a saved evaluation | `configs/`, `.env`, `tasks/`, `environments/` | `.open-arena/<name>/` |
 | [`openarena leaderboards run`](#openarena-leaderboards-run) | ranks models from finished runs | `configs/`, `.open-arena/*/result.json` | nothing, unless `--json` |
-| [`openarena login`](#signing-in-to-a-platform) | signs this terminal in to an Open Arena platform | the platform | the user's config folder |
+| [`openarena login`](#signing-in-to-a-platform) | signs this terminal in to an Open Arena platform | the platform | the system keyring, the user's config folder |
 | [`openarena whoami`](#signing-in-to-a-platform) | says who the terminal is signed in as | the platform | nothing |
-| [`openarena logout`](#signing-in-to-a-platform) | revokes the token and forgets it | the user's config folder | the platform, the user's config folder |
+| [`openarena logout`](#signing-in-to-a-platform) | revokes the API key and forgets it | the system keyring, the user's config folder | the platform, the system keyring, the user's config folder |
 
 A typical session:
 
@@ -90,8 +90,8 @@ that uses it, and goes after the command (`openarena evaluations run smoke
 
 ### Environment variables
 
-Besides the run's own settings below, `whoami` reads `ARENA_URL` and `ARENA_TOKEN` in place of a saved
-`openarena login`, and `login` reads `ARENA_URL` ([Signing in to a platform](#signing-in-to-a-platform)).
+Besides the run's own settings below, `whoami` reads `OPENARENA_URL` and `OPENARENA_API_KEY` in place of a saved
+`openarena login`, and `login` reads `OPENARENA_URL` ([Signing in to a platform](#signing-in-to-a-platform)).
 `openarena evaluations run`
 loads the workspace's `.env` (beside `configs/`) before anything else, and
 never overrides a variable your shell already set; when it finds one it prints
@@ -470,48 +470,53 @@ the score is computed.
 An Open Arena platform is the arena app a team runs: the same engine behind a
 web app, with its members, permissions and leaderboards. `openarena login`
 gives this terminal an identity there, the way `gh auth login` does, without
-anyone copying a token by hand.
+anyone copying an API key by hand.
 
 ```shell
 openarena login --url https://arena.example.com   # prints a code, opens the browser
 openarena whoami                                  # Ada (ada@example.com) in org-one on https://arena.example.com
-openarena logout                                  # revokes the token, forgets it
+openarena logout                                  # revokes the API key, forgets it
 ```
 
 | variable | for |
 |---|---|
-| `ARENA_URL` | the web app's address, instead of `--url` |
-| `ARENA_TOKEN` | with `ARENA_URL`, the token `whoami` uses instead of the saved sign-in, for CI |
+| `OPENARENA_URL` | the web app's address, instead of `--url` |
+| `OPENARENA_API_KEY` | the API key `whoami` uses instead of the saved sign-in, for CI, with `OPENARENA_URL` or else the saved address |
 
 **`openarena login`** asks the platform for a code, prints it with the address to
 open (`<url>/device?code=BCDF-GHJK`) and opens that page in your browser. You
 sign in there, if you are not, read which organisation the terminal would act
-in, type the code your terminal shows to confirm it is yours, and approve. The terminal, waiting meanwhile, is handed an access token and
-saves it in `credentials.json` under your user config folder, readable by you
-only. Press Ctrl-C to stop waiting; the code lives ten minutes.
+in, type the code your terminal shows to confirm it is yours, and approve. The terminal, waiting meanwhile, is handed an API key and
+keeps it in your system keyring (macOS Keychain, Windows Credential Manager, the Secret Service on Linux); the
+address, the expiry and who you are go in `credentials.json` under your user config folder, readable by you
+only. With no keyring (a server with no desktop session, say) the API key goes in that file too, readable by you
+only, and `login` says so once. A `credentials.json` an older version wrote, API key and all, keeps working, and
+loses its API key the next time you sign in. Press Ctrl-C to stop waiting; the code lives ten minutes.
 
 | option | default | what it does |
 |---|---|---|
-| `--url URL` | `ARENA_URL`, else the last platform signed in to, else it asks | the platform's web app, not its API; `https://` (plain `http://` only for this machine), and the token never follows a redirect |
-| `--name NAME` | `openarena on <this host>` | what the token is called in the platform's list of access tokens |
+| `--url URL` | `OPENARENA_URL`, else the last platform signed in to, else it asks | the platform's web app, not its API; `https://` (plain `http://` only for this machine), and the API key never follows a redirect |
+| `--name NAME` | `openarena on <this host>` | what the API key is called in the platform's list of API keys |
 | `--no-browser` | off | print the address instead of opening it, for a remote shell |
 
-The token acts as you in the organisation you approved it in, with the
+The API key acts as you in the organisation you approved it in, with the
 permissions you hold there, and never as an admin; it lasts 90 days unless you
 chose another length (up to 365) in the approval. Signing in again revokes the
-token it replaces. Making one needs the platform's `tokens.make`
+API key it replaces. Making one needs the platform's `tokens.make`
 permission, which an admin grants: without it the page says so. You may revoke
-a token from the Profile page any time, or here with `openarena logout`, which
-revokes it, then deletes the file; if the platform cannot be reached it exits 1,
-keeps the file and names the token, so you can try again; `--force` forgets the file anyway, and then the
-token is yours to revoke from the Profile page.
+an API key from the Profile page any time, or here with `openarena logout`, which
+revokes it, then deletes it from the keyring and the file; if the platform cannot be reached it exits 1,
+keeps both and names the API key, so you can try again; `--force` forgets it here anyway, and then the
+API key is yours to revoke from the Profile page.
 
-**`openarena whoami`** asks the platform who the saved token belongs to and prints
-the name, email, organisation and the token's expiry. It exits 1, saying to sign
-in again, when the platform no longer accepts the token.
+**`openarena whoami`** asks the platform who the saved API key belongs to and prints
+the name, email, organisation and the API key's expiry. It exits 1, saying to sign
+in again, when the API key has expired (it does not ask the platform) or the platform no longer accepts it; an
+API key that expires within seven days is warned about.
 
-**In CI**, make a token on the Profile page and set `ARENA_URL` and `ARENA_TOKEN`:
-they win over the saved sign-in for `whoami`, and nothing is written to disk.
+**In CI**, make an API key on the Profile page and set `OPENARENA_URL` and `OPENARENA_API_KEY`:
+they win over the saved sign-in for `whoami`, and nothing is written to disk. `OPENARENA_API_KEY` alone is
+sent to the address you last signed in to, and with no saved address it is an error, never the saved API key.
 `logout` only ever touches a saved sign-in.
 
 Signing in sends the platform nothing about your runs, and your runs stay in
