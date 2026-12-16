@@ -10,8 +10,9 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from openarena.cli.main import cli, evaluation_config, init, templates
+from openarena.cli.main import cli, init, templates
 from openarena.config import Config
+from openarena.config.files import evaluation_config
 
 
 def _read(dest, section):
