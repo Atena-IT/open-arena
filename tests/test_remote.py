@@ -298,7 +298,7 @@ def test_ctrl_c_stops_following_not_the_run(platform, monkeypatch):
     [
         (
             (401, {"detail": "unknown token"}),
-            ["does not accept this API key", "`openarena login`"],
+            ["does not accept OPENARENA_API_KEY", "`openarena login`"],
         ),
         (
             (403, {"detail": "You may not run evaluations."}),

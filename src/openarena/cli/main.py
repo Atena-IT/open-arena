@@ -591,6 +591,7 @@ def _run_remote(name: str, *, dry_run: bool, json_out: Path | None) -> None:
     from openarena.executors import Refused
     from openarena.remote import RemoteExecutor
 
+    remote = None
     try:
         credentials = signin.current()
         if credentials is None:
@@ -607,10 +608,10 @@ def _run_remote(name: str, *, dry_run: bool, json_out: Path | None) -> None:
         raise click.ClickException(str(e)) from None
     except KeyboardInterrupt:
         console.print()
-        if remote.link:
+        if remote is not None and remote.link:
             console.print(f"Stopped following. The run is not stopped: it goes on at {escape(remote.link)}. Open it to look again; running this command again would start another run.", soft_wrap=True)
-        else:
-            console.print(f"Stopped before the platform answered, so a run may have been queued: look at {escape(credentials.url)}/evaluations.", soft_wrap=True)
+        elif remote is not None:
+            console.print(f"Stopped before the platform answered, so a run may have been queued: look at {escape(remote.credentials.url)}/evaluations.", soft_wrap=True)
         raise SystemExit(130) from None
     _finish(result, json_out, remote.unfinished)
 

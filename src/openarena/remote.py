@@ -13,6 +13,7 @@ says goes through `login.plain` before it reaches the terminal.
 
 from __future__ import annotations
 
+import os
 import time
 import urllib.parse
 import uuid
@@ -73,9 +74,9 @@ def refusal(status: int, answer, url: str, retry_after=None) -> str:
     """What to tell the person when the platform said no: one plain sentence, with the platform's own reason."""
     reason = _reason(answer)
     if status == 401:
-        return (
-            f"{url} does not accept this API key. Sign in again with `openarena login`."
-        )
+        if os.environ.get(signin.ENV_API_KEY):
+            return f"{url} does not accept {signin.ENV_API_KEY}, which wins over a saved sign-in: replace it, or unset it and run `openarena login`."
+        return f"{url} does not accept this API key. Sign in again with `openarena login`."
     if status == 403:
         return (
             f"The platform does not allow this: {reason or 'forbidden'} "
