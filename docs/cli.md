@@ -26,6 +26,8 @@ From a checkout of the library, prefix it with `uv run`:
 | [`openarena login`](#signing-in-to-a-platform) | signs this terminal in to an Open Arena platform | the platform | the system keyring, the user's config folder |
 | [`openarena whoami`](#signing-in-to-a-platform) | says who the terminal is signed in as | the platform | nothing |
 | [`openarena logout`](#signing-in-to-a-platform) | revokes the API key and forgets it | the system keyring, the user's config folder | the platform, the system keyring, the user's config folder |
+| [`openarena keys list`](#your-api-keys) | lists your API keys on the platform | the platform | nothing |
+| [`openarena keys revoke`](#your-api-keys) | revokes one of them | the platform | the platform |
 
 A typical session:
 
@@ -520,6 +522,20 @@ sent to the address you last signed in to, and with no saved address it is an er
 `logout` only ever touches a saved sign-in. An `OPENARENA_API_KEY` that is the length of a current
 API key but whose last six characters (its checksum) do not match the rest is refused at once as a typo or a cut-off
 paste, before any call.
+
+### Your API keys
+
+```shell
+openarena keys list                # ID, name, scope, dates; * marks the one this terminal uses
+openarena keys list --json         # the platform's list, for a script
+openarena keys revoke 3f9a1c0b2d4e # refused from the next request on
+```
+
+`keys list` shows the API keys you made on the platform, from the Profile page or by signing in, never their
+secrets; `SCOPE` is `full` for a key that has no limit. It works with any of your API keys, whatever it may do.
+`keys revoke ID` revokes one of yours by its `ID`: it needs the platform's `tokens.make` permission when you run it
+with an API key rather than from the Profile page, and it refuses the API key this terminal is signed in with:
+`openarena logout` revokes that one and forgets it.
 
 Signing in sends the platform nothing about your runs, and your runs stay in
 `.open-arena/`. It only proves who you are, for what talks to the platform next.

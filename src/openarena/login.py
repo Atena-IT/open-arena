@@ -386,6 +386,30 @@ def revoke(credentials: Credentials) -> None:
         )
 
 
+def list_keys(credentials: Credentials) -> list[dict]:
+    """The API keys the platform holds for whoever `credentials` belongs to (`/auth/tokens`), never their secrets."""
+    status, answer = _call(credentials.url, "/auth/tokens", method="GET", token=credentials.token)
+    if status == 401:
+        raise LoginError(
+            f"{credentials.url} no longer accepts this API key ({_detail(answer, status)}). Run `openarena login`."
+        )
+    if status != 200 or not isinstance(answer, list):
+        raise LoginError(f"{credentials.url} answered {status}: {_detail(answer, status)}")
+    return answer
+
+
+def revoke_key(credentials: Credentials, key_id: str) -> None:
+    """Revoke one of the caller's API keys by its id; a `LoginError` with the platform's sentence when it would not."""
+    status, answer = _call(
+        credentials.url,
+        f"/auth/tokens/{urllib.parse.quote(key_id, safe='')}",
+        method="DELETE",
+        token=credentials.token,
+    )
+    if status != 204:
+        raise LoginError(_detail(answer, status))
+
+
 def delete_saved() -> None:
     """Forget the sign-in here: the token in the keyring and the file."""
     _keyring_delete(_read_file().get("url"))
