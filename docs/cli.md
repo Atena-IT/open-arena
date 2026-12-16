@@ -517,7 +517,9 @@ API key that expires within seven days is warned about.
 **In CI**, make an API key on the Profile page and set `OPENARENA_URL` and `OPENARENA_API_KEY`:
 they win over the saved sign-in for `whoami`, and nothing is written to disk. `OPENARENA_API_KEY` alone is
 sent to the address you last signed in to, and with no saved address it is an error, never the saved API key.
-`logout` only ever touches a saved sign-in.
+`logout` only ever touches a saved sign-in. An `OPENARENA_API_KEY` that is the length of a current
+API key but whose last six characters (its checksum) do not match the rest is refused at once as a typo or a cut-off
+paste, before any call.
 
 Signing in sends the platform nothing about your runs, and your runs stay in
 `.open-arena/`. It only proves who you are, for what talks to the platform next.
