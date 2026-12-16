@@ -39,7 +39,9 @@ def keys() -> None:
 
 
 @keys.command("list")
-@click.option("--json", "as_json", is_flag=True, help="Print the platform's list as JSON.")
+@click.option(
+    "--json", "as_json", is_flag=True, help="Print the platform's list as JSON."
+)
 def list_command(as_json: bool) -> None:
     """List your API keys on the platform; the one this terminal uses is marked with *."""
     try:
@@ -86,4 +88,6 @@ def revoke_command(key_id: str) -> None:
         raise click.ClickException(str(e)) from None
     console.print(f"Revoked the API key {escape(key_id)}.")
     if os.environ.get(signin.ENV_API_KEY) and signin.token_id(credentials) == key_id:
-        console.print(f"[yellow]{signin.ENV_API_KEY} is still set in this shell, and that API key no longer works.[/]")
+        console.print(
+            f"[yellow]{signin.ENV_API_KEY} is still set in this shell, and that API key no longer works.[/]"
+        )

@@ -5,10 +5,14 @@
 import json
 
 import pytest
-from test_login import KEYS, SECRET, Platform, platform, run, vault  # noqa: F401  (fixtures)
+import test_login
+from test_login import KEYS, SECRET, Platform, run
 
 from openarena import login
 from openarena.cli import keys as keys_cli
+
+# The stand-in platform and the in-memory keyring are `test_login.py`'s fixtures, reused as they are.
+platform, vault = test_login.platform, test_login.vault
 
 
 @pytest.fixture(autouse=True)
@@ -26,9 +30,16 @@ def test_keys_list_shows_the_keys_and_marks_the_one_in_use(platform):
     result = run("keys", "list")
     assert result.exit_code == 0, result.output
     assert Platform.seen == [("GET", "/api/auth/tokens", f"Bearer {SECRET}", {})]
-    mine, other = _row(result.output, "abc123def456"), _row(result.output, "0123456789ab")
+    mine, other = (
+        _row(result.output, "abc123def456"),
+        _row(result.output, "0123456789ab"),
+    )
     assert mine.lstrip().startswith("*") and "full" in mine and "2026-12-15" in mine
-    assert not other.lstrip().startswith("*") and "2 permissions" in other and "never" in other
+    assert (
+        not other.lstrip().startswith("*")
+        and "2 permissions" in other
+        and "never" in other
+    )
     assert SECRET not in result.output
 
 
@@ -57,7 +68,9 @@ def test_keys_revoke_calls_the_platform_by_id(platform, monkeypatch):
     monkeypatch.setenv(login.ENV_API_KEY, SECRET)
     result = run("keys", "revoke", "0123456789ab")
     assert result.exit_code == 0 and "Revoked the API key 0123456789ab" in result.output
-    assert Platform.seen == [("DELETE", "/api/auth/tokens/0123456789ab", f"Bearer {SECRET}", {})]
+    assert Platform.seen == [
+        ("DELETE", "/api/auth/tokens/0123456789ab", f"Bearer {SECRET}", {})
+    ]
 
 
 def test_keys_revoke_refuses_the_saved_key_and_points_to_logout(platform):
@@ -77,7 +90,9 @@ def test_keys_revoke_says_what_the_platform_refused(platform, monkeypatch):
     assert result.exit_code == 1 and "refused" in result.output
 
 
-def test_keys_revoke_of_the_environment_key_is_allowed_and_says_the_variable_is_still_set(platform, monkeypatch):
+def test_keys_revoke_of_the_environment_key_is_allowed_and_says_the_variable_is_still_set(
+    platform, monkeypatch
+):
     url, _ = platform
     monkeypatch.setenv(login.ENV_URL, url)
     monkeypatch.setenv(login.ENV_API_KEY, SECRET)
