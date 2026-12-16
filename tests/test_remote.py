@@ -683,3 +683,11 @@ def test_ctrl_c_while_the_submit_is_unanswered_says_how_not_to_make_a_second_run
     out = invoke()
     assert out.exit_code == 130
     assert "may have been queued. Run the same command again within 15 minutes" in flat(out)
+
+
+def test_a_pending_file_edited_by_hand_is_not_a_crash(platform, tmp_path):
+    (tmp_path / "pending-runs.json").write_text(json.dumps({f"{platform.url}|smoke": {"key": "k", "at": "soon"}, "x": 3}))
+    out = invoke()
+    assert out.exit_code == 0, out.output
+    (tmp_path / "pending-runs.json").write_text("not json")
+    assert invoke().exit_code == 0

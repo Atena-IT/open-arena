@@ -204,25 +204,27 @@ def _slot(url: str, name: str) -> str:
     return f"{url}|{name}"
 
 
+def _fresh(entry, now: float) -> bool:
+    """Whether an entry of the file is one this code wrote and is not past `REMEMBER`: a file edited by hand is none."""
+    try:
+        return (
+            isinstance(entry, dict)
+            and isinstance(entry.get("key"), str)
+            and now - float(entry["at"]) < REMEMBER
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def _recall(url: str, name: str) -> str | None:
     """The key of the last submit of NAME to this platform that got no answer, while it is fresh."""
     entry = _load().get(_slot(url, name))
-    if (
-        isinstance(entry, dict)
-        and isinstance(entry.get("key"), str)
-        and time.time() - float(entry.get("at", 0)) < REMEMBER
-    ):
-        return entry["key"]
-    return None
+    return entry["key"] if _fresh(entry, time.time()) else None
 
 
 def _remember(url: str, name: str, key: str) -> None:
     now = time.time()
-    data = {
-        k: v
-        for k, v in _load().items()
-        if isinstance(v, dict) and now - float(v.get("at", 0)) < REMEMBER
-    }
+    data = {k: v for k, v in _load().items() if _fresh(v, now)}
     data[_slot(url, name)] = {"key": key, "at": now}
     _write(data)
 
@@ -466,7 +468,7 @@ class RemoteExecutor:
             time.sleep(BACKOFF[down])
         minutes = max(1, round(sum(BACKOFF) / 60))
         raise self._stopped(
-            f"{full} Gave up after about {minutes} minute{'s' if minutes != 1 else ''}."
+            f"{full.rstrip('.')}. Gave up after about {minutes} minute{'s' if minutes != 1 else ''}."
         )
 
     def _midway(self, code, answer, got) -> Refused:

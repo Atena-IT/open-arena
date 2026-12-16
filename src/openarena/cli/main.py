@@ -667,7 +667,7 @@ def runs() -> None:
 def runs_follow(run: str, json_out: Path | None) -> None:
     """Follow the run NAME/N on the platform until it ends, as `evaluations run --remote` does (a finished one prints its results)."""
     name, _, number = run.rpartition("/")
-    if not name or not number.isdigit() or int(number) < 1:
+    if not name or not number.isdecimal() or int(number) < 1:
         raise click.UsageError(f"{run!r} is not a run: write it as NAME/N, like smoke/3 (the platform prints it when it queues one).")
     remote, result = _on_platform(lambda remote: remote.follow(name, int(number), on_event=_remote_progress))
     _finish(result, json_out, remote.unfinished)
