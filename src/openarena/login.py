@@ -282,9 +282,17 @@ def _detail(answer, status: int) -> str:
     return detail if isinstance(detail, str) else f"HTTP {status}"
 
 
-def start(url: str, name: str) -> dict:
-    """Ask the platform for a sign-in: `device_code`, `user_code`, `expires_in` and `interval`."""
-    status, answer = _call(url, "/auth/device/code", body={"name": name})
+SCOPES = ("read", "run", "manage", "full")
+DEFAULT_SCOPE = "run"
+
+
+def start(url: str, name: str, scope: str | None = None) -> dict:
+    """Ask the platform for a sign-in: `device_code`, `user_code`, `expires_in` and `interval`.
+
+    `scope` is only a hint of what the API key should be limited to: the person decides in the browser, and a
+    platform before scopes ignores it."""
+    body = {"name": name} if scope is None else {"name": name, "scope": scope}
+    status, answer = _call(url, "/auth/device/code", body=body)
     if status != 200 or not isinstance(answer, dict) or "user_code" not in answer:
         hint = " Is this the address of the web app?" if status == 404 else ""
         raise LoginError(
@@ -320,6 +328,28 @@ def wait(url: str, started: dict) -> dict:
     raise LoginError(
         "The code expired before it was approved. Run `openarena login` again."
     )
+
+
+def presets(credentials: Credentials) -> dict[str, list[str] | None]:
+    """The scopes the platform names (`read`, `run`...) with their permissions; empty when it will not say."""
+    try:
+        status, answer = _call(credentials.url, "/auth/scopes", method="GET", token=credentials.token)
+    except LoginError:
+        return {}
+    found = answer.get("presets") if status == 200 and isinstance(answer, dict) else None
+    return found if isinstance(found, dict) else {}
+
+
+def scope_name(scopes: list[str] | None, named: dict[str, list[str] | None]) -> str:
+    """What an API key is limited to, in words: `full` (no limit), the preset in `named` that holds exactly these
+    permissions, else their number. Only a name this CLI knows is printed: what the platform sends is not trusted
+    to be free of terminal escapes."""
+    if scopes is None:
+        return "full"
+    for name, keys in named.items():
+        if name in SCOPES and keys is not None and set(keys) == set(scopes):
+            return name
+    return f"{len(scopes)} permissions"
 
 
 def who(credentials: Credentials) -> dict:

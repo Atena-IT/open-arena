@@ -59,6 +59,9 @@ class Platform(BaseHTTPRequestHandler):
     revoke_status = 204  # by id, which a platform without `/self` answers
     self_status = 204  # `/auth/tokens/self`
     other_origin = ""
+    # What `/auth/me` adds to its answer (`{"scopes": ...}`), and the status of `/auth/scopes`.
+    me_extra: dict = {}
+    scopes_status = 200
     seen: list[tuple[str, str, str | None, dict]] = []
 
     def log_message(self, *args):
@@ -113,8 +116,13 @@ class Platform(BaseHTTPRequestHandler):
                     "email": "ada@x.it",
                     "actor": {"id": "user_ada", "label": "Ada"},
                     "tenant": {"slug": "org-one"},
+                    **self.me_extra,
                 },
             )
+        if self.path == "/api/auth/scopes" and self.headers.get("Authorization") == f"Bearer {SECRET}":
+            if self.scopes_status != 200:
+                return self._send(self.scopes_status, {"detail": "Not Found"})
+            return self._send(200, {"enabled": True, "presets": PRESETS})
         if self.path == "/api/auth/tokens" and self.headers.get(
             "Authorization"
         ) == f"Bearer {SECRET}":
@@ -131,6 +139,11 @@ class Platform(BaseHTTPRequestHandler):
         self._send(status, None if status == 204 else {"detail": "refused"})
 
 
+PRESETS = {
+    "read": ["evaluations.view"],
+    "run": ["evaluations.view", "evaluations.run"],
+    "full": None,
+}
 KEYS = [
     {
         "id": "abc123def456",
@@ -185,6 +198,7 @@ def platform(tmp_path, monkeypatch, vault):
         Platform.other_origin,
         Platform.seen,
     ) = [PENDING, PENDING, APPROVED], 0, 204, 204, "", []
+    Platform.me_extra, Platform.scopes_status = {}, 200
     server = serve()
     monkeypatch.setattr(
         login, "credentials_path", lambda: tmp_path / "cfg" / "credentials.json"
@@ -218,7 +232,7 @@ def test_login_waits_for_the_approval_names_the_token_and_keeps_it_private(platf
         "POST",
         "/api/auth/device/code",
         None,
-        {"name": "my laptop"},
+        {"name": "my laptop", "scope": "run"},
     )
     assert sum(path == "/api/auth/device/token" for _, path, _, _ in Platform.seen) == 3
     saved = login.load()
