@@ -19,13 +19,13 @@ def _sent_scope():
     return Platform.seen[0][3].get("scope", "absent")
 
 
-def test_login_asks_for_run_unless_told_otherwise_and_names_the_choice_that_came_back(platform):
+def test_login_asks_for_full_unless_told_otherwise_and_names_the_choice_that_came_back(platform):
     url, _ = platform
     Platform.polls = [PENDING, _approved(scopes=["evaluations.view", "evaluations.run"])]
     result = run("login", "--url", url, "--no-browser")
     assert result.exit_code == 0, result.output
-    assert _sent_scope() == "run"
-    assert "limited to run" in result.output
+    assert _sent_scope() == "full"
+    assert "limited to run" in result.output  # the person approving narrowed it
 
 
 @pytest.mark.parametrize("scope", ["read", "run", "manage", "full"])

@@ -317,7 +317,7 @@ def _detail(answer, status: int) -> str:
 
 
 SCOPES = ("read", "run", "manage", "full")
-DEFAULT_SCOPE = "run"
+DEFAULT_SCOPE = "full"  # the usual default of a SaaS tool; the person approving may narrow it
 
 
 def start(url: str, name: str, scope: str | None = None) -> dict:

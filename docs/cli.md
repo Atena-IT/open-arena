@@ -538,7 +538,7 @@ loses its API key the next time you sign in. Press Ctrl-C to stop waiting; the c
 |---|---|---|
 | `--url URL` | `OPENARENA_URL`, else the last platform signed in to, else it asks | the platform's web app, not its API; `https://` (plain `http://` only for this machine), and the API key never follows a redirect |
 | `--name NAME` | `openarena on <this host>` | what the API key is called in the platform's list of API keys |
-| `--scope read\|run\|manage\|full` | `run` | what to ask the API key be limited to: `read` looks, `run` also submits runs, `manage` also cancels and deletes them, `full` has no limit of its own. It is only a request: the person approving it in the browser decides, and a platform before scopes ignores it |
+| `--scope read\|run\|manage\|full` | `full` | what to ask the API key be limited to: `read` looks, `run` also submits runs, `manage` also cancels and deletes them, `full` has no limit of its own. It is only a request: the person approving it in the browser decides, and a platform before scopes ignores it |
 | `--no-browser` | off | print the address instead of opening it, for a remote shell |
 
 The API key acts as you in the organisation you approved it in, with the
