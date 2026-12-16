@@ -5,15 +5,49 @@
 import json
 import os
 import threading
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import keyring
 import pytest
 from click.testing import CliRunner
+from keyring.backend import KeyringBackend
+from keyring.backends.fail import Keyring as NoKeyring
+from keyring.errors import PasswordDeleteError
 
 from openarena import login
 from openarena.cli.main import cli
 
 SECRET = "arena_abc123def456_notarealsecret"
+
+
+class MemoryKeyring(KeyringBackend):
+    """The OS keyring, in memory: no test touches the real one."""
+
+    priority = 1
+
+    def __init__(self):
+        self.items: dict[tuple[str, str], str] = {}
+        self.reads = 0
+
+    def get_password(self, service, username):
+        self.reads += 1
+        return self.items.get((service, username))
+
+    def set_password(self, service, username, password):
+        self.items[(service, username)] = password
+
+    def delete_password(self, service, username):
+        if (service, username) not in self.items:
+            raise PasswordDeleteError("not there")
+        del self.items[(service, username)]
+
+
+class ForgetfulKeyring(MemoryKeyring):
+    """A backend that accepts a password and keeps nothing (keyring's own null backend does)."""
+
+    def set_password(self, service, username, password):
+        pass
 
 
 class Platform(BaseHTTPRequestHandler):
@@ -112,7 +146,15 @@ def serve():
 
 
 @pytest.fixture
-def platform(tmp_path, monkeypatch):
+def vault(monkeypatch):
+    backend = MemoryKeyring()
+    monkeypatch.setattr(keyring.core, "_keyring_backend", backend)
+    monkeypatch.setattr(login, "_warned_of_expiry", False)
+    return backend
+
+
+@pytest.fixture
+def platform(tmp_path, monkeypatch, vault):
     (
         Platform.polls,
         Platform.answered,
@@ -208,13 +250,13 @@ def test_a_denied_or_expired_code_ends_the_login(platform):
 
 def test_whoami_names_the_member_and_the_organisation(platform):
     url, _ = platform
-    login.save(login.Credentials(url, SECRET, "2027-03-11T10:00:00Z"))
+    login.save(login.Credentials(url, SECRET, "2099-03-11T10:00:00Z"))
     result = run("whoami")
     assert result.exit_code == 0, result.output
     assert (
         "Ada" in result.output
         and "org-one" in result.output
-        and "2027-03-11" in result.output
+        and "2099-03-11" in result.output
     )
     assert Platform.seen[-1][2] == f"Bearer {SECRET}"
 
@@ -350,3 +392,153 @@ def test_logout_of_a_token_already_gone_asks_once_and_forgets_it(platform):
         ("DELETE", "/api/auth/tokens/self")
     ]
     assert login.load() is None
+
+
+# The token's place: the keyring first, the file when there is none, an older file as it was.
+
+
+def stored():
+    return json.loads(login.credentials_path().read_text())
+
+
+def test_the_token_goes_in_the_keyring_and_the_file_keeps_the_rest(platform, vault):
+    url, _ = platform
+    result = run("login", "--url", url, "--no-browser")
+    assert result.exit_code == 0, result.output
+    assert "system keyring" in result.output and SECRET not in result.output
+    assert vault.items == {("openarena", url): SECRET}
+    assert "token" not in stored() and stored()["url"] == url
+    assert SECRET not in login.credentials_path().read_text()
+    assert login.load().token == SECRET
+    assert run("whoami").exit_code == 0
+
+
+@pytest.mark.parametrize("backend", [NoKeyring, ForgetfulKeyring])
+def test_without_a_keyring_the_token_is_in_the_file_with_one_warning(
+    platform, monkeypatch, backend
+):
+    url, _ = platform
+    monkeypatch.setattr(keyring.core, "_keyring_backend", backend())
+    result = run("login", "--url", url, "--no-browser")
+    assert result.exit_code == 0, result.output
+    assert result.output.count("No system keyring") == 1
+    assert SECRET not in result.output and stored()["token"] == SECRET
+    assert login.load().token == SECRET and run("whoami").exit_code == 0
+    if os.name == "posix":
+        assert login.credentials_path().stat().st_mode & 0o777 == 0o600
+
+
+def test_a_file_from_an_older_version_keeps_working_and_loses_its_token_on_the_next_login(
+    platform, vault
+):
+    url, _ = platform
+    path = login.credentials_path()
+    path.parent.mkdir(parents=True)
+    old = "arena_111111111111_old"
+    path.write_text(json.dumps({"url": url, "token": old, "organisation": "org-one"}))
+    assert login.load().token == old and vault.items == {}
+    assert login.current().token == old
+    assert run("login", "--url", url, "--no-browser").exit_code == 0
+    assert "token" not in stored() and vault.items == {("openarena", url): SECRET}
+
+
+def test_the_token_is_read_back_only_for_the_address_it_was_made_for(platform, vault):
+    url, _ = platform
+    login.save(login.Credentials(url, SECRET))
+    data = stored() | {"url": "https://elsewhere.example.com"}
+    login.credentials_path().write_text(json.dumps(data))
+    assert login.load() is None
+
+
+def test_a_login_to_another_platform_forgets_the_token_kept_for_the_old_one(
+    platform, vault
+):
+    url, _ = platform
+    login.save(login.Credentials("https://old.example.com", "arena_222222222222_old"))
+    assert run("login", "--url", url, "--no-browser").exit_code == 0
+    assert vault.items == {("openarena", url): SECRET}
+
+
+def test_logout_removes_the_token_from_the_keyring_and_the_file(platform, vault):
+    url, _ = platform
+    login.save(login.Credentials(url, SECRET))
+    assert vault.items and login.credentials_path().exists()
+    result = run("logout")
+    assert result.exit_code == 0 and "Signed out" in result.output
+    assert Platform.seen == [("DELETE", "/api/auth/tokens/self", f"Bearer {SECRET}", {})]
+    assert vault.items == {} and not login.credentials_path().exists()
+
+
+def test_logout_force_removes_it_too_when_the_platform_would_not_revoke(platform, vault):
+    url, _ = platform
+    Platform.revoke_status = Platform.self_status = 403
+    login.save(login.Credentials(url, SECRET))
+    assert run("logout").exit_code == 1 and vault.items
+    assert run("logout", "--force").exit_code == 0
+    assert vault.items == {} and not login.credentials_path().exists()
+
+
+def test_logout_clears_a_file_whose_token_the_keyring_lost(platform, vault):
+    url, _ = platform
+    login.save(login.Credentials(url, SECRET))
+    vault.items.clear()
+    result = run("logout")
+    assert "Not signed in" in result.output and Platform.seen == []
+    assert not login.credentials_path().exists()
+
+
+def test_the_environment_token_wins_without_the_keyring_being_asked(platform, vault, monkeypatch):
+    url, _ = platform
+    login.save(login.Credentials("http://127.0.0.1:1", "arena_333333333333_saved"))
+    reads = vault.reads
+    monkeypatch.setenv(login.ENV_URL, url)
+    monkeypatch.setenv(login.ENV_TOKEN, SECRET)
+    assert login.current().token == SECRET and vault.reads == reads
+
+
+def test_the_environment_token_alone_goes_to_the_saved_address(platform, monkeypatch):
+    url, _ = platform
+    login.save(login.Credentials(url, "arena_333333333333_saved"))
+    monkeypatch.setenv(login.ENV_TOKEN, SECRET)
+    assert (login.current().url, login.current().token) == (url, SECRET)
+    assert run("whoami").exit_code == 0 and Platform.seen[-1][2] == f"Bearer {SECRET}"
+
+
+def test_the_environment_token_with_no_address_says_so_and_never_falls_back_to_the_saved_one(
+    platform, monkeypatch
+):
+    monkeypatch.setenv(login.ENV_TOKEN, SECRET)
+    result = run("whoami")
+    assert result.exit_code == 1 and login.ENV_URL in result.output and Platform.seen == []
+
+
+def in_days(days):
+    return (datetime.now(UTC) + timedelta(days=days)).isoformat()
+
+
+def test_an_expired_token_says_to_log_in_again_and_asks_the_platform_nothing(platform):
+    url, _ = platform
+    login.save(login.Credentials(url, SECRET, "2020-01-01T00:00:00Z"))
+    result = run("whoami")
+    assert result.exit_code == 1 and Platform.seen == []
+    assert "expired on 2020-01-01" in result.output and "openarena login" in result.output
+    assert SECRET not in result.output
+
+
+def test_a_token_that_expires_within_a_week_is_warned_about_once(platform, capsys, monkeypatch):
+    url, _ = platform
+    login.save(login.Credentials(url, SECRET, in_days(3)))
+    result = run("whoami")
+    assert result.exit_code == 0 and result.output.count("run `openarena login` again soon") == 1
+    monkeypatch.setattr(login, "_warned_of_expiry", False)
+    capsys.readouterr()
+    assert login.current() and login.current()
+    assert capsys.readouterr().err.count("again soon") == 1
+
+
+def test_a_token_with_time_left_or_no_expiry_is_not_warned_about(platform):
+    url, _ = platform
+    for expires in (in_days(30), None, "not a date"):
+        login.save(login.Credentials(url, SECRET, expires))
+        result = run("whoami")
+        assert result.exit_code == 0 and "login again" not in result.output

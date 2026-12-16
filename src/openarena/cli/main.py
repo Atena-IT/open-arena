@@ -63,6 +63,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 import socket
 import webbrowser
@@ -655,6 +656,8 @@ def logout_command(force: bool) -> None:
     """Revoke the saved token on the platform and forget it."""
     saved = signin.load()
     if saved is None:
+        # A file with no token left in it (the keyring lost it) is still a sign-in to forget.
+        signin.delete_saved()
         console.print("Not signed in.")
         return
     try:
@@ -668,8 +671,8 @@ def logout_command(force: bool) -> None:
         console.print(f"[yellow]{escape(str(e))} Forgotten here anyway; revoke the token from your Profile on the platform.[/]")
     signin.delete_saved()
     console.print("Signed out.")
-    if signin.current():
-        console.print(f"[yellow]{signin.ENV_URL} and {signin.ENV_TOKEN} are still set in this shell.[/]")
+    if os.environ.get(signin.ENV_TOKEN):
+        console.print(f"[yellow]{signin.ENV_TOKEN} is still set in this shell.[/]")
 
 
 if __name__ == "__main__":
