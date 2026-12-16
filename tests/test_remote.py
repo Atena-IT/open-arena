@@ -302,7 +302,7 @@ def test_ctrl_c_stops_following_not_the_run(platform, monkeypatch):
         ),
         (
             (403, {"detail": "You may not run evaluations."}),
-            ["You may not run evaluations.", "openarena login --scope run"],
+            ["You may not run evaluations.", "openarena login --scope full"],
         ),
         ((404, {"detail": "Not Found"}), ["Remote runs are off on"]),
         (

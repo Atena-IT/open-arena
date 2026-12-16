@@ -328,7 +328,7 @@ What it does, in order:
 keys: nothing is read from `--configs` or `.env`, and nothing runs on this machine. The credentials and the address are
 the ones `whoami` uses (the keyring, or `OPENARENA_API_KEY` and `OPENARENA_URL`); with none it exits 1, saying to run
 `openarena login`. The platform must have remote runs turned on, and the API key must be allowed to run evaluations
-(`login --scope run`, the default, is).
+(a key made with `login --scope run` or `full` is).
 
 ```shell
 openarena evaluations run smoke --remote --dry-run   # the plan and its cost; nothing is queued
@@ -349,7 +349,7 @@ reported with a reminder to check its page before running again.
 | the platform says | what the command prints |
 |---|---|
 | 401 | that it no longer accepts the API key: `openarena login` again |
-| 403 | its reason, and that the API key may be limited: `openarena whoami` says to what, `openarena login --scope run` widens it |
+| 403 | its reason, and that the API key may be limited: `openarena whoami` says to what, `openarena login --scope full` makes a key with every permission you have |
 | 404 with no reason of its own | that remote runs are off on that platform |
 | 404 with a reason, 422 | its reason (an unknown evaluation, a model the workspace lacks, a dataset that does not read) |
 | 429 | that the workspace is already running as many evaluations as it allows, and how long to wait (its `Retry-After`) |

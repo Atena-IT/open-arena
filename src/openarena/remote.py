@@ -80,7 +80,7 @@ def refusal(status: int, answer, url: str, retry_after=None) -> str:
     if status == 403:
         return (
             f"The platform does not allow this: {reason or 'forbidden'} "
-            "The API key may be limited (`openarena whoami` says to what): sign in again with `openarena login --scope run`, "
+            "The API key may be limited (`openarena whoami` says to what): `openarena login --scope full` makes a key with every permission you have, "
             "or ask an admin for the permission."
         )
     if status in (404, 405) and reason in ("", "Not Found", "Method Not Allowed"):
