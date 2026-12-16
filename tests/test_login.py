@@ -478,15 +478,6 @@ def test_logout_force_removes_it_too_when_the_platform_would_not_revoke(platform
     assert vault.items == {} and not login.credentials_path().exists()
 
 
-def test_logout_clears_a_file_whose_token_the_keyring_lost(platform, vault):
-    url, _ = platform
-    login.save(login.Credentials(url, SECRET))
-    vault.items.clear()
-    result = run("logout")
-    assert "Not signed in" in result.output and Platform.seen == []
-    assert not login.credentials_path().exists()
-
-
 def test_the_environment_token_wins_without_the_keyring_being_asked(platform, vault, monkeypatch):
     url, _ = platform
     login.save(login.Credentials("http://127.0.0.1:1", "arena_333333333333_saved"))

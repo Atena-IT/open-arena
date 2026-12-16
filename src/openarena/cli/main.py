@@ -656,8 +656,6 @@ def logout_command(force: bool) -> None:
     """Revoke the saved token on the platform and forget it."""
     saved = signin.load()
     if saved is None:
-        # A file with no token left in it (the keyring lost it) is still a sign-in to forget.
-        signin.delete_saved()
         console.print("Not signed in.")
         return
     try:

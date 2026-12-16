@@ -148,7 +148,8 @@ def save(credentials: Credentials) -> str:
         where = "the system keyring"
     else:
         click.echo(
-            f"No system keyring is available, so the token is saved in {path} (readable by you only).",
+            f"No system keyring is available, so the token is saved in {path}"
+            + (" (readable by you only)." if os.name == "posix" else "."),
             err=True,
         )
         where = str(path)
