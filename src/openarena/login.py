@@ -26,6 +26,7 @@ import os
 import time
 import urllib.error
 import urllib.parse
+import unicodedata
 import urllib.request
 import zlib
 from dataclasses import asdict, dataclass
@@ -233,6 +234,18 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
+def plain(text) -> str:
+    """Text the platform sent, as one printable line of at most 300 characters.
+
+    Control, format and unassigned characters (terminal escapes, bidi overrides) are dropped and each run of
+    whitespace is one space: what the platform says is shown, never obeyed by the terminal."""
+    kept = "".join(
+        c for c in str(text) if c.isspace() or unicodedata.category(c)[0] != "C"
+    )
+    kept = " ".join(kept.split())
+    return kept if len(kept) <= 300 else kept[:299] + "\u2026"
+
+
 def _call(
     url: str,
     path: str,
@@ -242,7 +255,28 @@ def _call(
     token: str | None = None,
 ):
     """`(status, answer)` of one call to `<url>/api<path>`; the platform's refusals are answers, an unreachable one is an error."""
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    status, answer, _ = exchange(url, path, method=method, body=body, token=token)
+    return status, answer
+
+
+def exchange(
+    url: str,
+    path: str,
+    *,
+    method: str = "POST",
+    body: dict | None = None,
+    token: str | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float = TIMEOUT,
+):
+    """`(status, answer, headers)` of one call to `<url>/api<path>`, `headers` added to the request.
+
+    The platform's refusals are answers, an unreachable one is an `Unreachable`."""
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        **(headers or {}),
+    }
     if token:
         headers["Authorization"] = f"Bearer {token}"
     data = (
@@ -254,13 +288,13 @@ def _call(
         f"{clean_url(url)}/api{path}", data=data, headers=headers, method=method
     )
     try:
-        with _OPENER.open(request, timeout=TIMEOUT) as response:
-            raw, status = response.read(), response.status
+        with _OPENER.open(request, timeout=timeout) as response:
+            raw, status, got = response.read(), response.status, response.headers
     except urllib.error.HTTPError as error:
-        raw, status = error.read(), error.code
+        raw, status, got = error.read(), error.code, error.headers
         if 300 <= status < 400:
             raise LoginError(
-                f"{url} redirected to {error.headers.get('Location')}; use that address instead."
+                f"{url} redirected to {plain(error.headers.get('Location'))}; use that address instead."
             ) from None
     except (
         urllib.error.URLError,
@@ -272,9 +306,9 @@ def _call(
             f"Could not reach {url}: {getattr(error, 'reason', error)}"
         ) from None
     try:
-        return status, json.loads(raw) if raw else None
+        return status, json.loads(raw) if raw else None, got
     except ValueError:
-        return status, None
+        return status, None, got
 
 
 def _detail(answer, status: int) -> str:

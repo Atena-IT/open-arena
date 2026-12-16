@@ -15,6 +15,11 @@ change the configuration or the API.
   user's config folder, mode 0600, when there is none, with one warning), an API key past its expiry is refused
   before any call and one near it is warned about, and `OPENARENA_API_KEY` (with `OPENARENA_URL`, or the saved address)
   stands in for it in CI.
+- `openarena evaluations run NAME --remote` runs the evaluation saved under NAME on the platform you signed in to, with
+  the platform's own models, datasets and keys, and follows it to the end: it prints the run's id and page, each cell
+  as it finishes, and the same tables as a local run, and exits 1 when a cell failed. `--dry-run` prints the plan and
+  its estimated cost and queues nothing. A request lost on the way is sent again with the same `Idempotency-Key`, so
+  it never makes two runs, and Ctrl-C stops following, not the run.
 
 ### Fixed
 
