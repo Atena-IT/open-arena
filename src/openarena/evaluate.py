@@ -826,8 +826,57 @@ def _resume_grid(oracle):
     return scored, retrying
 
 
-# What a cell's cached score depends on, kept beside the tuner's state: `<state_dir>/<dataset>/cells.json`, `{model: {part: hash}}`.
+# What a cell's cached score depends on, kept beside the tuner's state: `<state_dir>/<dataset>/cells.json`,
+# `{"version": CELLS_VERSION, "cells": {model: {part: hash}}}`.
 CELLS_FILE = "cells.json"
+# Changes with what is hashed. A file of another version is read as state with no hash: reused, and taken to today's config.
+CELLS_VERSION = 1
+
+# What no score depends on, by exclusion: a key not listed here, one this code has not heard of included, is hashed.
+# A rerun too many costs minutes; a score served for a config it was not made with is wrong.
+_NOT_SCORED = ("description", "tags")  # how an entry is browsed; the engine never reads them (`entries.py`)
+# A dataset's `config.batch_size`: how many rows run at once, the knob `evaluation.batch_size` and `--batch-size` already are, and those are not hashed.
+_NOT_SCORED_BY_DATASET = ("batch_size",)
+
+# The constructor kwargs through which a reward or a metric is given a language model, and an embedding model; one left unset falls back to the evaluation's default.
+_LANGUAGE_KWARGS = ("language_model", "panel_language_models", "smart_language_model", "sub_language_model")
+_EMBEDDING_KWARGS = ("embedding_model",)
+_METRIC_KEYS = ("class", "class_name", "alias", "direction", "objective")
+
+
+def _scoring(entry, *, dataset: bool = False):
+    """A registry entry less what no score depends on (`_NOT_SCORED`); `dataset`: a dataset's, with its `config` less `_NOT_SCORED_BY_DATASET`."""
+    if not isinstance(entry, dict):
+        return entry
+    entry = {k: v for k, v in entry.items() if k not in _NOT_SCORED}
+    if dataset and isinstance(entry.get("config"), dict):
+        entry["config"] = {k: v for k, v in entry["config"].items() if k not in _NOT_SCORED_BY_DATASET}
+    return entry
+
+
+def _defaults_used(name, kwargs: dict) -> set[str]:
+    """Which of the evaluation's default models (`language`, `embedding`) the reward or metric `name` falls back to.
+
+    Those it takes a model through and its entry leaves unset. A class this cannot find or read may use either.
+    """
+    from synalinks.src.metrics import ALL_OBJECTS_DICT
+
+    cls = (_REWARD_TYPES.get(to_snake_case(name)) or ALL_OBJECTS_DICT.get(name.lower())) if isinstance(name, str) else None
+    try:
+        params = inspect.signature(cls.__init__).parameters if inspect.isclass(cls) else None
+    except (TypeError, ValueError):
+        params = None
+    if params is None:
+        return {"language", "embedding"}
+    unset = lambda keys: any(k in params and not kwargs.get(k) for k in keys)  # noqa: E731
+    return {kind for kind, keys in (("language", _LANGUAGE_KWARGS), ("embedding", _EMBEDDING_KWARGS)) if unset(keys)}
+
+
+def _metric_spec(metric) -> tuple:
+    """A `metrics:` item as `(class, kwargs)`: a bare string is the class alone."""
+    if isinstance(metric, dict):
+        return metric.get("class") or metric.get("class_name"), {k: v for k, v in metric.items() if k not in _METRIC_KEYS}
+    return metric, {}
 
 
 def _declared(raw: dict, *roots) -> dict:
@@ -842,8 +891,8 @@ def _declared(raw: dict, *roots) -> dict:
             for section in ("models", "mcp_servers", "environments"):
                 entries = raw.get(section) or {}
                 if node in entries and f"{section}.{node}" not in found:
-                    found[f"{section}.{node}"] = entries[node]
-                    todo.append(entries[node])
+                    found[f"{section}.{node}"] = entry = _scoring(entries[node])
+                    todo.append(entry)
         elif isinstance(node, dict):
             todo.extend(node.values())
         elif isinstance(node, list):
@@ -860,29 +909,39 @@ def _fingerprints(raw: dict, ds_name: str, model_ids: list[str]) -> dict[str, di
     """Per model of the axis, a hash of each part its cell on `ds_name` is scored from: its `model`, the `dataset`, the `reward`.
 
     The model's entry, the dataset's entry with the metrics every dataset gets, the reward's entry with the default models it falls back to,
-    each with the registry entries they name. What a dataset reads from a file is not in it.
+    each with the registry entries they name, all less what no score depends on (`_NOT_SCORED`). An evaluation's default model is
+    in the reward's hash only when the reward, or a metric, takes a model it does not name. What a dataset reads from a file is not in it.
     """
     evaluation = raw.get("evaluation") or {}
     dataset = (raw.get("datasets") or {}).get(ds_name)
     reward = (raw.get("rewards") or {}).get((dataset or {}).get("reward"))
-    dataset_part = [dataset, evaluation.get("metrics")]
-    reward_part = [reward, evaluation.get("default_language_model"), evaluation.get("default_embedding_model")]
+    metrics = [*((dataset or {}).get("metrics") or []), *(evaluation.get("metrics") or [])]
+    used = set()
+    for name, kwargs in [*([(reward.get("type"), reward.get("config") or {})] if isinstance(reward, dict) else []), *map(_metric_spec, metrics)]:
+        used |= _defaults_used(name, kwargs if isinstance(kwargs, dict) else {})
+    dataset_part = [_scoring(dataset, dataset=True), evaluation.get("metrics")]
+    reward_part = [_scoring(reward), evaluation.get("default_language_model") if "language" in used else None,
+                   evaluation.get("default_embedding_model") if "embedding" in used else None]
     digest = lambda *value: hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]  # noqa: E731
     shared = {"dataset": digest(dataset_part, _declared(raw, *dataset_part)), "reward": digest(reward_part, _declared(raw, *reward_part))}
-    return {m: {"model": digest((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m), _declared(raw, m)), **shared} for m in model_ids}
+    entry = lambda m: _scoring((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m))  # noqa: E731
+    return {m: {"model": digest(entry(m), _declared(raw, m)), **shared} for m in model_ids}
 
 
 def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Path, ds_name: str) -> dict[str, list[str]]:
     """Make a dataset's cached cells follow their config: a cell whose stored hash differs is taken back to run again.
 
-    Returns `{model: parts that changed}`. A cell with no stored hash (state from before this existed) is kept as it is
-    and takes today's. The order is what a crash can survive: the trial is wiped and saved, its Harbor trials set aside,
+    Returns `{model: parts that changed}`. A cell with no stored hash (state from before this existed, or a file of
+    another `CELLS_VERSION`) is kept as it is and takes today's. The order is what a crash can survive: the trial is wiped and saved, its Harbor trials set aside,
     and only then is the new hash stored; at any point before that the next run finds the old hash and does it again.
     """
     cells = Path(tuner.project_dir) / CELLS_FILE
     try:
-        stored = json.loads(cells.read_text())
-    except (OSError, ValueError):
+        file = json.loads(cells.read_text())
+        stored = file["cells"] if file["version"] == CELLS_VERSION else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        stored = {}
+    if not isinstance(stored, dict):
         stored = {}
     changed = {m: [k for k, v in found.items() if stored[m].get(k) != v] for m, found in fingerprints.items() if isinstance(stored.get(m), dict)}
     changed = {m: parts for m, parts in changed.items() if parts}
@@ -895,7 +954,10 @@ def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Pa
     for model in changed:
         _set_aside_harbor_trials(state_dir, ds_name, model)
     if {**stored, **fingerprints} != stored:
-        cells.write_text(json.dumps({**stored, **fingerprints}, indent=1))
+        # Written whole and put in place, so a crash leaves the file as it was or as it is now, never half.
+        new = cells.with_suffix(".json.new")
+        new.write_text(json.dumps({"version": CELLS_VERSION, "cells": {**stored, **fingerprints}}, indent=1))
+        new.replace(cells)
     return changed
 
 

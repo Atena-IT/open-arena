@@ -146,7 +146,8 @@ its dataset's entry and `metrics`, its reward's entry, and the entries they
 name, as written), so after changing a dataset's config (templates, `limit`,
 `repeat`), a reward, the `metrics` or a model's `model`/`params` a plain
 rerun runs the cells that changed and says why in one line; the others are
-kept. The hash does not see a file's content. So run with `--no-cache` after:
+kept. The hash does not see a file's content, nor the value behind a `${NAME}`
+(a changed one runs nothing again). So run with `--no-cache` after:
 
 - fixing what made some rows score 0 in a cell that finished;
 - editing in place the rows file a dataset reads, or a Harbor task folder.

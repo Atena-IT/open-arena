@@ -481,9 +481,10 @@ or were never reached. So:
 - **You changed what a finished cell depends on** (a dataset's config, a
   reward, a model's `model` or params): run the same command again. Each
   finished cell is saved with a hash of that config, so the cells it changed
-  run again, one line each says why, and the others are kept. The hash does
-  not see what a file holds: after editing a dataset's rows file in place, add
-  `--no-cache`.
+  run again, one line each says why, and the others are kept. Editing only a
+  `description`, `tags` or a dataset's `batch_size` changes nothing. The hash
+  does not see what a file holds, nor the value behind a `${NAME}`: after
+  editing a dataset's rows file in place, add `--no-cache`.
 
 !!! warning "`--no-cache` throws away finished work"
     It deletes the saved state before starting, so every cell is paid for

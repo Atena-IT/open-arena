@@ -385,11 +385,20 @@ Each finished cell is saved with a hash of the config it was computed from,
 beside its state (`<state-dir>/NAME/<dataset>/cells.json`): its model's entry,
 its dataset's entry (with the `metrics` every dataset gets) and its reward's
 entry, each with the entries they name (a judge model, an MCP server, an
-environment), as written, so a `${NAME}` secret is not part of it and rotating
-a key runs nothing again. When one of them changed, the cell runs again and
+environment), as written. A key counts unless it is known not to change a
+score: `description` and `tags` of an entry, and a dataset's `batch_size`, do
+not, and editing them runs nothing again. The evaluation's
+`default_language_model` and `default_embedding_model` count only for a reward
+or a metric that takes a model and is not given one of its own. The hash is
+read from the config as written, so the value behind a `${NAME}` is not part of
+it: rotating a key runs nothing again, and neither does pointing `${NAME}` at
+another model. When one of them changed, the cell runs again and
 the run says so in one line
 (`qa · right: its model changed since it last ran, so it runs again`). State
-saved before the hash existed is reused as it is. What the hash does not see
+saved before the hash existed, or by a version of the engine that hashes
+differently, is reused as it is and takes the config of that run: a change
+made on the first run after an upgrade is not noticed, the next one is.
+What the hash does not see
 is what a file holds, so use `--no-cache` to start over after those:
 
 | you changed | finished cells are | do |
