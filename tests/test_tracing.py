@@ -618,3 +618,33 @@ def test_a_workflow_s_content_keeps_only_the_kind_of_an_image_or_a_clip():
     assert otel._without_media([{"question": [text, image, audio], "n": 1}]) == [
         {"question": [text, {"type": "image_url"}, {"type": "input_audio"}], "n": 1}
     ]
+
+
+class Refused(synalinks.Module):
+    async def call(self, inputs, training=False):
+        raise ValueError("401: Incorrect API key provided: sk-proj-0123456789abcdef.")
+
+    async def compute_output_spec(self, inputs, training=False):
+        return inputs
+
+
+@pytest.mark.parametrize("content", [True, False])
+def test_an_errors_text_is_masked_whether_or_not_content_is_traced(exported, monkeypatch, content):
+    """ABC-338: the status message of an error span is sent whatever `content` says, and a provider's 401 repeats the key."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-proj-0123456789abcdef")
+    refused = Refused(name="refused")
+    hook = OtelHook()
+    hook.set_module(refused)
+    refused.add_hook(hook)
+
+    async def call():
+        with use_tracing(_config(content=content), run=RUN):
+            await refused(Query(question="?"))
+
+    with pytest.raises(ValueError):
+        asyncio.run(call())
+    provider_for(_config(content=content)).force_flush()
+    (span,) = exported.get_finished_spans()
+    assert span.status.status_code == StatusCode.ERROR
+    assert span.status.description == "401: Incorrect API key provided: ***."
+    assert "sk-proj-0123456789abcdef" not in json.dumps(dict(span.attributes))

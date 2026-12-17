@@ -90,6 +90,7 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -101,6 +102,7 @@ from pydantic import Field
 from synalinks.src.backend import JsonDataModel, SymbolicDataModel
 from synalinks.src.modules.module import Module
 
+from openarena import masking
 from openarena.config.entries import AGENT_VERSIONS, LATEST, EnvironmentSpec, sandbox_types
 from openarena.harbor import (
     LOCAL_SANDBOX,
@@ -424,12 +426,12 @@ def reason(error: BaseException) -> str:
     return f"{error.title} refused: {refused}"
 
 
-def failure(result) -> str | None:
-    """What Harbor said went wrong in a trial, as one line, or None."""
+def failure(result, secrets: Iterable[str] = ()) -> str | None:
+    """What Harbor said went wrong in a trial, as one line, or None; `secrets` (`masking.trial_secrets`) masked before it is cut."""
     info = result.exception_info
     if info is None:
         return None
-    message = info.exception_message or ""
+    message = masking.mask(info.exception_message or "", secrets)
     # A failed command quotes its whole command line first; what it printed says why, so the command goes.
     # Harbor 0.27: `Command failed (exit N): <command>` then `stdout: ...` and `stderr: ...`, an empty one `None`. Greedy,
     # so a multi-line command holding a `stdout: ` line stays in the command; a stdout holding one loses its head, not the tail.
@@ -471,8 +473,8 @@ def stream_said(output: str) -> str | None:
     return f"last event {events[-1]['type']}" + (f" ({reason})" if isinstance(reason, str) else "") + (f"; last text: {text}" if text else "")
 
 
-def last_output(logs: Path) -> str | None:
-    """What the agent last said went wrong in its own output (`<agent>.txt` in its logs), as one line, or None.
+def last_output(logs: Path, secrets: Iterable[str] = ()) -> str | None:
+    """What the agent last said went wrong in its own output (`<agent>.txt` in its logs), as one line, or None; `secrets` masked.
 
     An event's `errorMessage` (pi's JSON events), else the last line that is
     not JSON (what the agent wrote to stderr).
@@ -495,6 +497,7 @@ def last_output(logs: Path) -> str | None:
             else:
                 message = event.get("message") if isinstance(event, dict) else None
                 said = str(message.get("errorMessage") or "") if isinstance(message, dict) else ""
+            said = masking.mask(said, secrets)  # before the cut, which could leave half a key
             if said:
                 return said if len(said) <= MAX_REASON else said[: MAX_REASON - 1] + "…"
     return None
@@ -509,7 +512,7 @@ def stopped_on_error(step: dict[str, Any]) -> bool:
     return (step.get("extra") or {}).get("stop_reason") == "error"
 
 
-def run_error(trajectory: dict[str, Any], logs: Path) -> str | None:
+def run_error(trajectory: dict[str, Any], logs: Path, secrets: Iterable[str] = ()) -> str | None:
     """Why the agent's run ended on an error its exit code may hide (pi's exits 0 after one), as one line, or None.
 
     Read from the trajectory: its last agent step stopped on an error (pi
@@ -518,7 +521,7 @@ def run_error(trajectory: dict[str, Any], logs: Path) -> str | None:
     steps = agent_steps(trajectory)
     if not steps or not stopped_on_error(steps[-1]):
         return None
-    said = last_output(logs)
+    said = last_output(logs, secrets)
     return "the agent's last model call failed" + (f": {said}" if said else "")
 
 
@@ -529,7 +532,7 @@ def verifier_rewards(result) -> dict[str, float] | None:
     return {str(k): float(v) for k, v in rewards.items()} if rewards else None
 
 
-def prediction(trial_dir: Path, result, answer_file: str | None = None, verified: bool = False) -> dict[str, Any]:
+def prediction(trial_dir: Path, result, answer_file: str | None = None, verified: bool = False, secrets: Iterable[str] = ()) -> dict[str, Any]:
     """What the agent did: its ATIF trajectory from the downloaded logs, as a `HarborTrajectory`; `ValueError` saying why when there is none.
 
     With an `answer_file`, the answer is what the agent wrote there (the
@@ -546,8 +549,8 @@ def prediction(trial_dir: Path, result, answer_file: str | None = None, verified
         raw = find_trajectory(trial_dir / "agent")
         messages = trajectory_messages(raw)
     except (OSError, ValueError) as e:
-        printed = last_output(trial_dir / "agent")
-        said = failure(result) or (f"the agent's output ends: {printed}" if printed else None)
+        printed = last_output(trial_dir / "agent", secrets)
+        said = failure(result, secrets) or (f"the agent's output ends: {printed}" if printed else None)
         raise ValueError("the Harbor trial left no trajectory" + (f": {said}" if said else f" ({e})")) from None
     collected = trial_dir / "verifier" / COLLECTED_ANSWER
     if collected.is_file():
@@ -563,13 +566,13 @@ def prediction(trial_dir: Path, result, answer_file: str | None = None, verified
             # Terminus 2 records a step once its reply's commands ran, so no step is no reply only when the agent
             # counted no output token. The time limit is left out: an unfinished trial is scored, by Harbor's verifier too.
             timed_out = getattr(result.exception_info, "exception_type", None) == "AgentTimeoutError"
-            why = None if timed_out or _usage(result).get("output_tokens") else failure(result)
+            why = None if timed_out or _usage(result).get("output_tokens") else failure(result, secrets)
         elif verified and not all(stopped_on_error(s) for s in steps):
             # After a call that went through, a task's own tests score what the agent did, answer or not.
             why = None
         else:
             # A run that ended on an error and left no answer did not answer: the row fails, and says why.
-            why = run_error(raw, trial_dir / "agent")
+            why = run_error(raw, trial_dir / "agent", secrets)
         if why:
             raise ValueError(why)
     try:
@@ -1076,7 +1079,7 @@ class HarborTask(Module):
         try:
             # What `prediction` reads off Harbor's result: an answered trial raised nothing, and its rewards are its line's.
             done = SimpleNamespace(exception_info=None, agent_result=None, verifier_result=None)
-            predicted = prediction(Path(line["dir"]), done, self.spec.get("answer_file"), bool(self.spec.get("tasks")))
+            predicted = prediction(Path(line["dir"]), done, self.spec.get("answer_file"), bool(self.spec.get("tasks")), masking.trial_secrets(self.spec))
         except ValueError as e:
             log.warning("Harbor trial %s of an earlier attempt cannot be read back (%s); its row runs again.", line["trial"], e)
             return None
@@ -1127,6 +1130,7 @@ class HarborTask(Module):
         # A task folder's row names it: its name says which task in the trial's name too.
         label = row.get("task") if self.spec.get("tasks") else self.spec.get("dataset")
         name = f"{safe_name(label or 'harbor')}__{safe_name(self.model_name)}__{uuid.uuid4().hex[:8]}"
+        secrets = masking.trial_secrets(self.spec)  # what an error may quote: masked before it is recorded, logged or traced
         task = space / "tasks" / name
         line: dict[str, Any] = {
             "trial": name,
@@ -1158,14 +1162,14 @@ class HarborTask(Module):
                 spent = {"sandbox": sandbox}
                 self.sandbox_cost += sandbox["usd"] or 0.0  # an unpriced sandbox is said on its line, not counted
             effort = _book(self.language_model, result, space / "trials" / name)
-            predicted = prediction(space / "trials" / name, result, self.spec.get("answer_file"), bool(self.spec.get("tasks")))
+            predicted = prediction(space / "trials" / name, result, self.spec.get("answer_file"), bool(self.spec.get("tasks")), secrets)
             # A task scored by the arena's reward system: its tests collected the answer, its reward scores it here.
             scoring = (self.spec.get("task_rewards") or {}).get(str(row.get("task"))) if self.spec.get("tasks") else None
             if scoring is not None:
                 try:
                     scores = await score_answer(scoring, predicted.get("answer") or "")
                 except Exception as e:  # noqa: BLE001 - a reward that cannot score leaves the row at 0, and says why
-                    scores, line["error"] = {"reward": 0.0}, f"the task's rewards.yaml could not score: {e}"
+                    scores, line["error"] = {"reward": 0.0}, f"the task's rewards.yaml could not score: {masking.mask(str(e), secrets)}"
                 predicted["rewards"] = {**(predicted.get("rewards") or {}), **scores}
         except (asyncio.CancelledError, Stopped):
             # The sweep was stopped (a drain at the backend's shutdown, a cancel): Harbor stopped the sandbox and wrote what
@@ -1179,7 +1183,7 @@ class HarborTask(Module):
             })
             raise
         except Exception as e:  # noqa: BLE001 - a row that could not be answered scores 0; the cell goes on
-            said = reason(e)
+            said = masking.mask(reason(e), secrets)
             log.warning("Harbor task for %s answered nothing: %s", self.model, said)
             self._record({**line, "status": "failed", "error": said, "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {}), **spent, **effort})
             if result is not None:
@@ -1189,7 +1193,7 @@ class HarborTask(Module):
             shutil.rmtree(task, ignore_errors=True)
         self.rows_answered += 1
         # A trial the agent did not finish (its time ran out) still answered: what it did is scored, and the line says why it stopped.
-        said = "; ".join(filter(None, [failure(result), run_error(predicted, space / "trials" / name / "agent")]))
+        said = "; ".join(filter(None, [failure(result, secrets), run_error(predicted, space / "trials" / name / "agent", secrets)]))
         if self.spec.get("answer_file") and not predicted.get("answer"):
             said = "; ".join(filter(None, [said, f"the agent wrote nothing to {self.spec['answer_file']}"]))
         self._record({
