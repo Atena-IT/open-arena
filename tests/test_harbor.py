@@ -2743,3 +2743,84 @@ def test_a_row_stopped_by_a_validation_error_says_which_field_and_never_its_valu
     assert task.first_failure == "EnvironmentSpec refused: colour: Extra inputs are not permitted"
     log = (tmp_path / "work" / harbor_program.TRIALS_LOG).read_text()
     assert task.first_failure in log and secret not in log
+
+
+SECRET_KEY = "sk-proj-0123456789abcdef"
+
+
+def _trial_that(monkeypatch, tmp_path, *, raises=None, exception_info=None):
+    """A `HarborTask` whose faked trial raises `raises`, or finishes with `exception_info` after answering `hello`."""
+    from types import SimpleNamespace
+
+    from harbor.trial.trial import Trial
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    monkeypatch.setenv("OPENAI_API_KEY", SECRET_KEY)
+
+    async def create(config):
+        class Ran:
+            async def run(self):
+                if raises:
+                    raise raises
+                logs = Path(config.trials_dir) / config.trial_name / "agent"
+                logs.mkdir(parents=True)
+                (logs / "trajectory.json").write_text(json.dumps(_trajectory()))
+                return SimpleNamespace(
+                    exception_info=exception_info,
+                    verifier_result=None,
+                    agent_result=SimpleNamespace(n_input_tokens=10, n_output_tokens=5, cost_usd=0.01),
+                )
+
+        return Ran()
+
+    monkeypatch.setattr(Trial, "create", staticmethod(create))
+    return new_task()
+
+
+def test_the_error_of_a_failed_trial_is_masked_in_its_line_its_log_and_the_cells_failure(monkeypatch, tmp_path, caplog):
+    """ABC-338: a provider's 401 repeats the key it refused; the key is in none of what the run records or says."""
+    import asyncio
+
+    from openarena.programs import harbor_program
+
+    task = _trial_that(monkeypatch, tmp_path, raises=RuntimeError(f"401: Incorrect API key provided: {SECRET_KEY}."))
+    with caplog.at_level("WARNING"):
+        assert asyncio.run(task.call(_row(tmp_path, "a"))) is None
+    recorded = (tmp_path / "work" / harbor_program.TRIALS_LOG).read_text()
+    assert SECRET_KEY not in recorded
+    [failed] = [json.loads(x) for x in recorded.splitlines() if '"failed"' in x]
+    assert failed["error"] == "401: Incorrect API key provided: ***."
+    assert SECRET_KEY not in caplog.text and SECRET_KEY not in task.first_failure
+
+
+def test_the_error_of_an_answered_trial_is_masked_in_its_line(monkeypatch, tmp_path):
+    import asyncio
+    from types import SimpleNamespace
+
+    from openarena.programs import harbor_program
+
+    info = SimpleNamespace(exception_type="RuntimeError", exception_message=f"the model refused {SECRET_KEY}")
+    task = _trial_that(monkeypatch, tmp_path, exception_info=info)
+    assert asyncio.run(task.call(_row(tmp_path, "a"))).get_json()["answer"] == "hello"
+    recorded = (tmp_path / "work" / harbor_program.TRIALS_LOG).read_text()
+    [answered] = [json.loads(x) for x in recorded.splitlines() if '"answered"' in x]
+    assert SECRET_KEY not in recorded
+    assert answered["error"] == "RuntimeError: the model refused ***"
+
+
+def test_a_secret_the_length_limit_would_cut_is_masked_before_the_cut(tmp_path):
+    from types import SimpleNamespace
+
+    from openarena.programs import harbor_program
+
+    # The key starts ten characters before the limit: cut first, its first ten characters would be left in the error.
+    message = "x" * (harbor_program.MAX_REASON - 1 - 10) + SECRET_KEY
+    result = SimpleNamespace(exception_info=SimpleNamespace(exception_type="RuntimeError", exception_message=message))
+    said = harbor_program.failure(result, [SECRET_KEY])
+    assert SECRET_KEY[:10] not in said and "***" in said
+    logs = tmp_path / "agent"
+    logs.mkdir()
+    (logs / "pi.txt").write_text("y" * (harbor_program.MAX_REASON - 1 - 10) + SECRET_KEY + "\n")
+    printed = harbor_program.last_output(logs, [SECRET_KEY])
+    assert SECRET_KEY[:10] not in printed and "***" in printed
