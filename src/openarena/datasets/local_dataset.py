@@ -29,7 +29,7 @@ class Reader(NamedTuple):
 
 
 def _json_records(path: Path) -> list[dict]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
     if isinstance(data, dict):
         lists = [value for value in data.values() if isinstance(value, list)]
         if len(lists) != 1:
@@ -44,7 +44,7 @@ def _json_records(path: Path) -> list[dict]:
 
 
 def _jsonl_lines(path: Path) -> Iterator[tuple[int, str]]:
-    with path.open("r", encoding="utf-8") as lines:
+    with path.open("r", encoding="utf-8-sig") as lines:
         for number, line in enumerate(lines, start=1):
             if line.strip():
                 yield number, line
@@ -72,7 +72,7 @@ def _jsonl_check(path: Path) -> int:
 
 
 def _csv_reader(path: Path):
-    handle = path.open("r", encoding="utf-8", newline="")
+    handle = path.open("r", encoding="utf-8-sig", newline="")
     return handle, csv.DictReader(handle, delimiter="\t" if path.suffix.lower() == ".tsv" else ",")
 
 

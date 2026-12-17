@@ -375,7 +375,7 @@ flowchart TD
 | `braintrust` | records in a Braintrust project | `version` (a transaction id) | `braintrust` |
 | `mlflow` | an MLflow evaluation dataset | nothing | none |
 | `datadog` | a dataset in Datadog Agent Observability (LLM Observability) | `version` (an int) | none |
-| `unity_catalog` | a Delta or Parquet table governed by Unity Catalog | `version` or `as_of` | `unity-catalog` |
+| `unity_catalog` | a Delta, Parquet, CSV, JSON or ORC table governed by Unity Catalog | `version` or `as_of` | `unity-catalog` |
 | `harbor_tasks` | tasks an agent works in a sandbox, scored by their own tests | git | none |
 
 The trade-offs:
@@ -817,8 +817,9 @@ loader. Keys and endpoints go in the workspace's `.env`
 
 === "unity_catalog"
 
-    Reads a Delta (or Parquet) table registered in Unity Catalog, straight
-    from its object storage, in batches.
+    Reads a table registered in Unity Catalog, straight from its object
+    storage, in batches. Delta, Parquet, CSV, JSON (one object per line) and
+    ORC tables are read; an Avro table is refused, naming the table.
 
     ```yaml
     datasets:
@@ -858,8 +859,8 @@ loader. Keys and endpoints go in the workspace's `.env`
     **Extra**: `unity-catalog`.
 
     **Pinning**: set `version` to the Delta version you evaluated. `version`
-    and `as_of` apply to Delta tables only: a table the catalog reports as
-    Parquet is read as it is now.
+    and `as_of` apply to Delta tables only: a table the catalog reports in
+    another format is read as it is now.
 
     **Pitfalls**
 
@@ -867,6 +868,8 @@ loader. Keys and endpoints go in the workspace's `.env`
       integer, `3` and not `"3"`.
     - With `storage_path`, nothing tells the provider the table's format,
       and it reads the path as a Delta table.
+    - A CSV table is read with its first line as the header, and its columns
+      typed by what they hold (a column of digits comes as integers).
 
 === "harbor_tasks"
 

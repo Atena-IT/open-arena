@@ -15,6 +15,8 @@ TOKEN = "UC_TOKEN"  # the bearer token of the REST API
 METADATA_KEYS = ("storage.uri", "content_hash", "table_type", "data_source_format")
 # The formats the catalog may say a table's files are in; anything else is read as Delta, the usual case.
 PLAIN_FORMATS = {"PARQUET", "CSV", "JSON", "ORC", "AVRO"}
+# Of those, the ones pyarrow reads, by the name it knows them under; AVRO it does not read, and no other reader is installed.
+ARROW_FORMATS = {"PARQUET": "parquet", "CSV": "csv", "JSON": "json", "ORC": "orc"}
 
 
 def table_parts(full_name: str) -> tuple[str, str, str]:
@@ -77,7 +79,7 @@ def filesystem_for(path: str, options: dict):
 
 
 class UnityCatalogDataset(PlatformDataset):
-    """A Delta or Parquet table governed by Unity Catalog (Databricks or OSS).
+    """A Delta, Parquet, CSV, JSON or ORC table governed by Unity Catalog (Databricks or OSS).
 
     Each row of the table is handed to the templates as a mapping of its
     columns. The table is found through the catalog's REST API (its
@@ -165,12 +167,24 @@ class UnityCatalogDataset(PlatformDataset):
         location = self.metadata["storage.uri"]
         if not location:
             raise ValueError(f"Could not determine a storage path for table {self.table!r}. Check {API_URL}, {TOKEN}, and the table name.")
+        if not self.is_delta:
+            self.file_format  # refuses a format that cannot be read now, before any trial
         return location
 
     @property
     def is_delta(self) -> bool:
         """Whether the files are a Delta table: what the catalog says, and Delta when it says nothing."""
         return self.metadata.get("data_source_format", "").upper() not in PLAIN_FORMATS
+
+    @property
+    def file_format(self) -> str:
+        """The pyarrow name of a plain table's format; a format pyarrow cannot read is refused, with the table and the format named."""
+        name = self.metadata.get("data_source_format", "").upper()
+        if name not in ARROW_FORMATS:
+            raise ValueError(
+                f"Table {self.table!r} is stored as {name}, which openarena cannot read: it reads Delta, {', '.join(ARROW_FORMATS)} tables."
+            )
+        return ARROW_FORMATS[name]
 
     def records(self):
         options = storage_options()
@@ -190,5 +204,5 @@ class UnityCatalogDataset(PlatformDataset):
     def _parquet_batches(self, path, options):
         import pyarrow.dataset as pyarrow_dataset
 
-        files = pyarrow_dataset.dataset(path.removeprefix("s3://"), filesystem=filesystem_for(path, options), format="parquet")
+        files = pyarrow_dataset.dataset(path.removeprefix("s3://"), filesystem=filesystem_for(path, options), format=self.file_format)
         return files.to_batches(batch_size=self.read_batch_size)
