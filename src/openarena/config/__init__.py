@@ -120,6 +120,9 @@ def flatten_dataset(entry: dict[str, Any]) -> dict[str, Any]:
     return flat
 
 
+_SPLIT_FIX = "split it in two evaluations: one for the datasets of that kind, one for the others"
+
+
 class EvaluationBlock(EvaluationEntry):
     """`evaluation:` of a run's config: the saved evaluation, and the name it was saved under."""
 
@@ -158,7 +161,10 @@ class Config(BaseModel):
             )
         for ds_name in names:
             if not self.datasets[ds_name].reward:
-                raise ValueError(f"dataset {ds_name!r} has no `reward:`; set one before evaluating on it.")
+                raise Invalid(
+                    f"dataset {ds_name!r} has no `reward:`; set one before evaluating on it.",
+                    "set `reward:` on that dataset (a rewards key), or leave it out of this evaluation",
+                )
         for ds_name, ds in self.datasets.items():
             if ds.reward is not None and ds.reward not in self.rewards:
                 available = sorted(self.rewards) or ["(empty registry)"]
@@ -178,9 +184,9 @@ class Config(BaseModel):
         # An `a2a` sweep's axis is A2A agents, not models, so it runs on its own.
         kinds = {self.datasets[n].kind for n in names}
         if "a2a" in kinds and len(kinds) > 1:
-            raise ValueError("an A2A dataset cannot share a run with other kinds of dataset; run it on its own.")
+            raise Invalid("an A2A dataset cannot share a run with other kinds of dataset; run it on its own.", _SPLIT_FIX)
         if "harbor" in kinds and len(kinds) > 1:
-            raise ValueError("a Harbor dataset cannot share a run with other kinds of dataset; run it on its own.")
+            raise Invalid("a Harbor dataset cannot share a run with other kinds of dataset; run it on its own.", _SPLIT_FIX)
         for ds_name in names:
             harbor = self.datasets[ds_name].harbor
             if harbor is None:
@@ -215,7 +221,7 @@ class Config(BaseModel):
                 if name in self.models and (problem := agent_problem(harbor.agent, self.models[name].model, environment)):
                     raise ValueError(f"dataset {ds_name!r}, model {name!r}: {problem}; pick another agent or model.")
         if "embedding" in kinds and len(kinds) > 1:
-            raise ValueError("an embedding dataset cannot share a run with other kinds of dataset; run it on its own.")
+            raise Invalid("an embedding dataset cannot share a run with other kinds of dataset; run it on its own.", _SPLIT_FIX)
         if kinds == {"a2a"}:
             for name in self.evaluation.language_models:
                 if name not in self.a2a_agents:
@@ -230,7 +236,10 @@ class Config(BaseModel):
                 if entry is None:
                     raise ValueError(f"`evaluation.language_models:` {name!r} is not in `models:`; declared: {sorted(self.models) or ['(empty registry)']}.")
                 if entry.type != wanted:
-                    raise ValueError(f"`evaluation.language_models:` {name!r} is {A_MODEL[entry.type]}; this sweep needs {MODELS_OF[wanted]}.")
+                    raise Invalid(
+                        f"`evaluation.language_models:` {name!r} is {A_MODEL[entry.type]}; this sweep needs {MODELS_OF[wanted]}.",
+                        "list only models of the type the datasets need in `language_models:`, or move the others to their own evaluation",
+                    )
         # Every model a reward or a metric names that is a key must be of the right type.
         for where, block in self._model_blocks():
             self._resolve(block, where)

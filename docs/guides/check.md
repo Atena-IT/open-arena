@@ -234,7 +234,7 @@ flowchart TD
 | The top-level key is the registry's. | ``no `rewards:` at the top of the file (it holds `models:`)`` |
 | No other top-level key. A `models:` block inside `rewards.yaml` is never read. | ``not read from rewards.yaml: it holds `rewards:` only`` |
 | The registry maps names to entries. | `` `datasets:` maps each name to its entry`` |
-| Each name starts with a letter or a digit, then letters, digits, `_`, `.` or `-`. | ``a name starts with a letter or a digit, then letters, digits, `_`, `.` or `-` `` |
+| Each name starts with a letter or a digit, then letters, digits, `_`, `.` or `-`, and has at most 128 characters. | ``a name starts with a letter or a digit, then letters, digits, `_`, `.` or `-`, and has at most 128 characters`` |
 | Each entry is a mapping of fields. | `an entry is a mapping of its fields` |
 
 A YAML error or a wrong top-level key stops the check of that file, since
@@ -255,7 +255,7 @@ an error**, not something silently ignored. That is what catches typos.
 | `mcp_servers` | `transport` is known. A `stdio` server has `command`; any other transport has a `url` starting `http://`, `https://`, `ws://` or `wss://`. No field the transport does not read (`url` on a stdio server, `command` on an `sse` one). No whitespace in `env` or `headers` keys. See [MCP tools](mcp-tools.md). |
 | `a2a_agents` | `url` is set and starts `http://` or `https://`. Header values are text. `timeout_sec` is above 0. See [A2A agents](a2a-agents.md). |
 | `environments` | Exactly one of `docker_image` and `dockerfile`. `network_mode: allowlist` needs `allowed_hosts`, and `allowed_hosts` needs `allowlist`. No whitespace in `env` keys. See [Environments](environments.md). |
-| `evaluations` | Types and bounds, e.g. `batch_size` is 1 or more. See [Evaluations](evaluations.md). |
+| `evaluations` | Types and bounds, e.g. `batch_size` is 1 or more. A dataset or a model is listed once: a repeat is refused (``'gsm8k' is listed twice in `datasets:` ``), since the sweep would run its cells twice. See [Evaluations](evaluations.md). |
 | `leaderboards` | `title` is set. Each share is 0 or more, and at least one is above 0 when `shares:` is set. Group and dataset weights are 0 or more. See [Leaderboards](leaderboards.md). |
 
 Tags follow one rule on every registry, the app's: written as a list, each

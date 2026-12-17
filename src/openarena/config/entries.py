@@ -22,15 +22,26 @@ import re
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, computed_field, field_validator, model_validator
 
 from openarena.config.errors import Invalid
 from openarena.config.model_types import MODEL_TYPES, Modality, ModelKind, clean_modalities
 from openarena.config.tags import TagFilter, Tags
 
 NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+NAME_MAX_LENGTH = 128
 # A registry key: what other entries name this one by.
-Name = Annotated[str, Field(pattern=NAME_PATTERN, max_length=128)]
+Name = Annotated[str, Field(pattern=NAME_PATTERN, max_length=NAME_MAX_LENGTH)]
+_NAME = TypeAdapter(Name)
+
+
+def is_name(value: Any) -> bool:
+    """Whether `value` is a registry key, by the very rule every `Name` of the schema applies."""
+    try:
+        _NAME.validate_python(value)
+    except ValueError:
+        return False
+    return True
 
 Direction = Literal["max", "min"]
 
