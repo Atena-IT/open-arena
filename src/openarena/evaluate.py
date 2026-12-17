@@ -802,6 +802,7 @@ def _resume_grid(oracle):
     oracle._retry_queue[:] = [i for i in oracle._retry_queue if i not in foreign]
     oracle.ongoing_trials = {k: t for k, t in oracle.ongoing_trials.items() if t.trial_id not in foreign}
     oracle.max_trials += len(foreign)
+    trials = [t for t in trials if t.trial_id not in foreign]  # nor is it ordered with the real ones: `_compare` reads the model of both
     # The saved space lists the models of the run that saved it: one added since is not in it, and `_compare` raises (ABC-358).
     for hp in oracle.hyperparameters.space:
         if hp.name == "language_model":
