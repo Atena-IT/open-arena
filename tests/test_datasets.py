@@ -293,7 +293,8 @@ def test_a_folder_datasets_image_and_audio_reach_the_provider_as_inline_data(tmp
     (tmp_path / "ds" / "media" / "1.png").write_bytes(PNG)
     (tmp_path / "ds" / "media" / "1.flac").write_bytes(b"fLaC")
     assert _sent(_folder_part(tmp_path, "media/1.png"))["image_url"]["url"].startswith("data:image/png;base64,")
-    assert _sent(_folder_part(tmp_path, "media/1.flac", "as_audio"))["input_audio"]["format"] == "flac"
+    audio = _sent(_folder_part(tmp_path, "media/1.flac", "as_audio"))["input_audio"]
+    assert audio == {"data": "ZkxhQw==", "format": "flac"}  # b"fLaC"
 
 
 def test_a_whole_media_part_in_a_row_cannot_read_a_file_even_from_a_datasets_own_folder(tmp_path):
