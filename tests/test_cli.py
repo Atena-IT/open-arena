@@ -220,9 +220,30 @@ def test_leaderboards_run(tmp_path):
 
 
 def test_values_read_like_the_results_table():
-    from openarena.cli.main import _fmt
+    from openarena.cli.main import _column
 
-    assert [_fmt(v) for v in (0.0, 1.0, 0.125, 365.0, 12345.0, 2.5)] == ["0.0000", "1.0000", "0.1250", "365", "12,345", "2.5000"]
+    assert _column("score", [0.0, 1.0, 0.125, 2.5]) == ["0.0000", "1.0000", "0.1250", "2.5000"]
+    assert _column("days", [365.0, 12345.0]) == ["365", "12,345"]  # a column of whole counts, whole
+
+
+@pytest.mark.parametrize(
+    ("metric", "values", "shown"),
+    [
+        ("input_tokens", [5333.0, 8265, None], ["5,333", "8,265", "—"]),
+        ("output_tokens", [3414.0], ["3,414"]),
+        ("cost", [0.18064, 3], ["$0.1806", "$3.0000"]),
+        ("sandbox_cost", [0.0117], ["$0.0117"]),
+        ("avg_latency", [52.04, 9.5371], ["52.0 s", "9.5 s"]),
+        ("p95_ttft_ms", [1509.0635], ["1,509 ms"]),
+        ("tokens_per_second", [88.7], ["89"]),
+        ("reward", [1.0, 0.5], ["1.0000", "0.5000"]),
+        ("reward", ["n/a"], ["n/a"]),
+    ],
+)
+def test_one_formatter_per_kind_of_metric(metric, values, shown):
+    from openarena.cli.main import _column
+
+    assert _column(metric, values) == shown
 
 
 
@@ -317,3 +338,16 @@ def test_init_force_replaces_the_old_claude_md_link(tmp_path):
     assert not (tmp_path / "CLAUDE.md").is_symlink()
     assert (tmp_path / "CLAUDE.md").read_text() == "@AGENTS.md\n"
     assert (tmp_path / "AGENTS.md").read_text() == guide
+
+
+def test_a_character_the_stream_cannot_write_is_a_question_mark_not_a_traceback(monkeypatch):
+    import io
+
+    from openarena.cli.main import _printable_streams
+
+    legacy = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr("sys.stdout", legacy)
+    _printable_streams()
+    legacy.write("→ ★")
+    legacy.flush()
+    assert legacy.buffer.getvalue() == b"? ?"

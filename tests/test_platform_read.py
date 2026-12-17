@@ -307,14 +307,18 @@ def test_the_workspace_is_the_one_chosen_and_json_is_what_the_platform_sent(
     assert json.loads(target.read_text()) == LISTS["models"]
 
 
-def test_a_long_row_is_kept_to_a_line(platform):
+def test_a_long_row_is_kept_to_a_line(platform, monkeypatch):
+    from openarena.cli.main import console
+
+    monkeypatch.setattr(console, "width", 100)
     platform.routes[("GET", "/api/leaderboards")] = (
         200,
         [{"name": "big", "title": "Big", "datasets": [f"d{i}" for i in range(5)], "models": [], "description": "x" * 200}],
     )
     out = invoke("leaderboards", "list", "--remote")
     assert out.exit_code == 0 and "d0, d1, d2 +2 more" in out.output and "d4" not in out.output
-    assert "x" * 79 + "…" in out.output and "x" * 80 not in out.output
+    assert "x" * 80 not in out.output and "xxxxxxxxxx…" in out.output
+    assert max(len(line) for line in out.output.splitlines()) <= 100
 
 
 def test_an_empty_registry_says_so(platform):
@@ -600,7 +604,7 @@ def test_a_run_reference_that_is_not_one_is_a_usage_error(platform, bad):
 
 
 def test_run_names_from_the_platform_are_text(platform):
-    hostile = run(1, cells=[cell(model="[red]m\x1b[2J", usage={"cost": 1})])
+    hostile = run(1, cells=[cell(model="[red]m\x1b[2J", usage={"cost": 1, "reward_cost": 0.5})])
     platform.routes[("GET", "/api/runs/smoke/1")] = (200, hostile)
     out = invoke("runs", "show", "smoke/1")
     assert out.exit_code == 0 and "\x1b" not in out.output and "[red]m" in out.output
@@ -694,7 +698,7 @@ def test_a_board_that_ranks_another_way_is_tabulated_not_a_traceback(platform):
     out = invoke("leaderboards", "show", "tb")
     assert (
         out.exit_code == 0
-        and "pass_rate" in out.output
+        and "pass rate" in out.output
         and "0.2500" in out.output
         and "tasks" not in out.output
     )
@@ -732,3 +736,95 @@ def test_the_known_address_is_read_without_the_keyring(
     assert login.known_url() == platform.url
     monkeypatch.delenv("OPENARENA_API_KEY")
     assert login.known_url() is None
+
+
+# -- how numbers and long lists read ------------------------------------------------------------------------------------
+
+
+def many_left_out(n=7):
+    return {
+        **RANKING,
+        "skipped": [f"s{i}" for i in range(n)],
+        "gaps": {f"s{i}": [{"dataset": "d1", "missing": None}] for i in range(n)},
+    }
+
+
+def test_many_models_left_out_of_a_ranking_are_one_line_unless_asked(platform):
+    platform.routes[("GET", "/api/leaderboards/overall/ranking")] = (200, many_left_out())
+    out = invoke("leaderboards", "show", "overall")
+    assert out.exit_code == 0 and "7 models not ranked" in said(out) and "--verbose" in said(out)
+    assert "Not ranked s0" not in out.output
+    out = invoke("leaderboards", "show", "overall", "--verbose")
+    assert out.exit_code == 0 and out.output.count("Not ranked s") == 7 and "7 models not ranked" not in out.output
+
+
+def test_a_few_left_out_are_still_listed(platform):
+    out = invoke("leaderboards", "show", "overall")
+    assert "Not ranked m3: not scored on d1" in said(out)
+
+
+def test_a_ranking_writes_each_metric_its_own_way(platform):
+    ranking = {
+        **RANKING,
+        "axes": [{"name": "input_tokens", "direction": "min"}, {"name": "cost", "direction": "min"}, {"name": "avg_latency", "direction": "min"}],
+        "rows": [
+            {"rank": 1, "model": "m1", "score": 0.9, "values": {"input_tokens": 3885.25, "cost": 0.1806, "avg_latency": 52.0}, "on_frontier": True},
+            {"rank": 2, "model": "m2", "score": 0.4, "values": {"input_tokens": 8265, "cost": 2, "avg_latency": 9.55}, "on_frontier": False},
+        ],
+    }
+    platform.routes[("GET", "/api/leaderboards/overall/ranking")] = (200, ranking)
+    text = invoke("leaderboards", "show", "overall").output
+    for shown in ("3,885", "8,265", "$0.1806", "$2.0000", "52.0 s", "9.6 s"):
+        assert shown in text
+    assert "3885.2500" not in text
+
+
+def test_a_result_table_writes_tokens_cost_and_latency_by_kind_and_totals_the_cost(platform):
+    metrics = ["reward", "input_tokens", "cost", "avg_latency"]
+    values = {"reward": 0.5, "input_tokens": 5333.0, "cost": 0.1806, "avg_latency": 52.0}
+    result = {
+        **RESULT,
+        "meta": {"models": ["m1"], "datasets": ["d1"], "metrics": metrics},
+        "rows": [{**RESULT["rows"][0], "metric": m, "value": v} for m, v in values.items()],
+    }
+    platform.routes[("GET", "/api/runs/smoke/1/result")] = (200, result)
+    platform.routes[("GET", "/api/runs/smoke/1")] = (200, run(1, cells=[cell(usage={"cost": 0.1806})]))
+    out = invoke("runs", "show", "smoke/1")
+    assert out.exit_code == 0
+    for shown in ("0.5000", "5,333", "$0.1806", "52.0 s", "Total cost: $0.1806"):
+        assert shown in out.output
+    assert "5333" not in out.output and "cost (USD)" not in out.output
+
+
+def test_the_cost_split_is_only_shown_when_there_is_a_split(platform):
+    split = run(1, cells=[cell(usage={"cost": 0.01, "reward_cost": 0.002})])
+    platform.routes[("GET", "/api/runs/smoke/1")] = (200, split)
+    out = invoke("runs", "show", "smoke/1")
+    assert "cost (USD)" in out.output and "judges" in out.output and "Total cost: $0.0120" in out.output
+    platform.routes[("GET", "/api/runs/smoke/1")] = (200, run(1, cells=[cell(usage={"cost": 0.01})]))
+    assert "cost (USD)" not in invoke("runs", "show", "smoke/1").output
+
+
+def test_a_model_name_is_never_folded_in_a_narrow_table(platform):
+    name = "claude-haiku-5-5-with-a-very-long-name-indeed"
+    rows = [{**RESULT["rows"][0], "model": name, "metric": m, "value": 1.0} for m in ("reward", "input_tokens", "output_tokens", "avg_latency")]
+    result = {**RESULT, "meta": {"models": [name], "datasets": ["d1"], "metrics": ["reward", "input_tokens", "output_tokens", "avg_latency"]}, "rows": rows}
+    platform.routes[("GET", "/api/runs/smoke/1/result")] = (200, result)
+    out = invoke("runs", "show", "smoke/1")
+    assert name in out.output
+
+
+@pytest.mark.parametrize("width", [80, 120])
+def test_a_dataset_description_is_one_line_in_a_list(platform, monkeypatch, width):
+    from openarena.cli.main import console
+
+    monkeypatch.setattr(console, "width", width)
+    platform.routes[("GET", "/api/datasets")] = (
+        200,
+        [{"name": f"d{i}", "type": "huggingface", "reward": "exact", "rows": 5, "description": "Harbor tasks: 1 of your tasks, worked by Terminus 2 in a sandbox " * 3} for i in range(4)],
+    )
+    out = invoke("datasets", "list", "--remote")
+    body = [line for line in out.output.splitlines() if line.startswith("│")]
+    assert out.exit_code == 0 and len(body) == 4
+    assert max(len(line) for line in out.output.splitlines()) <= width
+    assert "huggingface" in out.output and "5" in body[0] and "exact" in body[0]
