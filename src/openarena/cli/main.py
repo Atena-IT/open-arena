@@ -1277,10 +1277,12 @@ def login_command(url: str | None, name: str | None, scope: str, no_browser: boo
         console.print()
         console.print(f"    [bold cyan reverse] {escape(code)} [/]")
         console.print()
-        opened = False if no_browser else webbrowser.open(link)
-        if not opened:  # asked not to, or no browser to open: the link is the way in
+        if no_browser:
             console.print(f"Open [bold]{escape(link)}[/]", soft_wrap=True)
         console.print("Check that your browser shows the same code, then approve.")
+        # Opened last: the browser may cover the terminal, and everything above is already printed.
+        if not no_browser and not webbrowser.open(link):  # none to open: the link is the way in
+            console.print(f"No browser could be opened. Open [bold]{escape(link)}[/]", soft_wrap=True)
         console.print("Waiting for your approval (Ctrl-C to stop)...")
         token = signin.wait(url, started)
     except signin.LoginError as e:

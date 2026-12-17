@@ -272,6 +272,24 @@ def test_a_browser_that_cannot_open_gets_the_link_printed(platform, monkeypatch)
     assert f"Open {url}/device?code=BCDF-GHJK" in " ".join(result.output.split())
 
 
+def test_the_sentence_is_printed_before_the_browser_opens(platform, monkeypatch):
+    from openarena.cli import main
+
+    url, _ = platform
+    seen = []
+
+    def opened(link):
+        seen.append("Check that your browser shows the same code" in "".join(printed))
+        return True
+
+    printed = []
+    real = main.console.print
+    monkeypatch.setattr(main.console, "print", lambda *a, **k: (printed.append(str(a[0]) if a else ""), real(*a, **k))[1])
+    monkeypatch.setattr("openarena.cli.main.webbrowser.open", opened)
+    assert run("login", "--url", url).exit_code == 0
+    assert seen == [True]
+
+
 def test_a_login_over_a_looser_file_ends_up_private(platform):
     url, _ = platform
     path = login.credentials_path()
