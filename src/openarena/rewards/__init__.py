@@ -75,6 +75,8 @@ _REWARD_TYPES = {
     for cls in (*_SYNALINKS_REWARDS, *_LOCAL_REWARDS)
     if _is_yaml_instantiable(cls)
 }
+# The public name of the registry: the platform reads it as `_REWARD_TYPES`, which stays the same object.
+REWARD_TYPES = _REWARD_TYPES
 
 
 # Kwargs of a reward's constructor no entry sets, and no form shows: the
