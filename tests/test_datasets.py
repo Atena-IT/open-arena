@@ -240,6 +240,17 @@ def test_a_row_cannot_make_media_read_a_file_outside_the_datasets_folder(tmp_pat
         _folder_part(tmp_path, media, filter)
 
 
+def test_a_symlink_in_the_datasets_folder_cannot_lead_out_of_it(tmp_path):
+    (tmp_path / "secret.png").write_bytes(PNG)
+    (tmp_path / "ds").mkdir()
+    try:
+        (tmp_path / "ds" / "link.png").symlink_to(tmp_path / "secret.png")
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+    with pytest.raises(ValueError, match="outside the dataset's folder"):
+        _folder_part(tmp_path, "link.png")
+
+
 def test_media_inside_the_datasets_folder_is_read_by_path_or_file_url(tmp_path):
     inside = tmp_path / "ds" / "images" / "1.png"
     for media in ("images/1.png", "images/../images/1.png", str(inside), inside.as_uri()):
