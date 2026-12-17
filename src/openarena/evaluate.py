@@ -852,7 +852,8 @@ def _restoring_framework_defaults(run):
                 if not _running["sweeps"]:
                     for name in _DEFAULTS:
                         setattr(framework, name, _running["defaults"][name])
-                    synalinks.set_seed(_running["defaults"]["seed"])
+                    if framework.get_seed() != _running["defaults"]["seed"]:  # reseeding restarts numpy's stream: only if a run changed it
+                        synalinks.set_seed(_running["defaults"]["seed"])
 
     return wrapper
 
