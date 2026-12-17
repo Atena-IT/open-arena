@@ -868,14 +868,8 @@ def _fingerprints(raw: dict, ds_name: str, model_ids: list[str]) -> dict[str, di
     dataset_part = [dataset, evaluation.get("metrics")]
     reward_part = [reward, evaluation.get("default_language_model"), evaluation.get("default_embedding_model")]
     digest = lambda *value: hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]  # noqa: E731
-    return {
-        m: {
-            "model": digest((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m), _declared(raw, m)),
-            "dataset": digest(dataset_part, _declared(raw, *dataset_part)),
-            "reward": digest(reward_part, _declared(raw, *reward_part)),
-        }
-        for m in model_ids
-    }
+    shared = {"dataset": digest(dataset_part, _declared(raw, *dataset_part)), "reward": digest(reward_part, _declared(raw, *reward_part))}
+    return {m: {"model": digest((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m), _declared(raw, m)), **shared} for m in model_ids}
 
 
 def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Path, ds_name: str) -> dict[str, list[str]]:
