@@ -84,7 +84,8 @@ and pass the same `--state-dir` to every command that should see the same runs.
 What runs or checks a configs folder here (`check`, `evaluations run` without `--remote`, `leaderboards run`) needs
 the engine's framework, which imports a Unix-only Python module: on Windows run it in WSL2 ([the quickstart](index.md)
 has the steps). So does `push`, which checks the files with the engine before it sends them. The commands that only
-talk to a platform you signed in to run natively in PowerShell, with `uv tool install open-arena`: `login`, `whoami`,
+talk to a platform you signed in to run natively in PowerShell, with `uv tool install git+https://github.com/Atena-IT/open-arena`
+(the release on PyPI predates them): `login`, `whoami`,
 `logout`, `workspaces`, `keys`, `<registry> list --remote`, `runs list`, `show`, `cancel` and `follow`, `leaderboards
 show`, `evaluations run NAME --remote` and `pull`. Natively the API key is kept in the Windows Credential Manager
 (`login` says `The API key is in the system keyring`), and the rest of the sign-in (the address, the expiry, who you

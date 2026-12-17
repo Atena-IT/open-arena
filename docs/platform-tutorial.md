@@ -22,7 +22,7 @@ uv tool install git+https://github.com/Atena-IT/open-arena
 openarena --help
 ```
 
-`uv tool upgrade open-arena` updates it later.
+To update it later, run `uv tool install --reinstall git+https://github.com/Atena-IT/open-arena`.
 
 ### On Windows
 
