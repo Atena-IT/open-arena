@@ -366,7 +366,7 @@ def exchange(
         headers["Authorization"] = f"Bearer {token}"
     data = (
         json.dumps(body if body is not None else {}).encode()
-        if method == "POST"
+        if method in ("POST", "PATCH", "PUT")
         else None
     )
     request = urllib.request.Request(

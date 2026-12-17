@@ -10,6 +10,12 @@ change the configuration or the API.
 
 ### Added
 
+- `openarena pull [DEST]` and `openarena push [PATH]` keep a configs folder and the signed-in platform's workspace the
+  same. `pull` writes the workspace's registries as the engine's YAML and leaves a file that differs from the
+  platform's alone unless `--force`; `push` shows a plan (added, changed, unchanged per registry, deletions only with
+  `--prune`), applies it on a yes or `--yes` (`--dry-run` stops at the plan), sends only the fields that changed, and
+  goes through each registry's own endpoint, so a member pushes what they may write and a refusal names the missing
+  permission. Keys never travel: a secret is written as a `${NAME}` reference and a key written out is refused.
 - `openarena <registry> list --remote`, `runs list`, `runs show NAME/N`, `runs cancel NAME/N` and `leaderboards show NAME`
   read what the platform you signed in to holds, in the workspace `--workspace` chooses: the registries with the prices
   and row counts that help pick, the runs newest first with status, score and cost, a run's result and cost, and a

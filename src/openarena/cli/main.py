@@ -12,6 +12,8 @@
     openarena runs show NAME/N [--json FILE] [--workspace NAME]
     openarena runs cancel NAME/N [--yes] [--workspace NAME]
     openarena leaderboards show NAME [--json FILE] [--workspace NAME]
+    openarena pull [DEST] [--force] [--workspace NAME]
+    openarena push [PATH] [--prune] [--dry-run] [--yes] [--workspace NAME]
     openarena leaderboards run NAME [--configs DIR] [--state-dir DIR] [--no-eol] [--json FILE]
     openarena login [--url URL] [--name NAME] [--scope read|run|manage|full] [--no-browser]
     openarena whoami
@@ -54,6 +56,10 @@ Ctrl-C stops following, never the run, and `runs follow NAME/N` follows it again
 
 `<registry> list --remote`, `runs list|show|cancel` and `leaderboards show` read what the platform `login` signed in to holds
 (`remote.py`, in the workspace `--workspace` chooses): a table for people, `--json FILE` for the platform's own answer.
+
+`pull` writes the platform's registries as the YAML of a configs folder, and `push` sends the changes of a configs folder
+back, entry by entry, through the platform's own registry endpoints so a member's permissions decide what goes (`sync.py`).
+Secrets are written, and sent, as `${NAME}` references only.
 
 `leaderboards run` reads the leaderboard saved as NAME (`leaderboards.yaml`:
 a scope of datasets and models, and each metric's share of the score) over
@@ -1125,6 +1131,212 @@ def leaderboards_show(name: str, json_out: Path | None, workspace: str | None) -
             console.print("[dim]This board ranks in a way `show` only tabulates: the platform's page has the full view.[/]")
 
     _show(view, render, "ranking", json_out)
+
+
+def _names(names, limit: int = 6) -> str:
+    """Entry names for one line: the first few, then how many more."""
+    shown = ", ".join(_safe(n) for n in list(names)[:limit])
+    return shown + (f" +{len(names) - limit} more" if len(names) > limit else "")
+
+
+def _remote_registries(remote, sections) -> dict[str, dict[str, dict]]:
+    """What the platform holds in `sections`, `{section: {name: entry as sent}}`."""
+    return {s: {e["name"]: e for e in remote.list_registry(s) if isinstance(e, dict) and isinstance(e.get("name"), str)} for s in sections}
+
+
+def _local_registry(path: Path, section: str) -> dict[str, dict]:
+    """`{name: entry}` of a registry file; a file that does not parse is one sentence."""
+    import yaml
+
+    try:
+        body = (load_yaml(path) or {}).get(section) or {}
+    except (yaml.YAMLError, OSError, AttributeError) as e:
+        raise click.ClickException(f"cannot read {path}: {signin.plain(e)}") from None
+    return {str(n): v for n, v in body.items()} if isinstance(body, dict) else {}
+
+
+@cli.command("pull")
+@click.argument("dest", default="configs", type=click.Path(file_okay=False, path_type=Path))
+@click.option("--force", is_flag=True, help="Overwrite the files that differ from the platform's (what would change is listed first).")
+@workspace_option
+def pull_command(dest: Path, force: bool, workspace: str | None) -> None:
+    """Write the platform's registries as YAML into DEST (default: ./configs), the way `openarena init` lays them out.
+
+    A secret is written as a `${NAME}` reference, never as its value. A file that differs from the platform's is left
+    alone, and listed, unless --force.
+    """
+    from openarena import sync
+
+    remote, fetched = _on_platform(lambda remote: _remote_registries(remote, sync.ORDER), workspace)
+
+    def render() -> None:
+        proposed = {s: {n: sync.portable(s, n, e) for n, e in fetched[s].items()} for s in sync.ORDER}
+        writes, differing = [], []
+        for section in sync.ORDER:
+            path = dest / f"{section}.yaml"
+            if not path.is_file():
+                if proposed[section]:
+                    writes.append((section, path))
+                continue
+            local = {n: sync.canonical(section, e if isinstance(e, dict) else {}) for n, e in _local_registry(path, section).items()}
+            diff = sync.compare(local, proposed[section])
+            if diff:
+                writes.append((section, path))
+                differing.append((section, path, diff))
+        if differing and not force:
+            table = Table(title="files that differ from the platform's")
+            for column in ("file", "only on the platform", "different", "only here"):
+                table.add_column(column)
+            for section, path, diff in differing:
+                table.add_row(_safe(path.name), _names(diff.added), _names([f"{n} ({', '.join(f)})" for n, f in diff.changed.items()]), _names(diff.removed))
+            console.print(table)
+            raise click.ClickException(
+                f"{len(differing)} file(s) in {dest} differ from the platform's, so nothing was written. Pulling replaces a file whole (its "
+                "comments and entries only it has are lost): commit or copy yours first, then `openarena pull --force`."
+            )
+        for section, path in writes:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            head = f"# From {signin.plain(remote.credentials.url)}, workspace {signin.plain(remote.workspace)}. Secrets are ${{NAME}} references: set each in .env.\n"
+            path.write_text(head + sync.dump(section, proposed[section]), encoding="utf-8")
+            console.print(f"Wrote [bold]{escape(str(path))}[/]: {len(proposed[section])} {section.replace('_', ' ')}")
+        if not writes:
+            console.print(f"Up to date: {escape(str(dest))} already holds what workspace [bold]{escape(remote.workspace)}[/] holds.", soft_wrap=True)
+        names = sync.variables(proposed)
+        if names:
+            console.print(
+                "Secrets are not written: those entries refer to them as references. To run them here, set in `.env` beside "
+                f"{escape(str(dest))}/ or in the shell: {_safe(', '.join(names))}.",
+                soft_wrap=True,
+            )
+        uploads = [n for n, e in proposed["datasets"].items() if e.get("type") == "local"]
+        if uploads:
+            console.print(f"[dim]{len(uploads)} dataset(s) read files uploaded to the platform ({_names(uploads, 3)}): the files are not pulled.[/]", soft_wrap=True)
+        console.print("[dim]Only the registries are pulled: environments' build folders, Harbor tasks and uploads stay on the platform.[/]", soft_wrap=True)
+
+    _show(fetched, render, "registries", None)
+
+
+def _plan_table(plans: list, prune: bool) -> None:
+    table = Table(title="push plan")
+    for column in ("registry", "add", "change", "unchanged", "only on the platform"):
+        table.add_column(column, justify="left" if column == "registry" else "right")
+    for p in plans:
+        only = f"{len(p.only_there)}" + (" (delete)" if p.delete else " (kept)" if p.only_there else "")
+        table.add_row(p.section.replace("_", " "), str(len(p.add)), str(len(p.change)), str(len(p.same)), only)
+    console.print(table)
+    for p in plans:
+        for name in p.add:
+            console.print(f"  [green]+[/] {p.section}.{_safe(name)}")
+        for name, fields in p.change.items():
+            console.print(f"  [yellow]~[/] {p.section}.{_safe(name)}: {_safe(', '.join(fields))}")
+        for name in p.delete:
+            console.print(f"  [red]-[/] {p.section}.{_safe(name)} [dim](deleted: --prune)[/]")
+        for name, why in p.refused.items():
+            console.print(f"  [red]![/] {p.section}.{_safe(name)}: {_safe(why)}", soft_wrap=True)
+    kept = sum(len(p.only_there) for p in plans if not p.delete)
+    if kept:
+        console.print(f"[dim]{kept} entr{'y is only on the platform and stays' if kept == 1 else 'ies are only on the platform and stay'} there; `--prune` lists them as deletions.[/]", soft_wrap=True)
+
+
+@cli.command("push")
+@click.argument("path", default="configs", type=click.Path(path_type=Path))
+@click.option("--prune", is_flag=True, help="Also delete the entries that are on the platform and not in the files (they are listed in the plan).")
+@click.option("--dry-run", is_flag=True, help="Print the plan and change nothing.")
+@click.option("--yes", "-y", is_flag=True, help="Apply the plan without asking first.")
+@workspace_option
+def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: str | None) -> None:
+    """Send the registries of PATH (a configs folder, default ./configs, or one registry file) to the platform.
+
+    Prints a plan first: what would be added, changed, left alone (and with --prune, deleted), nothing more is touched.
+    It applies the plan on a yes, or --yes. Each entry goes through the registry's own endpoint, so what a member may
+    push is what the platform lets them write; a secret written out in a file is refused, never sent.
+    """
+    from openarena import sync
+    from openarena.config.check import check_file, section_of
+    from openarena.executors import Refused
+    from openarena.remote import Denied, Lost
+
+    if path.is_dir():
+        files = {s: path / f"{s}.yaml" for s in sync.ORDER if (path / f"{s}.yaml").is_file()}
+        if not files:
+            raise click.ClickException(f"no registry files in {path}; write some with `openarena init`, or `openarena pull`")
+    elif path.is_file():
+        section = section_of(path)
+        if section is None:
+            raise click.ClickException(f"{path} is not a registry file: name it after its registry, like models.yaml")
+        files = {section: path}
+    else:
+        raise click.ClickException(f"nothing at {path}; pass a configs folder or a registry file")
+    local = {s: _local_registry(p, s) for s, p in files.items()}
+    remote, there = _on_platform(lambda remote: _remote_registries(remote, files), workspace)
+    plans = [sync.plan(s, local[s], there[s], prune=prune) for s in sync.ORDER if s in files]
+    # The engine's check is a pre-flight for what is sent: an entry the platform already holds as it is is not sent.
+    sent = {(p.section, n) for p in plans for n in (*p.add, *p.change)}
+    reports = [check_file(p) for p in files.values()]
+    blocking = [
+        (report, problem)
+        for report in reports
+        for problem in report.errors
+        if any(problem.where == f"{s}.{n}" or problem.where.startswith(f"{s}.{n}.") for s, n in sent)
+    ]
+    if blocking:
+        for report in reports:
+            report.problems = [p for r, p in blocking if r is report]
+            if report.problems:
+                _report(report)
+        raise click.ClickException("nothing was pushed: `openarena check` finds errors in entries this push would send, and the platform would refuse them")
+    console.print(f"Pushing {len(files)} registr{'y' if len(files) == 1 else 'ies'} of {escape(str(path))} to workspace [bold]{escape(remote.workspace)}[/] of {_safe(remote.credentials.url)}.", soft_wrap=True)
+    _plan_table(plans, prune)
+    if any(p.refused for p in plans):
+        raise click.ClickException("nothing was pushed: a secret does not travel through the CLI (see the entries marked !)")
+    work = sum(p.work for p in plans)
+    if not work:
+        console.print("Nothing to push: the platform already has what the files have.")
+        return
+    if dry_run:
+        console.print(f"Dry run: {work} change(s) would be made, and none was.")
+        return
+    if not yes:
+        try:
+            if not click.confirm(f"Apply {work} change(s) to workspace {signin.plain(remote.workspace)} of {signin.plain(remote.credentials.url)}?", default=False):
+                console.print("Not pushed.")
+                return
+        except click.Abort:
+            raise click.ClickException("nothing asked, nothing pushed: no terminal to answer on. Add --yes to apply the plan, or --dry-run to only print it.") from None
+    steps = [("add", p.section, n, e) for p in plans for n, e in p.add.items()]
+    steps += [("change", p.section, n, c) for p in plans for n, c in p.change.items()]
+    steps += [("delete", p.section, n, None) for p in reversed(plans) for n in p.delete]
+    done, failed, stopped = {"add": 0, "change": 0, "delete": 0}, [], set()
+    for index, (verb, section, name, body) in enumerate(steps):
+        what = f"{section}.{_safe(name)}"
+        if section in stopped:
+            failed.append(f"{what}: skipped, the platform refused this registry above")
+            continue
+        try:
+            if verb == "add":
+                remote.create(section, name, body)
+            elif verb == "change":
+                remote.update(section, name, body)
+            else:
+                remote.delete(section, name)
+        except Lost as e:
+            failed.append(f"{what}: {signin.plain(e)}")
+            failed += [f"{s}.{_safe(n)}: not tried" for _, s, n, _ in steps[index + 1 :]]
+            break
+        except Denied as e:
+            stopped.add(section)
+            failed.append(f"{what}: {signin.plain(e)}")
+        except Refused as e:
+            failed.append(f"{what}: {signin.plain(e)}")
+        else:
+            done[verb] += 1
+            console.print(f"  [green]✓[/] {verb} {what}")
+    console.print(f"Pushed to workspace [bold]{escape(remote.workspace)}[/]: {done['add']} added, {done['change']} changed, {done['delete']} deleted.")
+    if failed:
+        for line in failed:
+            console.print(f"  [red]✗[/] {escape(line)}", soft_wrap=True)
+        console.print(f"[red]{len(failed)} change(s) were not made.[/] Fix what each says and run the same command again: it lists what is left.", soft_wrap=True)
+        raise SystemExit(1)
 
 
 def _print_scope(credentials: signin.Credentials, scopes: list[str] | None) -> None:
