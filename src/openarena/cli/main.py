@@ -1310,7 +1310,7 @@ def pull_command(dest: Path, force: bool, workspace: str | None) -> None:
             path.parent.mkdir(parents=True, exist_ok=True)
             head = f"# From {signin.plain(remote.credentials.url)}, workspace {signin.plain(remote.workspace)}. Secrets are ${{NAME}} references: set each in .env.\n"
             path.write_text(head + sync.dump(section, proposed[section]), encoding="utf-8")
-            console.print(f"Wrote [bold]{escape(str(path))}[/]: {len(proposed[section])} {section.replace('_', ' ')}")
+            console.print(f"Wrote [bold]{escape(str(path))}[/]: {len(proposed[section])} {section.replace('_', ' ')}", soft_wrap=True)
         if not writes:
             console.print(f"Up to date: {escape(str(dest))} already holds what workspace [bold]{escape(remote.workspace)}[/] holds.", soft_wrap=True)
         names = sync.variables(proposed)
