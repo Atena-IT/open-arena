@@ -833,7 +833,7 @@ async def _on_own_thread(make: Callable[[], Awaitable], name: str):
         raise
 
 
-def _resume_grid(oracle):
+def _resume_grid(oracle, models=None):
     """Let a reloaded grid tuner finish the cells its previous attempt missed.
 
     `GridSearchOracle` walks the grid with a cursor it keeps in memory only
@@ -852,15 +852,22 @@ def _resume_grid(oracle):
     plus any that errored — go back on the oracle's retry queue, so those
     cells are re-run instead of carrying a stale failure into the matrix.
 
+    A trial of a model that is not in `models` (the evaluation's list now) is no cell: not retried, not counted, not ordered.
+    It stays in `oracle.trials`, so its score is on disk when the model is listed again (ABC-362).
+
     Returns `(scored, retrying)`: the models whose cell is already
     COMPLETED (nothing to do for them), and those queued for another go.
     """
     trials = list(oracle.trials.values())
     if not trials:
         return [], []  # fresh project, or `overwrite=True` just wiped it
-    # A trial of another search space (state an older engine left) is no cell: kt must not hand it back from its retry queue
-    # (it would take a pending cell's turn) nor count it against `max_trials` (it would leave that cell without a trial).
-    foreign = {t.trial_id for t in trials if t.hyperparameters.values.get("language_model") is None}
+    # A trial of another search space (state an older engine left), or of a model no longer listed, is no cell: kt must not
+    # hand it back from its retry queue (it would take a pending cell's turn) nor count it against `max_trials` (it would
+    # leave that cell without a trial). Its files stay: kt makes the next trial's id from how many there are.
+    foreign = {
+        t.trial_id for t in trials
+        if (model := t.hyperparameters.values.get("language_model")) is None or (models is not None and model not in models)
+    }
     oracle._retry_queue[:] = [i for i in oracle._retry_queue if i not in foreign]
     oracle.ongoing_trials = {k: t for k, t in oracle.ongoing_trials.items() if t.trial_id not in foreign}
     oracle.max_trials += len(foreign)
@@ -1334,7 +1341,7 @@ async def run_sweep(
                 why = f"{ds_name} · {model}: its {' and '.join(parts)} changed since it last ran, so it runs again (not served from the cache)"
                 warnings.warn(why)
                 emit({"event": "cell_stale", "dataset": ds_name, "model": model, "changed": parts, "why": why})
-            scored, retrying = _resume_grid(tuner.oracle)
+            scored, retrying = _resume_grid(tuner.oracle, model_ids)
             pending = [m for m in model_ids if m not in scored]
             if scored or retrying:
                 emit(
