@@ -40,6 +40,8 @@ from the validated specs stays in `evaluate.py`.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 from pathlib import Path
 from typing import Any, Literal
 
@@ -126,6 +128,26 @@ class EvaluationBlock(EvaluationEntry):
     name: str | None = None
 
 
+_skip_engine = contextvars.ContextVar("skip_engine", default=False)
+
+
+@contextlib.contextmanager
+def without_engine():
+    """Validate without what loads the engine's framework: the reward and dataset catalogs, Harbor's agent classes.
+
+    That is a minute on a cold start, and `push` does not need it: the platform validates what it is sent.
+    """
+    token = _skip_engine.set(True)
+    try:
+        yield
+    finally:
+        _skip_engine.reset(token)
+
+
+def engine_skipped() -> bool:
+    return _skip_engine.get()
+
+
 class Config(BaseModel):
     """The full validated `config.yaml`.
 
@@ -189,7 +211,7 @@ class Config(BaseModel):
                 # Task folders: each brings its environment; the agent must still drive the axis's models.
                 from openarena.harbor import agent_problem
 
-                for name in self.evaluation.language_models:
+                for name in () if engine_skipped() else self.evaluation.language_models:
                     if name in self.models and (problem := agent_problem(harbor.agent, self.models[name].model, None)):
                         raise ValueError(f"dataset {ds_name!r}, model {name!r}: {problem}; pick another agent or model.")
                 continue
@@ -211,7 +233,7 @@ class Config(BaseModel):
             # The agent drives every model of the axis: one it cannot call fails each row.
             from openarena.harbor import agent_problem
 
-            for name in self.evaluation.language_models:
+            for name in () if engine_skipped() else self.evaluation.language_models:
                 if name in self.models and (problem := agent_problem(harbor.agent, self.models[name].model, environment)):
                     raise ValueError(f"dataset {ds_name!r}, model {name!r}: {problem}; pick another agent or model.")
         if "embedding" in kinds and len(kinds) > 1:

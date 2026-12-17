@@ -50,6 +50,11 @@ change the configuration or the API.
 
 ### Fixed
 
+- `openarena push` no longer ends in `ModuleNotFoundError: No module named 'resource'` on Windows. `push` no longer
+  loads the engine's framework (and mlflow, with its hint line) for its pre-flight check, about a minute: it leaves
+  the reward types and the dataset providers' settings to the platform and says so in one line. `openarena check`
+  loads the engine's catalogs only when it can load: where it cannot, it skips those checks and says so. A command that really
+  needs the engine (`evaluations run` without `--remote`) says it needs WSL2 and exits 1, never a traceback.
 - Following a run on the platform now says so every minute while nothing changes (`Still following: the run is
   running, 2/5 cells done.`), so a quiet run, after a redeploy say, cannot be taken for a command that stopped, and a
   status this version does not know ends the command with that status and `runs follow NAME/N`, exit 1, never silently.
