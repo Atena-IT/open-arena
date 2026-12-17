@@ -49,6 +49,8 @@ from pydantic import ValidationError
 
 from openarena.config import (
     A_MODEL,
+    engine_skipped,
+    without_engine as without_engine,
     KIND_BLOCKS,
     MODEL_KWARGS,
     MODEL_LIST_KWARGS,
@@ -413,13 +415,17 @@ def _extra_fix(section: str, entry: dict, loc: tuple, where: str) -> str:
 UNIX_ONLY_MODULES = {"resource", "fcntl", "termios", "pwd", "grp"}
 
 
-@functools.cache
 def engine_catalogs():
-    """The engine's rewards module and its dataset providers, or None when the engine cannot load on this system.
+    """The engine's rewards module and its dataset providers, or None when they are not to be loaded or cannot be.
 
-    Its framework imports a Unix-only module, so on Windows there is no catalog: an entry's reward type, a reward's
-    settings and a provider's settings go unchecked (the platform checks them), and the rest of the check runs.
+    Inside `without_engine()`, or when the engine's framework imports a Unix-only module (Windows), there is no catalog:
+    an entry's reward type, a reward's settings and a provider's settings go unchecked, and the rest of the check runs.
     """
+    return None if engine_skipped() else _load_catalogs()
+
+
+@functools.cache
+def _load_catalogs():
     try:
         from openarena import rewards
         from openarena.datasets import _DATASET_TYPES

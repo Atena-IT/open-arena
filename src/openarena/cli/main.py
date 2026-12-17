@@ -110,6 +110,8 @@ AGENT_SKILLS = Path(".agents") / "skills"
 STATE_DIR = Path(".open-arena")
 
 console = Console()
+# mlflow prints a hint for coding agents on import, and the engine imports it: keep it off the command line.
+os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 
 
 def templates() -> list[str]:
@@ -569,13 +571,12 @@ class _Arena(click.Group):
             ) from None
 
 
-def _engine_note(*, platform_checks: bool = False) -> None:
+def _engine_note() -> None:
     """One line when the engine's catalogs could not load, so a check that skipped the reward and provider checks says so."""
     from openarena.config.check import engine_catalogs
 
     if engine_catalogs() is None:
-        tail = " The platform checks them." if platform_checks else ""
-        console.print(f"[dim]Reward types and dataset providers were not checked: the engine cannot load on this system (on Windows it needs WSL2).{tail}[/]", soft_wrap=True)
+        console.print("[dim]Reward types and dataset providers were not checked: the engine cannot load on this system (on Windows it needs WSL2).[/]", soft_wrap=True)
 
 
 @click.group(cls=_Arena)
@@ -1391,7 +1392,7 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
     push is what the platform lets them write; a secret written out in a file is refused, never sent.
     """
     from openarena import sync
-    from openarena.config.check import check_file, section_of
+    from openarena.config.check import check_file, section_of, without_engine
     from openarena.executors import Refused
     from openarena.remote import Denied, Lost
 
@@ -1411,8 +1412,9 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
     plans = [sync.plan(s, local[s], there[s], prune=prune) for s in sync.ORDER if s in files]
     # The engine's check is a pre-flight for what is sent: an entry the platform already holds as it is is not sent.
     sent = {(p.section, n) for p in plans for n in (*p.add, *p.change)}
-    reports = [check_file(p) for p in files.values()]
-    _engine_note(platform_checks=True)
+    with without_engine():  # its catalogs load the whole framework, minutes on a cold start, and the platform checks them
+        reports = [check_file(p) for p in files.values()]
+    console.print("[dim]Reward types and dataset providers are checked by the platform, not here.[/]", soft_wrap=True)
     blocking = [
         (report, problem)
         for report in reports
