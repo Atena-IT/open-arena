@@ -552,7 +552,33 @@ def _printable_streams() -> None:
                 pass
 
 
-@click.group()
+class _Arena(click.Group):
+    """The command group; a command that needs the engine on a system that cannot load it says so, not with a traceback."""
+
+    def invoke(self, ctx: click.Context):
+        try:
+            return super().invoke(ctx)
+        except ModuleNotFoundError as e:
+            from openarena.config.check import UNIX_ONLY_MODULES
+
+            if e.name not in UNIX_ONLY_MODULES:
+                raise
+            raise click.ClickException(
+                f"this command needs the engine's framework, which uses the Unix-only module `{e.name}` and cannot load on this system. "
+                "On Windows run it in WSL2; the commands that talk to a platform (`pull`, `push`, `runs`, `evaluations run --remote`, ...) run here."
+            ) from None
+
+
+def _engine_note(*, platform_checks: bool = False) -> None:
+    """One line when the engine's catalogs could not load, so a check that skipped the reward and provider checks says so."""
+    from openarena.config.check import engine_catalogs
+
+    if engine_catalogs() is None:
+        tail = " The platform checks them." if platform_checks else ""
+        console.print(f"[dim]Reward types and dataset providers were not checked: the engine cannot load on this system (on Windows it needs WSL2).{tail}[/]", soft_wrap=True)
+
+
+@click.group(cls=_Arena)
 def cli() -> None:
     """Open arena: evaluate models on datasets, and rank them on leaderboards."""
     _printable_streams()
@@ -705,6 +731,7 @@ def check_command(path: Path, configs: Path | None) -> None:
         raise click.ClickException(f"nothing at {path}; pass a configs folder or a registry file")
     for report in reports:
         _report(report)
+    _engine_note()
     if any(r.errors for r in reports):
         raise SystemExit(1)
 
@@ -1385,6 +1412,7 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
     # The engine's check is a pre-flight for what is sent: an entry the platform already holds as it is is not sent.
     sent = {(p.section, n) for p in plans for n in (*p.add, *p.change)}
     reports = [check_file(p) for p in files.values()]
+    _engine_note(platform_checks=True)
     blocking = [
         (report, problem)
         for report in reports

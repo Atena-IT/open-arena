@@ -80,9 +80,11 @@ and pass the same `--state-dir` to every command that should see the same runs.
 
 ### On Windows
 
-What runs or checks a configs folder here (`check`, `evaluations run` without `--remote`, `leaderboards run`) needs
+What runs a configs folder here (`evaluations run` without `--remote`, `leaderboards run`) needs
 the engine's framework, which imports a Unix-only Python module: on Windows run it in WSL2 ([the quickstart](index.md)
-has the steps). The commands that only talk to a platform you signed in to run natively in PowerShell, with `uv tool
+has the steps), and run natively it says so and exits 1. `check`, and the check `push` makes before it sends, run
+natively too but skip what needs that framework, the reward types and the dataset providers' settings, and print one
+line saying so (the platform checks them when `push` sends them). The commands that only talk to a platform you signed in to run natively in PowerShell, with `uv tool
 install open-arena`: `login`, `whoami`, `logout`, `workspaces`, `keys`, `<registry> list --remote`, `runs list`,
 `show`, `cancel` and `follow`, `leaderboards show`, `evaluations run NAME --remote`, `pull` and `push`. Natively the sign-in is
 kept in the Windows Credential Manager, and `credentials.json` is in `%APPDATA%\openarena\credentials.json`, found

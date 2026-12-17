@@ -50,6 +50,10 @@ change the configuration or the API.
 
 ### Fixed
 
+- `openarena push` no longer ends in `ModuleNotFoundError: No module named 'resource'` on Windows. Its check of the
+  files, and `openarena check`, load the engine's reward and dataset catalogs only when the engine can load: where it
+  cannot, they skip the reward-type and provider-settings checks and print one line saying so. A command that really
+  needs the engine (`evaluations run` without `--remote`) says it needs WSL2 and exits 1, never a traceback.
 - Following a run on the platform now says so every minute while nothing changes (`Still following: the run is
   running, 2/5 cells done.`), so a quiet run, after a redeploy say, cannot be taken for a command that stopped, and a
   status this version does not know ends the command with that status and `runs follow NAME/N`, exit 1, never silently.
