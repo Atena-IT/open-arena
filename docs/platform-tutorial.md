@@ -27,7 +27,8 @@ To update it later, run `uv tool install --reinstall git+https://github.com/Aten
 ### On Windows
 
 The commands that only talk to a platform run natively in PowerShell: `login`, `whoami`, `logout`, `workspaces`,
-`keys`, `<registry> list --remote`, `runs`, `leaderboards show`, `evaluations run NAME --remote` and `pull`. Install
+`keys`, `<registry> list --remote`, `runs`, `leaderboards show`, `evaluations run NAME --remote`, `pull` and `push`.
+Install
 uv in PowerShell, then openarena as above:
 
 ```powershell
@@ -36,8 +37,7 @@ uv tool install git+https://github.com/Atena-IT/open-arena
 ```
 
 What reads or runs a configs folder on this machine needs WSL2, the Linux that Windows ships: `check`,
-`evaluations run` without `--remote`, `leaderboards run`, and `push`, which checks the files before it sends them.
-The engine they build on uses Unix-only Python modules. [The quickstart](index.md#1-install) has the WSL2 steps.
+`evaluations run` without `--remote` and `leaderboards run`. The engine they build on uses Unix-only Python modules. [The quickstart](index.md#1-install) has the WSL2 steps.
 
 A sign-in belongs to the shell it was made in. Signing in from WSL2 does not sign in PowerShell, nor the other way
 round: run `openarena login` in each.
@@ -52,8 +52,11 @@ With no address, `login` signs in to Open Arena's own platform. For another plat
 your company's deployment, give its web app's address:
 
 ```shell
-openarena login --url https://arena.example.com
+openarena login --url https://staging.atena-openarena.com    # the staging platform
+openarena login --url https://arena.example.com              # a private deployment
 ```
+
+`login` also takes the address from `OPENARENA_URL`, and later commands use the platform you signed in to.
 
 The terminal prints a code, alone on its line, then opens the platform's sign-in page in your browser:
 
@@ -466,8 +469,6 @@ Pushed to workspace default: 1 added, 1 changed, 0 deleted.
   the other registries still go.
 - **A key written out in a file is refused**, and nothing is pushed. Write `${NAME}` instead, and set the key on the
   entry's page in the web app.
-- **On Windows, run `push` in WSL2** (sign in there first): it checks the files with the engine before it sends
-  them. `pull` runs in PowerShell.
 
 The [CLI reference](cli.md#pulling-and-pushing-registries) has the rules in full.
 
