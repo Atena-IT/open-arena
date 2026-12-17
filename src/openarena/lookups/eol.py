@@ -25,14 +25,16 @@
 A row litellm's live table dropped, filled back from the copy shipped with
 litellm, comes without its date (`fill_from_bundled`).
 
-The schedule is fetched from the docs' GitHub source and cached for a day; a
-snapshot shipped next to this module answers when the network does not.
+The schedule is fetched from the docs page and cached for a day; a snapshot
+shipped next to this module answers when the network does not
+(`scripts/refresh_azure_schedule.py` regenerates it).
 OpenRouter's list is cached for a day too; with no network it adds nothing.
 """
 
 from __future__ import annotations
 
 import functools
+import html.parser
 import logging
 import re
 import json
@@ -56,10 +58,8 @@ Source = Literal["provider", "azure", "openrouter"]
 # still spread over the lower part of the scale.
 EOL_HORIZON_DAYS = 5 * 365
 
-AZURE_SCHEDULE_URL = (
-    "https://raw.githubusercontent.com/MicrosoftDocs/azure-ai-docs/main/"
-    "articles/foundry/openai/includes/concepts-model-retirement-schedule-content.md"
-)
+# The rendered page: the markdown source in Microsoft's GitHub repository no longer answers.
+AZURE_SCHEDULE_URL = "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule"
 _SNAPSHOT = Path(__file__).with_name("data") / "azure_openai_retirement_schedule.md"
 _TTL_S = 24 * 3600
 
@@ -88,6 +88,7 @@ _OPENROUTER_VENDORS = {
 
 _lock = threading.Lock()
 _cache: tuple[float, dict[str, str], dict[tuple[str, str], str]] | None = None
+_azure_fetch_lock = threading.Lock()
 _openrouter_cache: tuple[float, float, dict[str, dict], dict[str, dict]] | None = None  # (at, ttl, rows by same_name, rows by id)
 _openrouter_fetch_lock = threading.Lock()
 _openrouter_refreshing = False
@@ -114,24 +115,80 @@ def parse_azure_schedule(
     """
     by_model: dict[str, str] = {}
     by_version: dict[tuple[str, str], str] = {}
-    section = re.search(r"^### Azure OpenAI\s*$(.*?)^#{3,4} ", markdown, re.M | re.S)
-    if not section:
+    section = re.search(r"^### Azure OpenAI\s*$(.*?)(?=^#{3,4} |\Z)", markdown, re.M | re.S)
+    rows = [[c.strip() for c in line.strip().strip("|").split("|")] for line in section.group(1).splitlines() if line.lstrip().startswith("|")] if section else []
+    # The columns are found by the header, so one added or moved gives the right date or none, never another column's.
+    header = [c.lower() for c in rows[0]] if rows else []
+    wanted = ("model", "version", "retirement date")
+    if not all(header.count(name) == 1 for name in wanted):
+        log.warning("azure retirement schedule: no Model, Version and Retirement date columns in its table; reading no dates from it")
         return by_model, by_version
-    for line in section.group(1).splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) < 4 or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cells[3]):
+    at_model, at_version, at_date = (header.index(name) for name in wanted)
+    for cells in rows[1:]:
+        if len(cells) <= max(at_model, at_version, at_date) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cells[at_date]):
             continue
-        model, version, date = cells[0], cells[1], cells[3]
+        model, version, date = cells[at_model], cells[at_version], cells[at_date]
         by_version[(model, version)] = date
         if date > by_model.get(model, ""):
             by_model[model] = date
     return by_model, by_version
 
 
+class _ScheduleTable(html.parser.HTMLParser):
+    """The first table under the "Azure OpenAI" heading of the schedule page, as rows of cell text."""
+
+    def __init__(self):
+        super().__init__()
+        self.rows: list[list[str]] = []
+        self._under_heading = False
+        self._done = False
+        self._cell: list[str] | None = None
+        self._footnote = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("h2", "h3", "h4"):
+            self._under_heading = dict(attrs).get("id") == "azure-openai"
+        elif self._under_heading and not self._done:
+            if tag == "tr":
+                self.rows.append([])
+            elif tag in ("td", "th"):
+                self._cell = []
+            elif tag == "sup":
+                self._footnote += 1
+
+    def handle_endtag(self, tag):
+        if tag == "table" and self.rows:
+            self._done = True
+        elif tag in ("td", "th") and self._cell is not None:
+            self.rows[-1].append(" ".join("".join(self._cell).split()).replace("|", "/"))
+            self._cell = None
+        elif tag == "sup" and self._footnote:
+            self._footnote -= 1
+
+    def handle_data(self, data):
+        if self._cell is not None and not self._footnote:  # a footnote number is not part of the date
+            self._cell.append(data)
+
+
+def download_schedule() -> str:
+    """The schedule page's "Azure OpenAI" table as markdown, which `parse_azure_schedule` reads; raises when it cannot be got."""
+    with urllib.request.urlopen(AZURE_SCHEDULE_URL, timeout=5) as resp:  # noqa: S310 — fixed https URL
+        return schedule_markdown(resp.read().decode("utf-8"))
+
+
+def schedule_markdown(page: str) -> str:
+    """The "Azure OpenAI" table of the schedule page's HTML, as markdown; ValueError when the page has none."""
+    table = _ScheduleTable()
+    table.feed(page)
+    if not table.rows:
+        raise ValueError("no Azure OpenAI table in the schedule page")
+    lines = ["| " + " | ".join(row) + " |" for row in table.rows]
+    return "\n".join(["### Azure OpenAI", "", lines[0], "|" + "---|" * len(table.rows[0]), *lines[1:], ""])
+
+
 def _fetch_schedule() -> str | None:
     try:
-        with urllib.request.urlopen(AZURE_SCHEDULE_URL, timeout=5) as resp:  # noqa: S310 — fixed https URL
-            return resp.read().decode("utf-8")
+        return download_schedule()
     except Exception as e:  # noqa: BLE001 — the snapshot answers instead
         log.info(
             "azure retirement schedule not fetched (%s: %s); using the shipped snapshot",
@@ -144,16 +201,20 @@ def _fetch_schedule() -> str | None:
 def azure_retirements() -> tuple[dict[str, str], dict[tuple[str, str], str]]:
     """The schedule, fetched at most once a day, else the shipped snapshot."""
     global _cache
-    with _lock:
-        if _cache and time.monotonic() - _cache[0] < _TTL_S:
-            return _cache[1], _cache[2]
+    # One download at a time, outside `_lock` (shared with the other lookups): a thread that asks
+    # while another downloads waits here, then finds the schedule cached, so one download serves both.
+    with _azure_fetch_lock:
+        with _lock:
+            if _cache and time.monotonic() - _cache[0] < _TTL_S:
+                return _cache[1], _cache[2]
         text = _fetch_schedule()
         by_model, by_version = parse_azure_schedule(text) if text else ({}, {})
         if not by_model:
             by_model, by_version = parse_azure_schedule(
                 _SNAPSHOT.read_text(encoding="utf-8")
             )
-        _cache = (time.monotonic(), by_model, by_version)
+        with _lock:
+            _cache = (time.monotonic(), by_model, by_version)
         return by_model, by_version
 
 
