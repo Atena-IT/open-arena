@@ -6,6 +6,9 @@ import json as _json
 import mimetypes
 import os
 import re
+import urllib.parse
+import urllib.request
+from pathlib import Path
 
 import jinja2
 import jinja2.sandbox
@@ -16,12 +19,13 @@ from synalinks.src.datasets.dataset import TOOLS_FIELD  # noqa: F401 — the req
 MEDIA_DIR = "__media_dir__"
 # The first bytes of the image formats providers take, for an image that comes without a file name.
 _IMAGE_MAGIC = ((b"\x89PNG", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
-_URL = re.compile(r"(https?|file|data):")
+_URL = re.compile(r"(https?|data):")
 
 
 def _media(context, value) -> tuple[bytes | None, str]:
     """An image or audio value as `(bytes, file name)` when it holds the file, Hugging Face's undecoded
-    `{bytes, path}`; else `(None, where it is)`, a URL, or a path made absolute against the dataset's folder."""
+    `{bytes, path}`; else `(None, where it is)`, a URL, or a path made absolute against the dataset's folder.
+    A row can come from someone else's dataset: a local path, or a `file:` URL, is read only from inside that folder."""
     if isinstance(value, dict):
         if isinstance(value.get("bytes"), (bytes, bytearray)) and value["bytes"]:
             return bytes(value["bytes"]), value.get("path") or ""
@@ -30,7 +34,15 @@ def _media(context, value) -> tuple[bytes | None, str]:
         raise ValueError(f"no image or audio in {value!r}")
     if _URL.match(value):
         return None, value
-    return None, os.path.abspath(os.path.join(context.get(MEDIA_DIR) or "", value))
+    folder = context.get(MEDIA_DIR)
+    if not folder:
+        raise ValueError(f"{value!r} is a local file, and only a `folder` dataset has a folder to read one from; use a URL")
+    if value.startswith("file:"):
+        value = urllib.request.url2pathname(urllib.parse.urlparse(value).path)
+    path = os.path.abspath(os.path.join(folder, value))
+    if not Path(os.path.realpath(path)).is_relative_to(os.path.realpath(folder)):
+        raise ValueError(f"{value!r} is outside the dataset's folder {folder}; an image or audio file is read only from inside it")
+    return None, path
 
 
 @jinja2.pass_context
@@ -91,7 +103,8 @@ class RowTemplate:
         self.template = JINJA.from_string(source)
 
     def render(self, **row) -> str:
-        return self.template.render({"row": row, **row})
+        # The media folder is the dataset's, never a column's: a row must not be able to move or switch off the check.
+        return self.template.render({"row": row, **row, MEDIA_DIR: self.template.globals.get(MEDIA_DIR)})
 
 
 class ToolsTemplate(RowTemplate):

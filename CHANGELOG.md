@@ -76,6 +76,10 @@ change the configuration or the API.
 
 ### Changed
 
+- `openarena login` signs in to the hosted platform, `https://atena-open-arena.com`, when it is given neither `--url`
+  nor `OPENARENA_URL`: it no longer reuses the address of the last sign-in or asks for one. Another platform is
+  `openarena login --url https://staging.atena-openarena.com`. The other commands still use the saved sign-in. Signing in to a different platform replaces the saved sign-in
+  without revoking the key of the old one: run `openarena logout` first.
 - `openarena login` prints the code first, alone on its own line, then `Check that your browser shows the same code,
   then approve.`, and only then opens the browser, so the code is seen before the browser covers the terminal. The
   address is printed only when no browser is opened (`--no-browser`, or none available).
