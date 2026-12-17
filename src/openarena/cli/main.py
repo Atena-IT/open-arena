@@ -1460,7 +1460,7 @@ def _print_scope(credentials: signin.Credentials, scopes: list[str] | None) -> N
 
 
 @cli.command("login")
-@click.option("--url", envvar="OPENARENA_URL", help="The platform's web app, e.g. https://arena.example.com [default: the last one signed in to].")
+@click.option("--url", envvar="OPENARENA_URL", help="The platform's web app, e.g. https://staging.atena-openarena.com [default: https://atena-open-arena.com].")
 @click.option("--name", help="What the API key is called on the platform [default: openarena on <this host>].")
 @click.option(
     "--scope",
@@ -1477,7 +1477,7 @@ def login_command(url: str | None, name: str | None, scope: str, no_browser: boo
     try:
         # Checked before the sign-in, so a typo is not found after a code was typed.
         kept = signin.clean_workspace(workspace, "--workspace") if workspace else None
-        url = signin.clean_url(url or (saved.url if saved else None) or click.prompt("The platform's web app address"))
+        url = signin.clean_url(url or signin.DEFAULT_URL)  # --url, else OPENARENA_URL (click reads it), else the hosted platform
         if kept is None and saved and saved.url == url:
             kept = saved.workspace  # signing in again keeps the choice made before
         if kept == signin.DEFAULT_WORKSPACE:
