@@ -2570,6 +2570,73 @@ def test_an_answer_recorded_before_rows_were_named_is_kept(monkeypatch, tmp_path
     assert harbor_program.legacy_row({"question": "x" * harbor_program.MAX_QUESTION}) is None
 
 
+def test_a_resumed_cell_with_repeat_gives_each_answered_row_its_own_trial(monkeypatch, tmp_path):
+    """ABC-340: `repeat` makes one task's rows identical, so they share a `row`; a resume must not run an answered one again."""
+    import asyncio
+
+    from openarena.programs import harbor_program
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    first = new_task()
+    for _ in range(3):
+        asyncio.run(first.call(_row(tmp_path, "a")))
+    assert len(runs) == 3
+    log_path = tmp_path / "work" / harbor_program.TRIALS_LOG
+    lines = [json.loads(x) for x in log_path.read_text().splitlines()]
+    assert len({x["row"] for x in lines}) == 1  # the three rows of one task share their key
+
+    again = new_task()
+    answers = [asyncio.run(again.call(_row(tmp_path, "a"))).get_json()["answer"] for _ in range(3)]
+    assert answers == ["hello"] * 3
+    assert len(runs) == 3  # no trial ran again
+    assert (again.rows_answered, again.rows_unanswered) == (3, 0)
+    assert again.language_model.inference_cumulated_cost == pytest.approx(0.03)
+    # A fourth row (`repeat` raised) has no kept trial left: it, and only it, runs.
+    assert asyncio.run(again.call(_row(tmp_path, "a"))).get_json()["answer"] == "hello"
+    assert len(runs) == 4
+
+
+def test_a_resumed_cell_with_repeat_runs_only_the_rows_a_cut_left_unanswered(monkeypatch, tmp_path):
+    import asyncio
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    first = new_task()
+    for _ in range(2):
+        asyncio.run(first.call(_row(tmp_path, "a")))
+    again = new_task()
+    for _ in range(3):
+        asyncio.run(again.call(_row(tmp_path, "a")))
+    assert len(runs) == 3  # the two answered rows were read back, the third ran
+    assert again.language_model.inference_cumulated_cost == pytest.approx(0.03)
+
+
+def test_lines_without_a_row_stay_spare_copies_of_the_one_row_they_answered(monkeypatch, tmp_path):
+    """Before `row` was recorded a task's answers could only be told apart by its task: one is kept, the others' spend counts."""
+    import asyncio
+
+    from openarena.programs import harbor_program
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    first = new_task()
+    for _ in range(3):
+        asyncio.run(first.call(_row(tmp_path, "a")))
+    log_path = tmp_path / "work" / harbor_program.TRIALS_LOG
+    old = [
+        {k: v for k, v in json.loads(x).items() if k != "row"}
+        for x in log_path.read_text().splitlines()
+        if '"started"' not in x
+    ]
+    log_path.write_text("".join(json.dumps(x) + "\n" for x in old))
+    again = new_task()
+    for _ in range(3):
+        asyncio.run(again.call(_row(tmp_path, "a")))
+    assert len(runs) == 3 + 2  # one row read back, the two others ran, as they did before
+    assert again.language_model.inference_cumulated_cost == pytest.approx(0.03 + 0.02)
+
+
 def test_a_line_a_crash_cut_short_is_not_glued_to_the_next(monkeypatch, tmp_path):
     import asyncio
 
@@ -2676,3 +2743,84 @@ def test_a_row_stopped_by_a_validation_error_says_which_field_and_never_its_valu
     assert task.first_failure == "EnvironmentSpec refused: colour: Extra inputs are not permitted"
     log = (tmp_path / "work" / harbor_program.TRIALS_LOG).read_text()
     assert task.first_failure in log and secret not in log
+
+
+SECRET_KEY = "sk-proj-0123456789abcdef"
+
+
+def _trial_that(monkeypatch, tmp_path, *, raises=None, exception_info=None):
+    """A `HarborTask` whose faked trial raises `raises`, or finishes with `exception_info` after answering `hello`."""
+    from types import SimpleNamespace
+
+    from harbor.trial.trial import Trial
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    monkeypatch.setenv("OPENAI_API_KEY", SECRET_KEY)
+
+    async def create(config):
+        class Ran:
+            async def run(self):
+                if raises:
+                    raise raises
+                logs = Path(config.trials_dir) / config.trial_name / "agent"
+                logs.mkdir(parents=True)
+                (logs / "trajectory.json").write_text(json.dumps(_trajectory()))
+                return SimpleNamespace(
+                    exception_info=exception_info,
+                    verifier_result=None,
+                    agent_result=SimpleNamespace(n_input_tokens=10, n_output_tokens=5, cost_usd=0.01),
+                )
+
+        return Ran()
+
+    monkeypatch.setattr(Trial, "create", staticmethod(create))
+    return new_task()
+
+
+def test_the_error_of_a_failed_trial_is_masked_in_its_line_its_log_and_the_cells_failure(monkeypatch, tmp_path, caplog):
+    """ABC-338: a provider's 401 repeats the key it refused; the key is in none of what the run records or says."""
+    import asyncio
+
+    from openarena.programs import harbor_program
+
+    task = _trial_that(monkeypatch, tmp_path, raises=RuntimeError(f"401: Incorrect API key provided: {SECRET_KEY}."))
+    with caplog.at_level("WARNING"):
+        assert asyncio.run(task.call(_row(tmp_path, "a"))) is None
+    recorded = (tmp_path / "work" / harbor_program.TRIALS_LOG).read_text()
+    assert SECRET_KEY not in recorded
+    [failed] = [json.loads(x) for x in recorded.splitlines() if '"failed"' in x]
+    assert failed["error"] == "401: Incorrect API key provided: ***."
+    assert SECRET_KEY not in caplog.text and SECRET_KEY not in task.first_failure
+
+
+def test_the_error_of_an_answered_trial_is_masked_in_its_line(monkeypatch, tmp_path):
+    import asyncio
+    from types import SimpleNamespace
+
+    from openarena.programs import harbor_program
+
+    info = SimpleNamespace(exception_type="RuntimeError", exception_message=f"the model refused {SECRET_KEY}")
+    task = _trial_that(monkeypatch, tmp_path, exception_info=info)
+    assert asyncio.run(task.call(_row(tmp_path, "a"))).get_json()["answer"] == "hello"
+    recorded = (tmp_path / "work" / harbor_program.TRIALS_LOG).read_text()
+    [answered] = [json.loads(x) for x in recorded.splitlines() if '"answered"' in x]
+    assert SECRET_KEY not in recorded
+    assert answered["error"] == "RuntimeError: the model refused ***"
+
+
+def test_a_secret_the_length_limit_would_cut_is_masked_before_the_cut(tmp_path):
+    from types import SimpleNamespace
+
+    from openarena.programs import harbor_program
+
+    # The key starts ten characters before the limit: cut first, its first ten characters would be left in the error.
+    message = "x" * (harbor_program.MAX_REASON - 1 - 10) + SECRET_KEY
+    result = SimpleNamespace(exception_info=SimpleNamespace(exception_type="RuntimeError", exception_message=message))
+    said = harbor_program.failure(result, [SECRET_KEY])
+    assert SECRET_KEY[:10] not in said and "***" in said
+    logs = tmp_path / "agent"
+    logs.mkdir()
+    (logs / "pi.txt").write_text("y" * (harbor_program.MAX_REASON - 1 - 10) + SECRET_KEY + "\n")
+    printed = harbor_program.last_output(logs, [SECRET_KEY])
+    assert SECRET_KEY[:10] not in printed and "***" in printed
