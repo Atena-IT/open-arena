@@ -2,8 +2,12 @@
 
 """`openarena evaluations run NAME --remote` against a stand-in platform (a local HTTP server), nothing else on the network."""
 
+import http.client
 import json
+import socket
+import ssl
 import threading
+import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -100,7 +104,7 @@ class Platform:
 
 
 @pytest.fixture
-def platform(monkeypatch):
+def platform(monkeypatch, tmp_path):
     state = Platform()
 
     class Handler(BaseHTTPRequestHandler):
@@ -111,9 +115,9 @@ def platform(monkeypatch):
             if status == "drop":  # the connection dies before an answer
                 self.connection.close()
                 return
-            raw = json.dumps(body).encode() if body is not None else b""
+            raw = body.encode() if isinstance(body, str) else json.dumps(body).encode() if body is not None else b""
             self.send_response(status)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", "text/html" if isinstance(body, str) else "application/json")
             self.send_header("Content-Length", str(len(raw)))
             for key, value in (headers or {}).items():
                 self.send_header(key, value)
@@ -155,6 +159,9 @@ def platform(monkeypatch):
     monkeypatch.setenv("OPENARENA_API_KEY", SECRET)
     monkeypatch.setattr(remote, "POLL", 0)
     monkeypatch.setattr(remote, "PAUSE", 0)
+    monkeypatch.setattr(remote, "BACKOFF", (0, 0, 0, 0))
+    # What a run remembers goes in this test's folder, never the real config folder.
+    monkeypatch.setattr(login, "credentials_path", lambda: tmp_path / "credentials.json")
     yield state
     server.shutdown()
     server.server_close()
@@ -213,7 +220,7 @@ def test_the_platform_unreachable_on_every_try_says_the_run_may_exist(platform):
     out = invoke()
     assert out.exit_code == 1
     assert len(platform.posts()) == remote.ATTEMPTS
-    assert "may have reached the platform" in out.output
+    assert "may or may not have been queued" in " ".join(out.output.split())
 
 
 def test_a_cell_that_failed_in_a_run_that_succeeded_fails_the_command(platform, tmp_path):
@@ -263,16 +270,12 @@ def test_a_cancelled_run_is_reported(platform):
     assert out.exit_code == 1 and "was cancelled on the platform" in out.output
 
 
-def test_losing_the_platform_while_following_names_the_run_page(platform, monkeypatch):
-    monkeypatch.setattr(remote, "LOST", 2)
+def test_losing_the_platform_while_following_names_the_run_page(platform):
     platform.states = [(503, {"detail": "down"})]
     platform.submits = [(202, run())]
     out = invoke()
     assert out.exit_code == 1
-    assert (
-        f"The run goes on there: {platform.url}/evaluations/smoke/1"
-        in out.output.replace("\n", "")
-    )
+    assert f"open {platform.url}/evaluations/smoke/1" in " ".join(out.output.split())
 
 
 def test_ctrl_c_stops_following_not_the_run(platform, monkeypatch):
@@ -286,6 +289,7 @@ def test_ctrl_c_stops_following_not_the_run(platform, monkeypatch):
     assert (
         "The run is not stopped" in flat
         and f"{platform.url}/evaluations/smoke/1" in flat
+        and "`openarena runs follow smoke/1`" in flat
     )
     assert (
         not [s for s in platform.seen if "cancel" in s[1]]
@@ -435,3 +439,346 @@ def test_the_local_runs_options_are_refused_with_remote(platform, option):
 def test_plain_strips_what_a_terminal_would_obey():
     assert login.plain("a\x1b[31mb\x9bc‮\td\ne") == "a[31mbc d e"
     assert len(login.plain("x" * 1000)) == 300
+
+
+# -- when something goes wrong ---------------------------------------------------------------------------------------
+
+
+def follow(*args):
+    return CliRunner().invoke(cli, ["runs", "follow", *args])
+
+
+def flat(out):
+    return " ".join(out.output.split())
+
+
+def test_a_run_can_be_followed_again_from_its_id(platform, tmp_path):
+    platform.states = [
+        run("running", [cell(status="running")]),
+        run("succeeded", [cell(reward=0.5)]),
+    ]
+    out = follow("smoke/1", "--json", str(tmp_path / "r.json"))
+    assert out.exit_code == 0, out.output
+    assert f"Following smoke/1 at {platform.url}/evaluations/smoke/1" in flat(out)
+    assert "m1 × d1 done reward 0.5000" in out.output and "0.5000" in out.output
+    assert json.loads((tmp_path / "r.json").read_text())["run_id"] == "smoke/1"
+    assert not platform.posts()
+
+
+def test_following_a_run_that_failed_a_cell_exits_1(platform):
+    platform.states = [run("succeeded", [cell(dataset="d2", status="failed", error="no key")])]
+    out = follow("smoke/1")
+    assert out.exit_code == 1 and "1 cell(s) failed: m1 × d2" in out.output
+
+
+@pytest.mark.parametrize("bad", ["smoke", "smoke/x", "smoke/0", "/3"])
+def test_a_run_id_is_name_slash_number(platform, bad):
+    out = follow(bad)
+    assert out.exit_code == 2 and "write it as NAME/N" in flat(out)
+    assert not platform.seen
+
+
+def test_following_a_run_the_platform_does_not_have_says_so(platform):
+    out = follow("smoke/2")
+    assert out.exit_code == 1
+    assert "The platform has no run smoke/2: it was deleted, or the number is wrong." in flat(out)
+
+
+def test_every_way_of_stopping_names_the_command_that_follows_again(platform):
+    platform.states = [run("running"), (503, {"detail": "down"})]
+    out = invoke()
+    assert out.exit_code == 1
+    assert (
+        f"The run goes on there. Follow it again with `openarena runs follow smoke/1`, or open {platform.url}/evaluations/smoke/1."
+        in flat(out)
+    )
+
+
+def test_a_submit_that_got_no_answer_is_asked_again_with_the_same_key_by_the_same_command(platform, monkeypatch):
+    platform.submits = [("drop", None)]
+    first = invoke()
+    assert first.exit_code == 1
+    assert "may or may not have been queued" in flat(first)
+    assert "Run the same command again within 15 minutes" in flat(first)
+    key = platform.posts()[0][2]["Idempotency-Key"]
+    # The platform had made the run after all: the same command gets it, not a second one.
+    platform.submits = [(200, run("succeeded", [cell(reward=0.5)]), {"Idempotency-Replayed": "true"})]
+    second = invoke()
+    assert second.exit_code == 0, second.output
+    assert platform.posts()[-1][2]["Idempotency-Key"] == key
+    assert "Asking again with the same key, so it makes at most one run" in flat(second)
+    assert "Already queued by an earlier try of this command" in second.output
+    # Answered, so forgotten: the next command is a new run with a new key.
+    platform.submits = [(202, run())]
+    invoke()
+    assert platform.posts()[-1][2]["Idempotency-Key"] != key
+
+
+def test_a_submit_that_got_a_500_keeps_its_key_too(platform):
+    platform.submits = [(500, {"detail": "boom"})]
+    out = invoke()
+    assert out.exit_code == 1 and len(platform.posts()) == remote.ATTEMPTS
+    assert "may or may not have been queued" in flat(out)
+    platform.submits = [(202, run())]
+    invoke()
+    keys = [p[2]["Idempotency-Key"] for p in platform.posts()]
+    assert len(set(keys[: remote.ATTEMPTS])) == 1 and keys[remote.ATTEMPTS] == keys[0]
+
+
+def test_a_500_on_the_submit_is_tried_again_with_the_same_key(platform):
+    platform.submits = [(500, {"detail": "boom"}), (202, run())]
+    assert invoke().exit_code == 0
+    keys = [p[2]["Idempotency-Key"] for p in platform.posts()]
+    assert len(keys) == 2 and keys[0] == keys[1]
+
+
+def test_a_remembered_key_is_dropped_after_fifteen_minutes(platform, monkeypatch):
+    platform.submits = [("drop", None)]
+    invoke()
+    monkeypatch.setattr(remote, "REMEMBER", 0)
+    platform.submits = [(202, run())]
+    invoke()
+    keys = [p[2]["Idempotency-Key"] for p in platform.posts()]
+    assert keys[-1] != keys[0]
+
+
+def test_a_refused_submit_does_not_leave_its_key_behind(platform):
+    platform.submits = [(422, {"detail": "no such model"})]
+    invoke()
+    platform.submits = [(202, run())]
+    invoke()
+    keys = [p[2]["Idempotency-Key"] for p in platform.posts()]
+    assert keys[0] != keys[1]
+
+
+def test_a_redeploy_in_the_middle_of_following_is_waited_out_and_said(platform):
+    platform.states = [
+        run("running"),
+        (503, {"detail": "down"}),
+        (502, None),
+        (503, "<html>offline</html>"),
+        run("succeeded", [cell(reward=0.5)]),
+    ]
+    out = invoke()
+    assert out.exit_code == 0, out.output
+    said = flat(out)
+    assert "Connection to the platform lost (the platform is down or being updated), trying again (1/4). The run goes on there." in said
+    assert "Still no answer, trying again (2/4)." in said and "trying again (3/4)" in said
+    assert "Connection to the platform is back." in said
+    assert "0.5000" in out.output
+
+
+def test_a_platform_that_stays_down_is_given_up_on_with_the_way_back(platform):
+    platform.states = [run("running"), (503, "<html>offline</html>")]
+    out = invoke()
+    said = flat(out)
+    assert out.exit_code == 1
+    assert "answered with a web page, not the platform's API: the platform is down or being updated." in said
+    assert "Gave up after about 1 minute." in said
+    assert "Follow it again with `openarena runs follow smoke/1`" in said and f"open {platform.url}/evaluations/smoke/1" in said
+
+
+def test_an_offline_page_on_the_submit_is_the_platform_being_down(platform):
+    platform.submits = [(503, "<html>offline</html>")]
+    out = invoke()
+    assert out.exit_code == 1
+    assert "web page, not the platform's API: the platform is down or being updated." in flat(out)
+    assert "may or may not have been queued" in flat(out)
+
+
+def test_a_platform_that_refuses_connections(platform, tmp_path):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    out = CliRunner().invoke(cli, ["evaluations", "run", "smoke", "--remote"], env={"OPENARENA_URL": f"http://127.0.0.1:{port}"})
+    assert out.exit_code == 1
+    assert "127.0.0.1 refused the connection. The platform may be down or restarting, or the address or port is wrong" in flat(out)
+    assert "Traceback" not in out.output
+
+
+@pytest.mark.parametrize(
+    ("error", "kind", "says"),
+    [
+        (socket.gaierror(-2, "Name or service not known"), "dns", "Could not find arena.example.com: the name does not resolve. Check the address"),
+        (ConnectionRefusedError(111, "refused"), "refused", "arena.example.com refused the connection."),
+        (TimeoutError("timed out"), "timeout", "arena.example.com did not answer in time."),
+        (ssl.SSLCertVerificationError(1, "certificate verify failed"), "tls", "The security certificate of arena.example.com was not accepted. Behind a company proxy, point SSL_CERT_FILE"),
+        (OSError("Tunnel connection failed: 403 Forbidden"), "proxy", "A proxy between you and the platform refused the connection. Check HTTPS_PROXY and HTTP_PROXY"),
+        (ConnectionResetError(104, "reset"), "reset", "The connection to arena.example.com was cut off."),
+        (http.client.RemoteDisconnected("closed"), "reset", "was cut off"),
+        (OSError("something odd"), "other", "Could not reach https://arena.example.com: something odd"),
+    ],
+)
+def test_network_failures_are_told_apart_and_said_in_plain_words(error, kind, says):
+    wrapped = urllib.error.URLError(error) if kind in ("dns", "refused", "tls", "proxy", "other") else error
+    assert login._kind(wrapped) == kind
+    unreachable = login.Unreachable(f"Could not reach https://arena.example.com: {error}", kind)
+    assert says in remote.unreachable(unreachable, "https://arena.example.com")
+
+
+def test_a_slow_submit_says_the_platform_reads_datasets_first():
+    slow = login.Unreachable("Could not reach x: timed out", "timeout")
+    assert "reads the evaluation's datasets before it answers" in remote.unreachable(slow, "https://a.example", submit=True)
+    assert "reads the evaluation" not in remote.unreachable(slow, "https://a.example")
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [
+        ((401, {"detail": "expired"}), ["The platform no longer accepts the API key: it expired or was revoked.", "Sign in again with `openarena login`", "then follow it again with `openarena runs follow smoke/1`", "The run goes on there."]),
+        ((403, {"detail": "You may not look at runs."}), ["The API key may no longer look at this run (You may not look at runs.)", "`openarena whoami` shows its limit", "Follow it again with `openarena runs follow smoke/1`"]),
+        ((404, {"detail": "No run named 'smoke/1'."}), ["The platform has no run smoke/1: it was deleted, or the number is wrong. There is nothing to follow."]),
+        ((302, None, {"Location": "https://elsewhere.example/\x1b[31mx"}), ["redirected to https://elsewhere.example/[31mx; use that address instead.", "The run goes on there."]),
+    ],
+)
+def test_what_the_platform_says_in_the_middle_of_following(platform, answer, says):
+    platform.states = [run("running"), answer]
+    out = invoke()
+    assert out.exit_code == 1
+    for text in says:
+        assert text in flat(out)
+    if answer[0] == 404:
+        assert "The run goes on there" not in flat(out) and "Remote runs are off" not in flat(out)
+    assert "Traceback" not in out.output and "\x1b" not in out.output
+
+
+def test_a_redirect_on_the_submit_is_a_clean_message(platform):
+    platform.submits = [(302, None, {"Location": "https://elsewhere.example/api/runs"})]
+    out = invoke()
+    assert out.exit_code == 1 and "redirected to https://elsewhere.example/api/runs; use that address instead." in flat(out)
+    assert "Traceback" not in out.output
+
+
+@pytest.mark.parametrize("answer", [(500, {"detail": "boom"}), (404, {"detail": "Not Found"}), (200, {"nothing": "useful"})])
+def test_a_result_that_cannot_be_read_after_success_says_where_it_is(platform, answer):
+    platform.result = answer
+    out = invoke()
+    said = flat(out)
+    assert out.exit_code == 1
+    assert "The run is done, but its result could not be read:" in said
+    assert f"Read it at {platform.url}/evaluations/smoke/1, or try `openarena runs follow smoke/1` again later." in said
+
+
+def test_a_key_that_expires_within_a_day_is_warned_about_before_the_run(platform, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    def current(expires):
+        return lambda: login.Credentials(platform.url, SECRET, expires.isoformat())
+
+    soon = datetime.now(UTC) + timedelta(hours=5)
+    monkeypatch.setattr(login, "current", current(soon))
+    warned = invoke()
+    assert warned.exit_code == 0, warned.output
+    assert "This API key expires" in flat(warned) and "a run that outlasts it cannot be followed" in flat(warned)
+    assert "`openarena runs follow`" in flat(warned)
+    monkeypatch.setattr(login, "current", current(datetime.now(UTC) + timedelta(days=30)))
+    assert "outlasts it" not in flat(invoke())
+
+
+def test_ctrl_c_while_the_submit_is_unanswered_says_how_not_to_make_a_second_run(platform, monkeypatch):
+    def interrupt(*_, **__):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(remote.signin, "exchange", interrupt)
+    out = invoke()
+    assert out.exit_code == 130
+    assert "may have been queued. Run the same command again within 15 minutes" in flat(out)
+
+
+def test_a_pending_file_edited_by_hand_is_not_a_crash(platform, tmp_path):
+    (tmp_path / "pending-runs.json").write_text(json.dumps({f"{platform.url}|smoke": {"key": "k", "at": "soon"}, "x": 3}))
+    out = invoke()
+    assert out.exit_code == 0, out.output
+    (tmp_path / "pending-runs.json").write_text("not json")
+    assert invoke().exit_code == 0
+
+
+# -- what the platform sends is data (the security audit's low findings) ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://arena.example.com@evil.example",
+        "https://arena.example.com\uff20evil.example",
+        "https://user:pw@arena.example.com",
+        "https://arena.example.com\\@evil.example",
+    ],
+)
+def test_an_address_with_a_user_name_in_it_is_refused(platform, monkeypatch, address):
+    with pytest.raises(login.LoginError, match="user name or password|is not an address"):
+        login.clean_url(address)
+    monkeypatch.setenv("OPENARENA_URL", address)
+    out = invoke()
+    assert out.exit_code == 1 and ("user name or password" in flat(out) or "is not an address" in flat(out))
+    assert not platform.seen and SECRET not in out.output
+
+
+def test_json_holds_what_the_platform_sent_and_the_terminal_does_not(platform, tmp_path):
+    odd = "line one\nline two\x1b[31m " + "x" * 400
+    platform.result = (200, {**result(), "note": odd})
+    out = invoke("--json", str(tmp_path / "out.json"))
+    assert out.exit_code == 0, out.output
+    assert json.loads((tmp_path / "out.json").read_text())["note"] == odd
+    assert "\x1b" not in out.output
+    platform.plan = (200, {**PLAN, "note": odd})
+    out = invoke("--dry-run", "--json", str(tmp_path / "plan.json"))
+    assert out.exit_code == 0, out.output
+    assert json.loads((tmp_path / "plan.json").read_text())["note"] == odd
+
+
+def test_a_plan_value_is_never_read_as_markup(platform):
+    link = "[link=https://evil.example]click[/link][bold]"
+    platform.plan = (
+        200,
+        {
+            **PLAN,
+            "cells": link,
+            "datasets": [{"name": "d1", "type": "hf", "rows": link, "reward": "exact"}],
+        },
+    )
+    out = invoke("--dry-run")
+    assert out.exit_code == 0, out.output
+    assert out.output.count("[link=https://evil.example]click[/link]") == 2
+    platform.result = (200, result(model=link))
+    platform.submits = [(202, run())]
+    platform.states = [run("succeeded", [cell(model=link, reward=0.5)])]
+    followed = invoke()
+    assert "[link=https://evil.example]click[/link]" in followed.output
+
+
+def test_what_the_platform_says_in_a_login_answer_is_cleaned():
+    assert login._detail({"detail": "no\x1b[31m\x9b way\n"}, 403) == "no[31m way"
+
+
+def test_the_pending_file_is_private_and_a_stored_key_must_be_one_this_code_made(
+    platform, tmp_path
+):
+    import os
+    import stat
+
+    pending = tmp_path / "pending-runs.json"
+    platform.submits = [("drop", None), ("drop", None), ("drop", None)]
+    assert invoke().exit_code == 1  # no answer: the key is kept for the next command
+    assert json.loads(pending.read_text())
+    if os.name == "posix":
+        assert stat.S_IMODE(pending.stat().st_mode) == 0o600
+    pending.write_text(
+        json.dumps(
+            {f"{platform.url}|smoke": {"key": "ab\r\nX-Evil: 1", "at": __import__("time").time()}}
+        )
+    )
+    platform.submits = [(202, run())]
+    out = invoke()
+    assert out.exit_code == 0, out.output
+    headers = platform.posts()[-1][2]
+    assert len(headers["Idempotency-Key"]) == 32 and "X-Evil" not in headers
+
+
+def test_a_result_value_that_is_not_a_number_is_shown_as_text(platform):
+    odd = result()
+    odd["rows"][0]["value"] = "[bold]high\x1b[31m"
+    platform.result = (200, odd)
+    out = invoke()
+    assert out.exit_code == 0, out.output
+    assert "[bold]high[31m" in out.output and "\x1b" not in out.output and "Traceback" not in out.output

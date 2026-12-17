@@ -23,6 +23,8 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -58,7 +60,32 @@ class LoginError(Exception):
 
 
 class Unreachable(LoginError):
-    """The platform did not answer; worth waiting out while a login polls."""
+    """The platform did not answer; worth waiting out while a login polls.
+
+    `kind` says what failed: `dns`, `refused`, `timeout`, `tls`, `proxy`, `reset`, or `other`."""
+
+    def __init__(self, message: str, kind: str = "other") -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+def _kind(error: BaseException) -> str:
+    """What kind of failure `error` (or the reason inside a `URLError`) is, for a sentence that says what to do."""
+    reason = getattr(error, "reason", error)
+    said = str(reason).lower()
+    if isinstance(reason, (TimeoutError, socket.timeout)) or "timed out" in said:
+        return "timeout"
+    if isinstance(reason, ssl.SSLError):
+        return "tls"
+    if isinstance(reason, socket.gaierror):
+        return "dns"
+    if isinstance(reason, ConnectionRefusedError):
+        return "refused"
+    if "tunnel connection failed" in said or "proxy" in said:
+        return "proxy"
+    if isinstance(reason, (ConnectionError, http.client.HTTPException)):
+        return "reset"
+    return "other"
 
 
 @dataclass
@@ -73,10 +100,18 @@ class Credentials:
 def clean_url(url: str) -> str:
     """The web app's address as the token may be sent to it: https, or http for this machine only."""
     url = url.strip().rstrip("/")
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:  # e.g. a netloc that holds an `@` only once normalised (the fullwidth one)
+        parts = None
+    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname:
         raise LoginError(
             f"{url!r} is not an address; write it as https://arena.example.com"
+        )
+    # A user name or password in front of the host is how `https://arena.example.com@evil.example` goes to evil.example.
+    if "@" in unicodedata.normalize("NFKC", parts.netloc):
+        raise LoginError(
+            f"{plain(url)} has a user name or password in it, and the API key would go to whatever follows the `@`; write the address alone, like https://arena.example.com"
         )
     if parts.scheme == "http" and parts.hostname not in LOOPBACK:
         raise LoginError(f"{url} would send your API key in the clear; use https://")
@@ -181,6 +216,12 @@ def _expiry(credentials: Credentials) -> datetime | None:
 
 
 _warned_of_expiry = False
+
+
+def expires_within(credentials: Credentials, span: timedelta) -> datetime | None:
+    """When the saved API key expires, if that is within `span` from now (or past); else None."""
+    expires = _expiry(credentials)
+    return expires if expires is not None and expires - datetime.now(UTC) <= span else None
 
 
 def _check_expiry(credentials: Credentials) -> None:
@@ -303,7 +344,8 @@ def exchange(
         http.client.HTTPException,
     ) as error:
         raise Unreachable(
-            f"Could not reach {url}: {getattr(error, 'reason', error)}"
+            f"Could not reach {url}: {getattr(error, 'reason', error)}",
+            _kind(error),
         ) from None
     try:
         return status, json.loads(raw) if raw else None, got
@@ -313,7 +355,7 @@ def exchange(
 
 def _detail(answer, status: int) -> str:
     detail = answer.get("detail") if isinstance(answer, dict) else None
-    return detail if isinstance(detail, str) else f"HTTP {status}"
+    return plain(detail) if isinstance(detail, str) else f"HTTP {status}"
 
 
 SCOPES = ("read", "run", "manage", "full")

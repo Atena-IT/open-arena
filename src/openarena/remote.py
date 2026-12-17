@@ -1,36 +1,59 @@
 # License Apache 2.0: (c) 2026 Atena-Reply
 
-"""A run on an Open Arena platform: `openarena evaluations run NAME --remote`.
+"""A run on an Open Arena platform: `openarena evaluations run NAME --remote`, and `openarena runs follow NAME/N`.
 
 `RemoteExecutor` is an `Executor` (`executors.py`) whose sweep is the platform's: it asks `POST /runs` to run the
 evaluation saved under NAME in the signed-in workspace (the platform's models, datasets and keys, none of this
 machine's), follows the run until it ends, and gives back the result the engine would have, `meta` and `rows`.
 
-One `Idempotency-Key` is made per run and sent with every try of the request, so a try that was lost on the way and
-sent again makes one run, never two. Stopping the CLI (Ctrl-C) stops following, never the run. Everything the platform
-says goes through `login.plain` before it reaches the terminal.
+What can go wrong on the way is said in plain sentences, each with what to do (`unreachable`, `refusal`):
+
+- One `Idempotency-Key` is made per run and sent with every try of the request, so a try lost on the way and sent
+  again makes one run, never two. When the request's outcome stays unknown (no answer, a 5xx), the key is kept in the
+  user's config folder for `REMEMBER` seconds, per platform and evaluation: the same command run again asks with the
+  same key, and gets the run the first try made if there was one.
+- Following a run backs off when the platform stops answering (a redeploy takes a minute or more) and says so, once
+  per try, and when it is back. Stopping (Ctrl-C, or the platform gone for `BACKOFF`'s whole length) never stops the
+  run: the message names `openarena runs follow NAME/N`, which follows it again from any terminal.
+- Everything the platform says goes through `login.plain` before it reaches the terminal.
 """
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import time
 import urllib.parse
 import uuid
+from pathlib import Path
 
 from openarena import login as signin
 from openarena.executors import Event, Refused
 
-# Seconds between two looks at a run; how many looks in a row may fail before the CLI stops following.
+# Seconds between two looks at a run.
 POLL = 3.0
-LOST = 6
+# Seconds waited after each failed look at a run before the next, then it is given up: about five minutes in all,
+# for a platform that is being redeployed.
+BACKOFF = (3, 3, 5, 5, 10, 10, 15, 15) + (30,) * 8
 # Tries of a request the platform may have answered badly or not at all, and the seconds waited between them.
 ATTEMPTS = 3
 PAUSE = 2.0
 # `POST /runs` reads the datasets before it answers.
 SUBMIT_TIMEOUT = 60
-TRANSIENT = (502, 503, 504)
+# Answers that say "try again": the platform failing, not the request.
+TRANSIENT = (500, 502, 503, 504)
 ACTIVE = ("queued", "running")
+# Seconds a submit that got no answer is remembered, so the same command again asks with the same key.
+REMEMBER = 900
+
+# What `uuid4().hex` makes: a stored key that is anything else was not written by this code.
+KEY = re.compile(r"[0-9a-f]{32}")
+
+UNKNOWN = (
+    "The platform did not confirm the run, which may or may not have been queued. Run the same command again within "
+    "15 minutes: it asks again with the same key, so you get that run, never a second one."
+)
 
 
 def _clean(value):
@@ -70,13 +93,65 @@ def _seconds(value) -> int | None:
         return None
 
 
+def _host(url: str) -> str:
+    return urllib.parse.urlsplit(url).hostname or url
+
+
+def unreachable(error: Exception, url: str, *, submit: bool = False) -> str:
+    """What to tell the person when the platform could not be reached at all, by what kind of failure it was."""
+    host = _host(url)
+    kind = getattr(error, "kind", "other")
+    if kind == "dns":
+        return (
+            f"Could not find {host}: the name does not resolve. Check the address ({url}: `OPENARENA_URL`, or "
+            "`openarena login --url`) and your network."
+        )
+    if kind == "refused":
+        return f"{host} refused the connection. The platform may be down or restarting, or the address or port is wrong: check {url}."
+    if kind == "timeout":
+        slow = (
+            " The platform reads the evaluation's datasets before it answers, so a large one can be slow."
+            if submit
+            else ""
+        )
+        return f"{host} did not answer in time.{slow} Try again; if it keeps happening, the platform or your network is slow or down."
+    if kind == "tls":
+        return (
+            f"The security certificate of {host} was not accepted. Behind a company proxy, point SSL_CERT_FILE at your "
+            "company's CA bundle; otherwise check the address."
+        )
+    if kind == "proxy":
+        return f"A proxy between you and the platform refused the connection. Check HTTPS_PROXY and HTTP_PROXY, or ask your network admin to allow {host}."
+    if kind == "reset":
+        return f"The connection to {host} was cut off. The platform may be restarting: try again in a moment."
+    return signin.plain(error)
+
+
+# What each kind of failure is called in the one line printed while following retries.
+SHORT = {
+    "dns": "the name does not resolve",
+    "refused": "connection refused",
+    "timeout": "no answer in time",
+    "tls": "certificate not accepted",
+    "proxy": "a proxy refused",
+    "reset": "connection cut off",
+}
+
+
+def _html(got) -> bool:
+    """Whether the answer was a web page, which the platform's API never sends: its offline page, or another site."""
+    return "html" in str(got.get("Content-Type") or "").lower() if got else False
+
+
 def refusal(status: int, answer, url: str, retry_after=None) -> str:
     """What to tell the person when the platform said no: one plain sentence, with the platform's own reason."""
     reason = _reason(answer)
     if status == 401:
         if os.environ.get(signin.ENV_API_KEY):
             return f"{url} does not accept {signin.ENV_API_KEY}, which wins over a saved sign-in: replace it, or unset it and run `openarena login`."
-        return f"{url} does not accept this API key. Sign in again with `openarena login`."
+        return (
+            f"{url} does not accept this API key. Sign in again with `openarena login`."
+        )
     if status == 403:
         return (
             f"The platform does not allow this: {reason or 'forbidden'} "
@@ -96,15 +171,96 @@ def refusal(status: int, answer, url: str, retry_after=None) -> str:
     return f"{url} answered {status}" + (f": {reason}" if reason else "") + "."
 
 
+def _down(status: int, got, url: str) -> str:
+    """A sentence for the platform failing (a 5xx), or answering with a page instead of its API."""
+    if _html(got):
+        return f"{url} answered with a web page, not the platform's API: the platform is down or being updated."
+    return f"The platform is not answering properly ({url} answered {status}): it may be restarting."
+
+
+# -- a submit whose outcome is unknown, remembered so the same command again cannot make a second run -------------------
+
+
+def _store() -> Path:
+    return signin.credentials_path().with_name("pending-runs.json")
+
+
+def _load() -> dict:
+    try:
+        data = json.loads(_store().read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write(data: dict) -> None:
+    path = _store()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(path.name + ".tmp")
+        # 0600 from the first byte, like `credentials.json`: the file names the platform and the evaluation.
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.chmod(temporary, 0o600)
+        with os.fdopen(descriptor, "w") as file:
+            json.dump(data, file)
+        os.replace(temporary, path)
+    except OSError:  # best effort: without it a retried command makes a second run only if the first did not answer
+        pass
+
+
+def _slot(url: str, name: str) -> str:
+    return f"{url}|{name}"
+
+
+def _fresh(entry, now: float) -> bool:
+    """Whether an entry of the file is one this code wrote and is not past `REMEMBER`: a file edited by hand is none."""
+    try:
+        return (
+            isinstance(entry, dict)
+            and isinstance(entry.get("key"), str)
+            and KEY.fullmatch(entry["key"]) is not None
+            and now - float(entry["at"]) < REMEMBER
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _recall(url: str, name: str) -> str | None:
+    """The key of the last submit of NAME to this platform that got no answer, while it is fresh."""
+    entry = _load().get(_slot(url, name))
+    return entry["key"] if _fresh(entry, time.time()) else None
+
+
+def _remember(url: str, name: str, key: str) -> None:
+    now = time.time()
+    data = {k: v for k, v in _load().items() if _fresh(v, now)}
+    data[_slot(url, name)] = {"key": key, "at": now}
+    _write(data)
+
+
+def _forget(url: str, name: str) -> None:
+    data = _load()
+    if data.pop(_slot(url, name), None) is not None:
+        _write(data)
+
+
 class RemoteExecutor:
-    """Runs the evaluation saved as NAME on the platform `credentials` belong to (see the module docstring)."""
+    """Runs the evaluation saved as NAME on the platform `credentials` belong to, or follows a run already there."""
 
     def __init__(self, credentials: signin.Credentials) -> None:
         self.credentials = credentials
-        # Where the run is on the platform, once it is queued; what the CLI shows if the person stops following.
+        # The run, once it is queued or attached to: what the CLI shows if the person stops following.
+        self.run_id: str | None = None
         self.link: str | None = None
+        # Whether a submit was sent and its outcome is not known: a run may exist that this command has not seen.
+        self.unconfirmed = False
         # `(model, dataset)` of each cell that failed or was cancelled, once the run has ended.
         self.unfinished: list[tuple[str, str]] = []
+
+    @property
+    def again(self) -> str:
+        """The command that follows the run again."""
+        return f"`openarena runs follow {self.run_id}`"
 
     def _send(
         self,
@@ -117,7 +273,7 @@ class RemoteExecutor:
         timeout: int = signin.TIMEOUT,
     ):
         """`(status, answer, headers)` of one request, sent again (the same request, so the same key) when the platform
-        is unreachable or answers 502 to 504; the last try's answer is the answer."""
+        is unreachable or answers a 5xx; the last try's answer is the answer."""
         for attempt in range(1, attempts + 1):
             try:
                 status, answer, got = signin.exchange(
@@ -129,8 +285,9 @@ class RemoteExecutor:
                     headers=headers,
                     timeout=timeout,
                 )
-            except signin.Unreachable:
-                if attempt == attempts:
+            except signin.Unreachable as e:
+                # A certificate the machine does not trust stays untrusted a second later.
+                if attempt == attempts or e.kind == "tls":
                     raise
             else:
                 if status not in TRANSIENT or attempt == attempts:
@@ -150,6 +307,7 @@ class RemoteExecutor:
 
     def plan(self, name: str) -> dict:
         """What running NAME would run and cost, as the platform sizes it; nothing is queued."""
+        url = self.credentials.url
         try:
             status, answer, got = self._send(
                 "POST",
@@ -159,10 +317,12 @@ class RemoteExecutor:
                 timeout=SUBMIT_TIMEOUT,
             )
         except signin.Unreachable as e:
-            raise Refused(signin.plain(e)) from None
+            raise Refused(unreachable(e, url, submit=True)) from None
+        if status in TRANSIENT:
+            raise Refused(_down(status, got, url))
         if status != 200 or not isinstance(answer, dict):
             raise self._refused(status, answer, got)
-        return _clean(answer)
+        return answer
 
     def run(
         self, name: str, *, batch_size: int | None = None, on_event: Event | None = None
@@ -173,69 +333,98 @@ class RemoteExecutor:
                 "--batch-size is for a local run: the platform runs the evaluation as it is saved."
             )
         url = self.credentials.url
+        key = _recall(url, name)
+        if key:
+            say({"event": "key_reused"})
+        key = key or uuid.uuid4().hex
+        # Before the request, whatever becomes of it: the same command run again asks with this key.
+        _remember(url, name, key)
+        self.unconfirmed = True
         try:
             status, answer, got = self._send(
                 "POST",
                 "/runs",
                 {"evaluation": name},
-                headers={"Idempotency-Key": uuid.uuid4().hex},
+                headers={"Idempotency-Key": key},
                 attempts=ATTEMPTS,
                 timeout=SUBMIT_TIMEOUT,
             )
         except signin.Unreachable as e:
-            raise Refused(
-                f"{signin.plain(e)} The request may have reached the platform: look at {url}/evaluations before running it again."
-            ) from None
+            raise Refused(f"{unreachable(e, url, submit=True)} {UNKNOWN}") from None
+        except signin.LoginError as e:  # a redirect: an answer, so no run
+            self._settled(name)
+            raise Refused(signin.plain(e)) from None
+        if status in TRANSIENT:
+            raise Refused(f"{_down(status, got, url)} {UNKNOWN}")
+        self._settled(name)
         number = answer.get("number") if isinstance(answer, dict) else None
         if status not in (200, 202):
             raise self._refused(status, answer, got)
         if not isinstance(number, int) or number < 1:
             raise Refused(
-                f"{url} answered with something that is not a run: is it an Open Arena platform?"
+                f"{url} answered with something that is not a run: is it an Open Arena platform's web app?"
+                + (" It sent a web page." if _html(got) else "")
             )
-        path = f"/runs/{urllib.parse.quote(name, safe='')}/{number}"
-        self.link = f"{url}/evaluations/{urllib.parse.quote(name, safe='')}/{number}"
+        self._attach(name, number)
         say(
             {
                 "event": "run_queued",
-                "id": f"{name}/{number}",
+                "id": self.run_id,
                 "link": self.link,
                 "replayed": got.get("Idempotency-Replayed") == "true",
             }
         )
+        return self._follow(answer, say)
 
+    def follow(self, name: str, number: int, *, on_event: Event | None = None) -> dict:
+        """Follow the run `name/number` that is already on the platform, as `run` follows the one it queued."""
+        say = on_event or (lambda _event: None)
+        self._attach(name, number)
+        say({"event": "run_following", "id": self.run_id, "link": self.link})
+        return self._follow(None, say)
+
+    def _settled(self, name: str) -> None:
+        """The submit was answered, whatever the answer: its key is no use to a next command."""
+        self.unconfirmed = False
+        _forget(self.credentials.url, name)
+
+    def _attach(self, name: str, number: int) -> None:
+        quoted = urllib.parse.quote(name, safe="")
+        self.run_id = f"{name}/{number}"
+        self._path = f"/runs/{quoted}/{number}"
+        self.link = f"{self.credentials.url}/evaluations/{quoted}/{number}"
+
+    def _stopped(self, text: str, *, sign_in: bool = False) -> Refused:
+        """Following stopped, the run did not: say so, and how to follow it again."""
+        first = (
+            "Sign in again with `openarena login` (or set a valid OPENARENA_API_KEY), then follow"
+            if sign_in
+            else "Follow"
+        )
+        return Refused(
+            f"{text} The run goes on there. {first} it again with {self.again}, or open {self.link}."
+        )
+
+    def _follow(self, state: dict | None, say) -> dict:
         seen: dict[tuple[str, str], str] = {}
-        state, lost = answer, 0
         while True:
-            self._announce(state, seen, say)
-            status = state.get("status")
-            if status not in ACTIVE and not (
-                status == "interrupted" and state.get("resume_on_start")
-            ):
-                break
-            time.sleep(POLL)
-            try:
-                code, found, got = self._send("GET", path)
-            except signin.Unreachable:
-                code, found = 0, None
-            if code == 200 and isinstance(found, dict):
-                state, lost = found, 0
-            elif code == 0 or code >= 500:
-                lost += 1
-                if lost >= LOST:
-                    raise Refused(
-                        f"Lost touch with the platform. The run goes on there: {self.link}"
-                    ) from None
-            else:
-                raise self._refused(code, found, got)
+            if state is not None:
+                self._announce(state, seen, say)
+                status = state.get("status")
+                if status not in ACTIVE and not (
+                    status == "interrupted" and state.get("resume_on_start")
+                ):
+                    break
+                time.sleep(POLL)
+            state = self._look(say)
 
         self.unfinished = [
-            (c["model"], c["dataset"])
+            (c.get("model"), c.get("dataset"))
             for c in _clean((state.get("progress") or {}).get("cells") or [])
             if c.get("status") in ("failed", "cancelled")
         ]
         if status == "succeeded":
-            return self._result(path)
+            return self._result()
         error = _reason({"detail": state.get("error")})
         if status == "failed":
             raise Refused(
@@ -247,21 +436,110 @@ class RemoteExecutor:
             f"The platform restarted under the run and has not resumed it; resume it from {self.link}"
         )
 
-    def _result(self, path: str) -> dict:
+    def _look(self, say) -> dict:
+        """The run as the platform says it now. A platform that does not answer is waited for, `BACKOFF` long, with a
+        line for each failed look and one when it is back; a refusal ends the following at once."""
+        url = self.credentials.url
+        for down in range(len(BACKOFF) + 1):
+            try:
+                code, found, got = self._send("GET", self._path)
+            except signin.Unreachable as e:
+                why, full = SHORT.get(e.kind, "could not connect"), unreachable(e, url)
+            except signin.LoginError as e:  # a redirect
+                raise self._stopped(signin.plain(e)) from None
+            else:
+                if code == 200 and isinstance(found, dict):
+                    if down:
+                        say({"event": "connection_back"})
+                    return found
+                if code < 500 and code != 200:
+                    raise self._midway(code, found, got)
+                full = (
+                    _down(code, got, url)
+                    if code != 200
+                    else f"{url} answered with something that is not a run."
+                )
+                why = (
+                    "the platform is down or being updated"
+                    if _html(got) or code != 200
+                    else "not a run"
+                )
+            if down == len(BACKOFF):
+                break
+            say(
+                {
+                    "event": "connection_lost",
+                    "attempt": down + 1,
+                    "of": len(BACKOFF),
+                    "why": why,
+                }
+            )
+            time.sleep(BACKOFF[down])
+        minutes = max(1, round(sum(BACKOFF) / 60))
+        raise self._stopped(
+            f"{full.rstrip('.')}. Gave up after about {minutes} minute{'s' if minutes != 1 else ''}."
+        )
+
+    def _midway(self, code, answer, got) -> Refused:
+        """A refusal while following: what it means for the run, which is not stopped by it."""
+        reason = _reason(answer)
+        if code == 401:
+            return self._stopped(
+                "The platform no longer accepts the API key: it expired or was revoked.",
+                sign_in=True,
+            )
+        if code == 403:
+            return self._stopped(
+                f"The API key may no longer look at this run ({reason or 'forbidden'}): `openarena whoami` shows its limit."
+            )
+        if code == 404:
+            return Refused(
+                f"The platform has no run {self.run_id}: it was deleted, or the number is wrong. There is nothing to follow."
+            )
+        return self._stopped(
+            refusal(
+                code,
+                answer,
+                self.credentials.url,
+                got.get("Retry-After") if got else None,
+            )
+        )
+
+    def _result(self) -> dict:
+        url = self.credentials.url
+        read = f"Read it at {self.link}, or try {self.again} again later."
         try:
-            status, answer, got = self._send("GET", f"{path}/result", attempts=ATTEMPTS)
+            status, answer, got = self._send(
+                "GET", f"{self._path}/result", attempts=ATTEMPTS
+            )
         except signin.Unreachable as e:
             raise Refused(
-                f"{signin.plain(e)} The run is done; its result is at {self.link}"
+                f"The run is done, but its result could not be read: {unreachable(e, url)} {read}"
             ) from None
+        except signin.LoginError as e:
+            raise Refused(
+                f"The run is done, but its result could not be read: {signin.plain(e)} {read}"
+            ) from None
+        if status in TRANSIENT:
+            raise Refused(
+                f"The run is done, but its result could not be read: {_down(status, got, url)} {read}"
+            )
         if (
             status != 200
             or not isinstance(answer, dict)
             or "meta" not in answer
             or "rows" not in answer
         ):
-            raise self._refused(status, answer, got)
-        return _clean(answer)
+            said = (
+                str(self._refused(status, answer, got))
+                if status != 200
+                else f"{url} sent something that is not a result."
+            )
+            raise Refused(
+                f"The run is done, but its result could not be read: {said} {read}"
+            )
+        # As received: `--json` writes what the platform sent; the CLI cleans a value where it prints it.
+        return answer
 
     @staticmethod
     def _announce(state: dict, seen: dict, say) -> None:
