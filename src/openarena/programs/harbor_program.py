@@ -1093,8 +1093,13 @@ class HarborTask(Module):
         key = row_key(row, bool(self.spec.get("tasks")))
         while self._kept.get(key):
             if (kept := self._reuse(self._kept[key].pop(0))) is not None:
-                for spare in self._kept.pop(key):
-                    self._book_line(spare)  # the row answered again by a resume before ABC-258: its spend counts, not its answer
+                others = self._kept.pop(key)
+                for spare in others:
+                    if not spare.get("row"):
+                        self._book_line(spare)  # the row answered again by a resume before ABC-258: its spend counts, not its answer
+                # The other answers of a `repeat`'s identical rows share this key: each is kept for its own row.
+                if kept_rows := [x for x in others if x.get("row")]:
+                    self._kept[key] = kept_rows
                 self._report(kept)
                 return kept
         # A trial the provider rate-limited halves the run's slots and runs once more, at the back of the queue.

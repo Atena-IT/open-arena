@@ -2570,6 +2570,73 @@ def test_an_answer_recorded_before_rows_were_named_is_kept(monkeypatch, tmp_path
     assert harbor_program.legacy_row({"question": "x" * harbor_program.MAX_QUESTION}) is None
 
 
+def test_a_resumed_cell_with_repeat_gives_each_answered_row_its_own_trial(monkeypatch, tmp_path):
+    """ABC-340: `repeat` makes one task's rows identical, so they share a `row`; a resume must not run an answered one again."""
+    import asyncio
+
+    from openarena.programs import harbor_program
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    first = new_task()
+    for _ in range(3):
+        asyncio.run(first.call(_row(tmp_path, "a")))
+    assert len(runs) == 3
+    log_path = tmp_path / "work" / harbor_program.TRIALS_LOG
+    lines = [json.loads(x) for x in log_path.read_text().splitlines()]
+    assert len({x["row"] for x in lines}) == 1  # the three rows of one task share their key
+
+    again = new_task()
+    answers = [asyncio.run(again.call(_row(tmp_path, "a"))).get_json()["answer"] for _ in range(3)]
+    assert answers == ["hello"] * 3
+    assert len(runs) == 3  # no trial ran again
+    assert (again.rows_answered, again.rows_unanswered) == (3, 0)
+    assert again.language_model.inference_cumulated_cost == pytest.approx(0.03)
+    # A fourth row (`repeat` raised) has no kept trial left: it, and only it, runs.
+    assert asyncio.run(again.call(_row(tmp_path, "a"))).get_json()["answer"] == "hello"
+    assert len(runs) == 4
+
+
+def test_a_resumed_cell_with_repeat_runs_only_the_rows_a_cut_left_unanswered(monkeypatch, tmp_path):
+    import asyncio
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    first = new_task()
+    for _ in range(2):
+        asyncio.run(first.call(_row(tmp_path, "a")))
+    again = new_task()
+    for _ in range(3):
+        asyncio.run(again.call(_row(tmp_path, "a")))
+    assert len(runs) == 3  # the two answered rows were read back, the third ran
+    assert again.language_model.inference_cumulated_cost == pytest.approx(0.03)
+
+
+def test_lines_without_a_row_stay_spare_copies_of_the_one_row_they_answered(monkeypatch, tmp_path):
+    """Before `row` was recorded a task's answers could only be told apart by its task: one is kept, the others' spend counts."""
+    import asyncio
+
+    from openarena.programs import harbor_program
+
+    runs: list[str] = []
+    new_task = _resumable_task(monkeypatch, tmp_path, runs)
+    first = new_task()
+    for _ in range(3):
+        asyncio.run(first.call(_row(tmp_path, "a")))
+    log_path = tmp_path / "work" / harbor_program.TRIALS_LOG
+    old = [
+        {k: v for k, v in json.loads(x).items() if k != "row"}
+        for x in log_path.read_text().splitlines()
+        if '"started"' not in x
+    ]
+    log_path.write_text("".join(json.dumps(x) + "\n" for x in old))
+    again = new_task()
+    for _ in range(3):
+        asyncio.run(again.call(_row(tmp_path, "a")))
+    assert len(runs) == 3 + 2  # one row read back, the two others ran, as they did before
+    assert again.language_model.inference_cumulated_cost == pytest.approx(0.03 + 0.02)
+
+
 def test_a_line_a_crash_cut_short_is_not_glued_to_the_next(monkeypatch, tmp_path):
     import asyncio
 
