@@ -831,6 +831,17 @@ def _resume_grid(oracle):
     trials = list(oracle.trials.values())
     if not trials:
         return [], []  # fresh project, or `overwrite=True` just wiped it
+    # A trial of another search space (state an older engine left) is no cell: kt must not hand it back from its retry queue
+    # (it would take a pending cell's turn) nor count it against `max_trials` (it would leave that cell without a trial).
+    foreign = {t.trial_id for t in trials if t.hyperparameters.values.get("language_model") is None}
+    oracle._retry_queue[:] = [i for i in oracle._retry_queue if i not in foreign]
+    oracle.ongoing_trials = {k: t for k, t in oracle.ongoing_trials.items() if t.trial_id not in foreign}
+    oracle.max_trials += len(foreign)
+    trials = [t for t in trials if t.trial_id not in foreign]  # nor is it ordered with the real ones: `_compare` reads the model of both
+    # The saved space lists the models of the run that saved it: one added since is not in it, and `_compare` raises (ABC-358).
+    for hp in oracle.hyperparameters.space:
+        if hp.name == "language_model":
+            hp.values.extend(m for m in dict.fromkeys(t.hyperparameters.values.get("language_model") for t in trials) if m is not None and m not in hp.values)
     ordered = sorted(
         trials,
         key=functools.cmp_to_key(
@@ -1277,13 +1288,10 @@ async def run_sweep(
                 trial = tuner.oracle.create_trial(f"{tuner.tuner_id}/{n}")
                 if trial.status != trial_module.TrialStatus.RUNNING:
                     break
-                work.append(
-                    {
-                        "item": item,
-                        "trial": trial,
-                        "model": trial.hyperparameters.values["language_model"],
-                    }
-                )
+                # A retried trial from the queue may be one of another search space (as `_resume_grid` skips): no model, no cell.
+                if (model := trial.hyperparameters.values.get("language_model")) is None:
+                    continue
+                work.append({"item": item, "trial": trial, "model": model})
         work.sort(key=lambda c: (model_ids.index(c["model"]), prepared.index(c["item"])))
         # A Harbor run's trial slots, shared by its cells: its `batch_size`, else its evaluation's, else `HARBOR_TRIALS`.
         slots = Slots(batch_size or cfg.batch_size or HARBOR_TRIALS)
