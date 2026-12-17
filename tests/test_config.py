@@ -171,6 +171,12 @@ def test_a_run_is_one_kind_of_sweep_and_an_a2a_axis_names_agents():
     _refused("an embedding dataset cannot share a run", datasets={**_dataset(), "p": passages}, evaluation={"language_models": ["m"], "datasets": ["qa", "p"]})
 
 
+def test_a_run_refuses_a_model_or_a_dataset_named_twice():
+    """What `check` says of an evaluation is what loading the run says: one rule, on `EvaluationSpec`."""
+    _refused(r"`datasets:` lists 'qa' more than once", evaluation={"language_models": ["m"], "datasets": ["qa", "qa"]})
+    _refused(r"`language_models:` lists 'm' more than once", evaluation={"language_models": ["m", "m"], "datasets": ["qa"]})
+
+
 def test_an_openrouter_model_without_params_keeps_its_routing_as_a_judge():
     cfg = _config(
         models={"or": {"model": "openrouter/acme/judge"}},

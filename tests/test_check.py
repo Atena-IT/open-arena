@@ -594,3 +594,117 @@ def test_leaderboards_run_validates_the_saved_entry(configs, tmp_path):
     assert "the leaderboard 'bad' does not validate" in result.output
     assert "leaderboards.bad.shares" in result.output and "leaderboards.bad.budgets[0].op" in result.output
     assert "fix: set `op:` to one of" in result.output
+
+
+# -- check applies the rules the run applies (ABC-349) -----------------------------------------------------------------
+
+
+_ROW = {"type": "local", "config": {"path": "x.jsonl", "input_template": "{}"}, "reward": "exact"}
+_REGISTRIES = {
+    "models": {"m": {"model": "a/b"}, "vec": {"model": "ollama/nomic", "type": "embedding"}},
+    "rewards": {"exact": {"type": "exact_match"}},
+    "datasets": {
+        "qa": {**_ROW, "generator": {}},
+        "qb": {**_ROW, "generator": {}},
+        "bots": {**_ROW, "a2a": {}},
+        "passages": {**_ROW, "embedding": {"k": 1}},
+        "no-reward": {key: value for key, value in _ROW.items() if key != "reward"} | {"generator": {}},
+    },
+    "a2a_agents": {"bot": {"url": "http://agent.example/"}},
+}
+
+
+def _evaluation(**fields):
+    from openarena.config import check_registry
+
+    return check_registry("evaluations", {"e": {"language_models": ["m"], "datasets": ["qa"], **fields}}, registries=_REGISTRIES)
+
+
+def test_a_name_has_one_length_rule_for_check_and_the_run():
+    from pydantic import TypeAdapter
+
+    from openarena.config import check_registry
+    from openarena.config.entries import Name
+
+    for name, accepted in (("x" * 128, True), ("x" * 129, False), ("a\n", False)):
+        report = check_registry("models", {name: {"model": "a/b"}})
+        assert (not report.errors) is accepted, name
+        # The run refuses what `check` refuses: `Name` is the one rule.
+        try:
+            TypeAdapter(Name).validate_python(name)
+            assert accepted
+        except ValueError:
+            assert not accepted
+    assert check_registry("models", {b"abc": {"model": "a/b"}}).errors  # a key that is not text is not a name
+
+
+
+def test_an_evaluation_naming_a_dataset_or_a_model_twice_is_refused():
+    assert not _evaluation(datasets=["qa", "qb"], language_models=["m"]).errors
+    report = _evaluation(datasets=["qa", "qb", "qa"])
+    assert [(p.where, "`datasets:` lists 'qa' more than once" in p.message) for p in report.errors] == [("evaluations.e", True)]
+    assert "remove the repeats" in report.errors[0].fix
+    report = _evaluation(language_models=["m", "m"], datasets=["qa", "qa"])
+    assert "`language_models:` lists 'm' more than once; `datasets:` lists 'qa' more than once" in report.errors[0].message
+
+
+def test_an_evaluation_key_is_a_name_regression():
+    """Already true before ABC-349 (every registry's keys go through the name rule); kept so it stays true.
+
+    The run makes the key a folder name: `..` or a path never reaches it."""
+    from openarena.config import check_registry
+
+    for key in ("..", "../x", "a/b"):
+        report = check_registry("evaluations", {key: {"language_models": ["m"], "datasets": ["qa"]}}, registries=_REGISTRIES)
+        assert [p.where for p in report.errors] == [f"evaluations.{key}"], key
+
+
+@pytest.mark.parametrize(
+    ("fields", "message", "fix"),
+    [
+        ({"datasets": ["qa", "bots"]}, "cannot share a run", "split it in two evaluations"),
+        ({"datasets": ["qa", "passages"]}, "cannot share a run", "split it in two evaluations"),
+        ({"language_models": ["vec"]}, "this sweep needs", "list only models of the type the datasets need"),
+        ({"datasets": ["no-reward"]}, "has no `reward:`", "set `reward:` on that dataset"),
+    ],
+)
+def test_what_only_shows_validated_whole_says_how_to_fix_it(fields, message, fix):
+    (problem,) = _evaluation(**fields).errors
+    assert message in problem.message and problem.fix.startswith(fix)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"datasets": ["qa", "bots"]},
+        {"datasets": ["qa", "passages"]},
+        {"language_models": ["vec"]},
+        {"datasets": ["no-reward"]},
+    ],
+)
+def test_the_fix_of_a_whole_error_travels_with_the_error(overrides):
+    """The hint is set where the error is raised, so rewording the message cannot lose it."""
+    from pydantic import ValidationError
+
+    from openarena.config import Config
+    from openarena.config.check import gather
+    from openarena.config.errors import Invalid
+
+    entry = {"language_models": ["m"], "datasets": ["qa"], **overrides}
+    with pytest.raises(ValidationError) as caught:
+        Config.model_validate(gather({**_REGISTRIES, "evaluations": {"e": entry}}, "e"))
+    (error,) = [e for e in caught.value.errors() if not e["loc"] or e["loc"][0] == "evaluation"]
+    cause = error["ctx"]["error"]
+    assert isinstance(cause, Invalid) and cause.fix
+
+
+def test_the_rename_suggested_for_a_key_that_is_not_text_is_quoted():
+    """`1:` or a date is a number or a date to YAML: the suggestion is the quoted text, which reads as a name."""
+    import datetime
+
+    from openarena.config import check_registry
+
+    for key, quoted in ((1, '"1"'), (datetime.date(2026, 1, 5), '"2026-01-05"')):
+        (problem,) = check_registry("models", {key: {"model": "a/b"}}).errors
+        assert f"e.g. `{quoted}:`" in problem.fix
+        assert yaml.safe_load(f"{quoted}: x") == {quoted.strip('"'): "x"}

@@ -57,16 +57,13 @@ from openarena.config import (
     Config,
     flatten_dataset,
 )
-from openarena.config.entries import ENTRIES, HARBOR_TASKS, NAME_PATTERN, TOOL_SHAPE
+from openarena.config.entries import ENTRIES, HARBOR_TASKS, NAME_MAX_LENGTH, is_name
 from openarena.config.tags import lenient_tags
 from openarena.config.errors import Invalid
 from openarena.config.files import SECTIONS, expand, gather, load_yaml, references
 
 # What an unset `${NAME}` is checked as: a value most fields take (a string, a url).
 UNSET_PROBE = "https://unset.invalid"
-
-# The names the app accepts as keys.
-NAME = re.compile(NAME_PATTERN)
 
 # The fields each registry's entries may have: its model's.
 FIELDS: dict[str, set[str]] = {section: set(model.model_fields) for section, model in ENTRIES.items()}
@@ -225,18 +222,6 @@ def _validation_fix(err: dict, where: str) -> str | None:
         return f"write `{key}:` as a number"
     if kind in ("bool_type", "bool_parsing"):
         return f"write `{key}:` as true or false"
-    message = str(err.get("msg", ""))
-    if "mutually exclusive" in message:
-        return "keep one of those blocks: a dataset is answered one way (generator, agent, a2a, embedding, tools or harbor)"
-    if "tool_schemas" in message:
-        return (
-            f"list the functions under `tools:`:\ntools:\n  tool_schemas:\n    - {TOOL_SHAPE}\n"
-            "or render them from the row in `config:`:\n  tools_template: '{{ tools | tojson }}'"
-        )
-    if "mcp_servers" in message:
-        return "name the servers the agent calls, from mcp_servers.yaml:\nagent:\n  mcp_servers: [<a mcp_servers key>]"
-    if "cannot set" in message:
-        return "take those keys out of `config:`; `type:` and `direction:` sit beside `config:`, not in it"
     return None
 
 
@@ -667,17 +652,6 @@ def _datasets(ctx: _Context, name: str, entry: dict, where: str) -> None:
                 ctx.report.error(f"{where}.harbor.{key}", message, f"remove `{key}:` from {where}.harbor; {fix}")
 
 
-def _whole_fix(message: str) -> str | None:
-    """How to fix what only shows when an evaluation is validated with everything it names."""
-    if "cannot share a run" in message:
-        return "split it in two evaluations: one for the datasets of that kind, one for the others"
-    if "this sweep needs" in message:
-        return "list only models of the type the datasets need in `language_models:`, or move the others to their own evaluation"
-    if "has no `reward:`" in message:
-        return "set `reward:` on that dataset (a rewards key), or leave it out of this evaluation"
-    return None
-
-
 def _evaluations(ctx: _Context, name: str, entry: dict, where: str) -> None:
     before = len(ctx.report.errors)
     evaluation = _validate(ctx, "evaluations", entry, where)
@@ -711,8 +685,8 @@ def _evaluations(ctx: _Context, name: str, entry: dict, where: str) -> None:
         for err in e.errors():
             # Problems of the entries it names are theirs, reported by their own registry's check.
             if not err["loc"] or err["loc"][0] == "evaluation":
-                message = _sentence(err["msg"])
-                ctx.report.error(where, message, _whole_fix(message))
+                cause = (err.get("ctx") or {}).get("error")
+                ctx.report.error(where, _sentence(err["msg"]), cause.fix if isinstance(cause, Invalid) else None)
             elif not any(p.level == "warning" and p.where == where for p in ctx.report.problems):
                 section = err["loc"][0]
                 fix = (
@@ -871,11 +845,13 @@ def _check_entries(
     for name, entry in entries.items():
         where = f"{section}.{name}"
         report.names.append(str(name))
-        if not isinstance(name, str) or not NAME.match(name):
-            fixed = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(name)).strip("-_.") or "entry"
+        if not is_name(name):
+            fixed = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(name))[:NAME_MAX_LENGTH].strip("-_.") or "entry"
+            if not isinstance(name, str):
+                fixed = f'"{fixed}"'  # quoted, or YAML reads it as the number or the date again
             report.error(
                 where,
-                "a name starts with a letter or a digit, then letters, digits, `_`, `.` or `-`",
+                f"a name starts with a letter or a digit, then letters, digits, `_`, `.` or `-`, and has at most {NAME_MAX_LENGTH} characters",
                 f"rename it, e.g. `{fixed}:`, and update what refers to it",
             )
         if entry is None:
