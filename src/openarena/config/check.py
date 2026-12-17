@@ -35,6 +35,7 @@ are not reached, only what the file says of them.
 from __future__ import annotations
 
 import difflib
+import functools
 import inspect
 import os
 import re
@@ -48,6 +49,8 @@ from pydantic import ValidationError
 
 from openarena.config import (
     A_MODEL,
+    engine_skipped,
+    without_engine as without_engine,
     KIND_BLOCKS,
     MODEL_KWARGS,
     MODEL_LIST_KWARGS,
@@ -408,10 +411,36 @@ def _extra_fix(section: str, entry: dict, loc: tuple, where: str) -> str:
     return f"remove `{key}:` from {_parent(where)}, or check its spelling"
 
 
+# Modules the engine's framework imports that Windows does not have.
+UNIX_ONLY_MODULES = {"resource", "fcntl", "termios", "pwd", "grp"}
+
+
+def engine_catalogs():
+    """The engine's rewards module and its dataset providers, or None when they are not to be loaded or cannot be.
+
+    Inside `without_engine()`, or when the engine's framework imports a Unix-only module (Windows), there is no catalog:
+    an entry's reward type, a reward's settings and a provider's settings go unchecked, and the rest of the check runs.
+    """
+    return None if engine_skipped() else _load_catalogs()
+
+
+@functools.cache
+def _load_catalogs():
+    try:
+        from openarena import rewards
+        from openarena.datasets import _DATASET_TYPES
+    except ModuleNotFoundError as e:
+        if e.name not in UNIX_ONLY_MODULES:  # any other missing module is a broken install, not a system limit
+            raise
+        return None
+    return rewards, _DATASET_TYPES
+
+
 def _reward_extra_fix(entry: dict, key: str) -> str | None:
     """How to fix a constructor kwarg written beside `type:` rather than in `config:`; None for any other key."""
-    from openarena import rewards
-
+    if engine_catalogs() is None:
+        return None
+    rewards = engine_catalogs()[0]
     type_ = entry.get("type")
     if type_ not in rewards._REWARD_TYPES:
         return None
@@ -423,9 +452,10 @@ def _reward_extra_fix(entry: dict, key: str) -> str | None:
 
 
 def _reward_type(ctx: _Context, type_: str, where: str) -> bool:
-    """Whether `type_` is a registered reward."""
-    from openarena import rewards
-
+    """Whether `type_` is a registered reward; False, unsaid, when there is no catalog to ask (see `engine_catalogs`)."""
+    if engine_catalogs() is None:
+        return False
+    rewards = engine_catalogs()[0]
     if type_ not in rewards._REWARD_TYPES:
         ctx.report.error(where, f"unknown reward {type_!r}", _replace_value(type_, rewards._REWARD_TYPES, "rewards"))
         return False
@@ -434,8 +464,7 @@ def _reward_type(ctx: _Context, type_: str, where: str) -> bool:
 
 def _accepted(type_: str) -> set[str]:
     """The `config` keys the registered reward `type_` takes: the catalog's, less `reduction` when its constructor has none."""
-    from openarena import rewards
-
+    rewards = engine_catalogs()[0]
     allowed = rewards.accepted_kwargs(type_)
     if "reduction" not in inspect.signature(rewards._REWARD_TYPES[type_].__init__).parameters:
         allowed = allowed - {"reduction"}
@@ -558,11 +587,12 @@ _PROVIDER_PLACEHOLDERS = {"project": "<project name>", "dataset_name": "<dataset
 
 def _provider(ctx: _Context, entry: dict, where: str) -> None:
     """The provider is registered, and `config` gives it the settings it needs and only those it takes."""
-    from openarena.datasets import _DATASET_TYPES
-
+    if engine_catalogs() is None:
+        return
+    providers = engine_catalogs()[1]
     type_ = entry.get("type")
-    if type_ not in _DATASET_TYPES:
-        ctx.report.error(f"{where}.type", f"unknown provider {type_!r}", _replace_value(type_, _DATASET_TYPES, "providers"))
+    if type_ not in providers:
+        ctx.report.error(f"{where}.type", f"unknown provider {type_!r}", _replace_value(type_, providers, "providers"))
         return
     try:
         flat = flatten_dataset(entry)
@@ -570,7 +600,7 @@ def _provider(ctx: _Context, entry: dict, where: str) -> None:
         return
     settings = {k: v for k, v in flat.items() if k not in _ARENA_KEYS}
     at = f"{where}.config"
-    params = inspect.signature(_DATASET_TYPES[type_].__init__).parameters
+    params = inspect.signature(providers[type_].__init__).parameters
     takes_any = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
     named = {k: p for k, p in params.items() if k != "self" and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL)}
     offered = sorted(set(named) - _TEMPLATE_KEYS)

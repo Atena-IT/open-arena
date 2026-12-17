@@ -732,7 +732,8 @@ line per addition (`+`), change (`~`, with the fields it sends) and deletion (`-
   MCP servers, A2A agents, environments, datasets, evaluations, leaderboards); deletions go the other way round.
 - The engine's `check` is a pre-flight **only for the entries the push would send**: an error in one is printed and
   nothing is pushed, while an entry the platform already holds as it is, even one `check` dislikes, does not block the
-  rest. The platform checks again and has the last word.
+  rest. The pre-flight does not load the engine's framework (it would take a minute, and it cannot load on Windows), so
+  it leaves the reward types and the dataset providers' settings to the platform, which checks them and has the last word.
 - A refusal is said per entry, with the platform's own reason. A refusal for a missing permission names it (`You need
   models.write in default`) and the rest of that registry is skipped, the other registries still go; other refusals
   (a name taken meanwhile, a value the platform rejects) skip only that entry. If the platform cannot be reached

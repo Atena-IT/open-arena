@@ -544,19 +544,19 @@ def test_a_platform_that_drops_the_connection_stops_the_push_and_says_what_is_le
 
 
 def test_check_errors_stop_only_entries_the_push_would_send(platform, pulled):
-    # an entry the platform holds that the engine's check refuses is not sent, so it does not block the rest
-    entries = platform.entries("rewards")
-    entries["odd"] = {"type": "agent_as_judge", "config": {}}
+    # an entry the platform holds that the check refuses is not sent, so it does not block the rest
+    entries = platform.entries("models")
+    entries["bad name"] = {"model": "openai/odd"}  # a name with a space is an error
     out = invoke("pull", str(pulled), "--force")
     assert out.exit_code == 0
     edit(pulled, "models", lambda m: m.update(fresh={"model": "openai/fresh"}))
     assert invoke("push", str(pulled), "--yes").exit_code == 0
-    edit(pulled, "rewards", lambda r: r["odd"].update(description="x"))
+    edit(pulled, "models", lambda m: m["bad name"].update(description="x"))
     out = invoke("push", str(pulled), "--yes")
     assert (
         out.exit_code == 1
         and "nothing was pushed" in out.output
-        and "rewards.odd" in out.output
+        and "models.bad name" in out.output
     )
 
 
@@ -588,3 +588,95 @@ def test_hostile_names_are_printed_as_text(platform, pulled):
     edit(pulled, "models", lambda m: m.update({"x[red]y": {"model": "openai/x"}}))
     out = invoke("push", str(pulled), "--dry-run")
     assert "x[red]y" in out.output and "\x1b" not in out.output
+
+
+def _no_engine(monkeypatch):
+    """What Windows has: the engine's reward and provider catalogs cannot load."""
+    from openarena.config import check
+
+    monkeypatch.setattr(check, "engine_catalogs", lambda: None)
+
+
+def test_push_leaves_the_reward_check_to_the_platform_and_says_so(platform, pulled):
+    edit(pulled, "rewards", lambda entries: entries.update({"odd": {"type": "no_such_reward", "direction": "max"}}))
+    assert "unknown reward" in invoke("check", str(pulled)).output  # `check` loads the engine, where this is an error
+    out = invoke("push", str(pulled), "--dry-run")
+    assert out.exit_code == 0, out.output
+    assert "Traceback" not in out.output and "rewards.odd" in out.output
+    assert "Reward types and dataset providers are checked by the platform" in out.output
+    assert not platform.writes()
+
+
+def test_check_without_the_engine_runs_the_rest_and_says_what_it_skipped(platform, pulled, monkeypatch):
+    _no_engine(monkeypatch)
+    out = invoke("check", str(pulled))
+    assert out.exit_code == 0, out.output
+    assert "Reward types and dataset providers were not checked" in out.output
+
+
+def test_a_machine_with_no_resource_module_still_checks_and_pushes_a_rewards_file(tmp_path):
+    """The real thing: `resource` is not there, so the synalinks import fails (its submodules may linger), and a rewards entry is still read."""
+    import subprocess
+    import sys
+
+    assert invoke("init", str(tmp_path / "ws")).exit_code == 0
+    code = (
+        "import sys\n"
+        "sys.modules['resource'] = None\n"
+        "from pathlib import Path\n"
+        "from openarena.config.check import check_folder, engine_catalogs\n"
+        "reports = check_folder(Path(sys.argv[1]))\n"
+        "assert engine_catalogs() is None\n"
+        "assert any(r.section == 'rewards' for r in reports), reports\n"
+        "assert not [p for r in reports for p in r.errors], reports\n"
+        "assert 'synalinks' not in sys.modules\n"
+        "print('checked', len(reports))\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path / "ws" / "configs")], capture_output=True, text=True)
+    assert done.returncode == 0 and "checked" in done.stdout, done.stderr
+
+
+def test_pull_and_push_load_neither_mlflow_nor_the_engine(platform, pulled, tmp_path):
+    """They only talk to a platform: loading the framework costs a minute (and mlflow's hint line) for nothing."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys\n"
+        "from click.testing import CliRunner\n"
+        "from openarena.cli.main import cli\n"
+        "for args in (['pull', sys.argv[1]], ['push', sys.argv[2], '--dry-run']):\n"
+        "    out = CliRunner().invoke(cli, args)\n"
+        "    assert out.exit_code == 0, out.output\n"
+        "loaded = [m for m in ('mlflow', 'synalinks', 'litellm', 'harbor', 'openarena.rewards', 'openarena.datasets') if m in sys.modules]\n"
+        "assert not loaded, loaded\n"
+        "print('ok')\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path / "again"), str(pulled)], capture_output=True, text=True
+    )
+    assert done.returncode == 0 and "ok" in done.stdout, done.stdout + done.stderr
+
+
+def test_a_command_that_needs_the_engine_says_so_when_it_cannot_load(tmp_path, monkeypatch):
+    from openarena.config import check
+
+    def cannot(_):
+        raise ModuleNotFoundError("No module named 'resource'", name="resource")
+
+    monkeypatch.setattr(check, "check_folder", cannot)
+    (tmp_path / "models.yaml").write_text("models: {}\n")
+    out = invoke("check", str(tmp_path))
+    assert out.exit_code == 1 and "Traceback" not in out.output
+    assert "Unix-only module `resource`" in out.output and "WSL2" in out.output
+
+
+def test_any_other_missing_module_is_still_a_bug_not_a_message(tmp_path, monkeypatch):
+    from openarena.config import check
+
+    def cannot(_):
+        raise ModuleNotFoundError("No module named 'nothing'", name="nothing")
+
+    monkeypatch.setattr(check, "check_folder", cannot)
+    (tmp_path / "models.yaml").write_text("models: {}\n")
+    assert isinstance(invoke("check", str(tmp_path)).exception, ModuleNotFoundError)
