@@ -105,7 +105,7 @@ def test_a_sample_keeps_the_kind_and_size_of_an_inlined_file_not_its_bytes(tmp_p
 
     program = SimpleNamespace(compute_metrics=inner, _compile_metrics=SimpleNamespace(built=True))
     _tee_samples(program, rows.append, limit=10)
-    asyncio.run(program.compute_metrics(x, None, None))
+    asyncio.run(program.compute_metrics(x, None, x))  # a program that returns its inputs: the output echoes them
 
     [row] = rows
     assert row["input"]["messages"][0]["content"] == [
@@ -114,5 +114,6 @@ def test_a_sample_keeps_the_kind_and_size_of_an_inlined_file_not_its_bytes(tmp_p
         {"type": "input_audio", "input_audio": {"data": f"<audio/flac, {len(flac)} bytes>", "format": "flac"}},
         {"type": "image_url", "image_url": {"url": "https://example.com/a.png"}},
     ]
+    assert row["output"] == row["input"]
     assert base64.b64encode(png).decode() not in json.dumps(row)
     assert base64.b64encode(png).decode() in json.dumps(x[0].get_json())

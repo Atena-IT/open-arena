@@ -320,6 +320,18 @@ def test_a_file_swapped_for_a_link_after_the_check_is_not_followed(tmp_path, mon
         _folder_part(tmp_path, "media/ok.png")
 
 
+def test_a_directory_named_as_media_is_refused_by_name_and_its_descriptor_is_closed(tmp_path, monkeypatch):
+    (tmp_path / "ds" / "media" / "dir.png").mkdir(parents=True)
+    opened = []
+    open_ = os.open
+    monkeypatch.setattr(os, "open", lambda *a, **k: opened.append(open_(*a, **k)) or opened[-1])
+    with pytest.raises(ValueError, match=r"dir\.png.* is not a file"):
+        _folder_part(tmp_path, "media/dir.png")
+    [fd] = opened
+    with pytest.raises(OSError):
+        os.fstat(fd)  # closed
+
+
 def test_a_media_file_over_the_size_limit_is_refused_before_it_is_read(tmp_path):
     from openarena.datasets.dataset import MAX_MEDIA_BYTES
 

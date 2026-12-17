@@ -630,7 +630,7 @@ def _tee_samples(program, sink, *, limit):
                         "target": _as_json(y[i])
                         if y is not None and i < len(y)
                         else None,
-                        "output": output,
+                        "output": _sample_input(output),  # a program that returns its inputs echoes the bytes
                         "reward": float(reward) if isinstance(reward, (int, float)) else None,
                     }
                 )

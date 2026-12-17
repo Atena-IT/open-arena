@@ -6,6 +6,7 @@ import json as _json
 import mimetypes
 import os
 import re
+import stat
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -22,7 +23,7 @@ _IMAGE_MAGIC = ((b"\x89PNG", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"G
 _URL = re.compile(r"(https?|data):")
 # The most a local image or audio file may weigh. It goes into the message as base64 (a third larger), for every row of
 # a batch: 20 MB is what OpenAI takes for an image and Gemini for a whole inline request; Anthropic's image limit is lower,
-# and its provider says so. A larger file is a URL, which the provider fetches itself.
+# and its provider says so. A URL is not read here, and the framework downloads one whole, with no limit.
 MAX_MEDIA_BYTES = 20 * 1024 * 1024
 
 
@@ -52,11 +53,18 @@ def _media(context, value) -> tuple[bytes | None, str]:
         raise ValueError(f"{value!r} is outside the dataset's folder {folder}; an image or audio file is read only from inside it")
     # shortcut: O_NOFOLLOW (refuse a link at the last part of the path) is not on Windows, where only the single resolution guards.
     fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"{value!r} ({path}) is not a file")
+    except BaseException:
+        os.close(fd)
+        raise
     with os.fdopen(fd, "rb") as file:
-        size = os.fstat(file.fileno()).st_size
+        size = info.st_size
         raw = file.read(MAX_MEDIA_BYTES + 1) if size <= MAX_MEDIA_BYTES else b""
     if size > MAX_MEDIA_BYTES or len(raw) > MAX_MEDIA_BYTES:
-        raise ValueError(f"{value!r} ({path}) is {max(size, len(raw)):,} bytes, over the {MAX_MEDIA_BYTES:,}-byte limit for an image or audio file read into a message; use a URL or a smaller file")
+        raise ValueError(f"{value!r} ({path}) is {max(size, len(raw)):,} bytes, over the {MAX_MEDIA_BYTES:,}-byte limit for an image or audio file read into a message; use a smaller file")
     return raw, path
 
 
