@@ -1485,9 +1485,14 @@ def login_command(url: str | None, name: str | None, scope: str, no_browser: boo
         started = signin.start(url, name or f"openarena on {socket.gethostname()}", scope)
         code = started["user_code"]
         link = f"{url}/device?code={quote(code)}"
-        console.print(f"Open [bold]{escape(link)}[/] and type the code [bold cyan]{escape(code)}[/].")
-        if not no_browser:
-            webbrowser.open(link)
+        # The code first, alone on its line, so it is read before the browser covers the terminal.
+        console.print()
+        console.print(f"    [bold cyan reverse] {escape(code)} [/]")
+        console.print()
+        opened = False if no_browser else webbrowser.open(link)
+        if not opened:  # asked not to, or no browser to open: the link is the way in
+            console.print(f"Open [bold]{escape(link)}[/]", soft_wrap=True)
+        console.print("Check that your browser shows the same code, then approve.")
         console.print("Waiting for your approval (Ctrl-C to stop)...")
         token = signin.wait(url, started)
     except signin.LoginError as e:

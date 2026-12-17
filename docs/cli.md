@@ -798,10 +798,11 @@ openarena workspaces                              # the organisation's workspace
 | `OPENARENA_WORKSPACE` | the workspace commands on the platform use, instead of the one `login --workspace` kept (`--workspace` wins over both) |
 | `OPENARENA_API_KEY` | the API key `whoami` uses instead of the saved sign-in, for CI, with `OPENARENA_URL` or else the saved address |
 
-**`openarena login`** asks the platform for a code, prints it with the address to
-open (`<url>/device?code=BCDF-GHJK`) and opens that page in your browser. You
+**`openarena login`** asks the platform for a code and prints it alone on its own line, then `Check that your
+browser shows the same code, then approve.`, and opens `<url>/device?code=BCDF-GHJK` in your browser (with
+`--no-browser`, or when no browser can be opened, it prints that address instead). You
 sign in there, if you are not, read which organisation the terminal would act
-in, type the code your terminal shows to confirm it is yours, and approve. The terminal, waiting meanwhile, is handed an API key and
+in, check the code is the one your terminal shows, and approve. The terminal, waiting meanwhile, is handed an API key and
 keeps it in your system keyring (macOS Keychain, Windows Credential Manager, the Secret Service on Linux); the
 address, the expiry and who you are go in `credentials.json` under your user config folder, readable by you
 only. With no keyring (a server with no desktop session, say) the API key goes in that file too, readable by you
