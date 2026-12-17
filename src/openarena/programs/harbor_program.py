@@ -244,6 +244,9 @@ def docker_is_snap() -> bool:
     return bool(found) and (found.startswith("/snap/") or os.path.realpath(found).startswith("/snap/") or os.path.realpath(found).endswith("/usr/bin/snap"))
 
 
+_tempdir_set = False
+
+
 def work_root(default: Path, name: str | None = None) -> Path:
     """Where Harbor's task folders and trials go: `ARENA_HARBOR_WORKDIR`, else `default`, unless a snap Docker (trials on provider `name`) cannot reach it.
 
@@ -260,7 +263,10 @@ def work_root(default: Path, name: str | None = None) -> Path:
         return Path(default)
     tmp = root / "tmp"
     tmp.mkdir(parents=True, exist_ok=True)
-    tempfile.tempdir = str(tmp)  # Harbor writes its compose files with `tempfile`; Docker must read them.
+    global _tempdir_set
+    if not _tempdir_set:  # once per process: `tempfile.tempdir` is the process's, not one run's
+        tempfile.tempdir = str(tmp)  # Harbor writes its compose files with `tempfile`; Docker must read them.
+        _tempdir_set = True
     return root / hashlib.sha1(str(Path(default).resolve()).encode()).hexdigest()[:10]
 
 

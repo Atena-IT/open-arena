@@ -194,11 +194,13 @@ def test_an_openrouter_default_model_is_kept_on_disk_as_its_id_and_routed(tmp_pa
     config["models"]["or"] = {"model": "openrouter/acme/judge"}
     config["evaluation"]["default_language_model"] = "or"
     path.write_text(yaml.safe_dump(config))
-    asyncio.run(run_sweep(str(path), state_dir=tmp_path / "state"))
+    during = []
+    on_event = lambda e: e["event"] == "sweep_start" and during.append(synalinks.default_language_model().default_kwargs)  # noqa: E731
+    asyncio.run(run_sweep(str(path), state_dir=tmp_path / "state", on_event=on_event))
     # Persisted as the id it is, as the framework does for any id, not erased.
     assert json.loads((home / "synalinks.json").read_text())["language_model"] == "openrouter/acme/judge"
-    # And the model a judge falls back to carries the routing every OpenRouter call needs.
-    assert synalinks.default_language_model().default_kwargs["provider"] == {"require_parameters": True}
+    # And the model a judge falls back to, while the run lasts, carries the routing every OpenRouter call needs.
+    assert during[0]["provider"] == {"require_parameters": True}
 
 
 def test_a_sweep_records_each_billed_call_for_its_entry(tmp_path, monkeypatch):
