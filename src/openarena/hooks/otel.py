@@ -591,7 +591,8 @@ class OtelHook(synalinks.hooks.Hook):
             # `exception` is the message, which may be empty.
             error = exception if exception is not None else (usage or {}).get("error")
             if error is not None:
-                span.set_status(Status(StatusCode.ERROR, str(error)))
+                # The message is content too: a provider's 401 repeats the key it refused. Masked with content tracing off as well.
+                span.set_status(Status(StatusCode.ERROR, masking.mask(str(error), secrets)))
                 # synalinks hands a hook the message, not the exception's class.
                 span.set_attribute("error.type", "_OTHER")
             elif content and (own := OWN_OUTPUTS.get(call_id)) is not None:

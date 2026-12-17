@@ -357,6 +357,7 @@ def test_ctrl_c_stops_following_not_the_run(platform, monkeypatch):
             ["You may not run evaluations.", "openarena login --scope full"],
         ),
         ((404, {"detail": "Not Found"}), ["Remote runs are off on"]),
+        ((405, {"detail": "Method Not Allowed"}), ["Remote runs are off on"]),
         (
             (
                 404,

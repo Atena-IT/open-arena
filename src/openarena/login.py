@@ -40,6 +40,8 @@ import click
 
 ENV_URL = "OPENARENA_URL"
 ENV_API_KEY = "OPENARENA_API_KEY"
+# The platform `login` goes to when it is told no other: the hosted one. `--url` or `OPENARENA_URL` names another.
+DEFAULT_URL = "https://atena-open-arena.com"
 ENV_WORKSPACE = "OPENARENA_WORKSPACE"
 # The workspace a call is for, within the organisation of the API key: the platform reads it from this header, and a
 # call without it is for `default`.

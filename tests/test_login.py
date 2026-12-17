@@ -290,6 +290,32 @@ def test_the_sentence_is_printed_before_the_browser_opens(platform, monkeypatch)
     assert seen == [True]
 
 
+@pytest.mark.parametrize(
+    ("args", "env", "expected"),
+    [
+        ([], None, login.DEFAULT_URL),
+        ([], "https://env.example.com", "https://env.example.com"),
+        (["--url", "https://flag.example.com"], "https://env.example.com", "https://flag.example.com"),
+    ],
+)
+def test_login_goes_to_the_hosted_platform_unless_told_another(monkeypatch, args, env, expected):
+    # The last sign-in was to staging: it is not what `login` reuses, and nothing is asked.
+    last = login.Credentials(url="https://staging.atena-openarena.com", token="not-a-real-token")
+    monkeypatch.setattr(login, "load", lambda: last)
+    if env:
+        monkeypatch.setenv(login.ENV_URL, env)
+    asked = []
+
+    def stop(url, *_):
+        asked.append(url)
+        raise login.LoginError("stop here")
+
+    monkeypatch.setattr(login, "start", stop)
+    result = CliRunner().invoke(cli, ["login", *args], input="")
+    assert asked == [expected] and "stop here" in result.output
+    assert "address" not in result.output  # no prompt for one
+
+
 def test_a_login_over_a_looser_file_ends_up_private(platform):
     url, _ = platform
     path = login.credentials_path()

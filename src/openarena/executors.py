@@ -84,7 +84,7 @@ class LocalExecutor:
             if source.is_dir():
                 shutil.copytree(source, copy)
         # A `harbor_tasks` dataset's task folders, read from its `path` relative to the config, as the app copies them.
-        for dataset in (resolved.get("datasets") or {}).values():
+        for dataset_name, dataset in (resolved.get("datasets") or {}).items():
             tasks = (
                 (dataset.get("config") or {}).get("path")
                 if dataset.get("type") == "harbor_tasks"
@@ -92,6 +92,12 @@ class LocalExecutor:
             )
             if tasks and not Path(tasks).is_absolute():
                 source, copy = configs.parent / tasks, run_dir / tasks
+                # The copy is deleted first: a `..` must not make that the run's own state, or another run's.
+                if run_dir.resolve() not in copy.resolve().parents:
+                    raise Refused(
+                        f"dataset {dataset_name!r}: `path: {tasks}` leaves the run folder when copied. "
+                        "Use a path inside the project, such as `tasks/my-dataset`, or an absolute path."
+                    )
                 shutil.rmtree(copy, ignore_errors=True)
                 if source.is_dir():
                     shutil.copytree(source, copy)
