@@ -4,43 +4,82 @@ This tutorial takes you from a fresh terminal to a run on an Open Arena platform
 workspace, look at what is there, run an evaluation, read its results, and keep a configs folder in sync with the
 platform. The [CLI reference](cli.md) lists every option; this page shows the path through them, in order.
 
+Where your operating system changes a step, the step has a tab for **macOS**, **Linux** and **Windows**. Pick yours
+once: every tab on the page follows.
+
 An Open Arena platform is the arena app a team runs: the engine behind a web app, with members, permissions and
 leaderboards. `openarena` talks to it with an API key that acts as you.
 
 !!! note "What the outputs below are"
     Every output on this page is real. It was captured against a platform running on one machine, with test data
     and no sign-in, so the address reads `http://localhost:3001`, the person is `Local user` and the organisation is
-    `local`. On your platform you see its address, your name and your organisation.
+    `local`. On your platform you see its address, your name and your organisation. The Windows outputs come from
+    PowerShell, the Linux ones from Ubuntu; macOS runs the same code as Linux, so its tabs show the same output.
 
 ## 1. Install
 
 openarena is a Python package. Install it with [uv](https://docs.astral.sh/uv/), which also fetches the Python it
-needs. The platform commands are newer than the release on PyPI, so install from GitHub until the next release:
+needs. The platform commands are newer than the release on PyPI, so install from GitHub until the next release.
 
-```shell
-uv tool install git+https://github.com/Atena-IT/open-arena
-openarena --help
-```
+=== "macOS"
+
+    In Terminal, install uv, then open a new terminal so that `uv` is on your `PATH`:
+
+    ```shell
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    ```
+
+    Then openarena:
+
+    ```shell
+    uv tool install git+https://github.com/Atena-IT/open-arena
+    openarena --help
+    ```
+
+    Every command on this page runs here, local runs included.
+
+=== "Linux"
+
+    In a terminal, install uv, then open a new terminal so that `uv` is on your `PATH`:
+
+    ```shell
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    ```
+
+    Then openarena:
+
+    ```shell
+    uv tool install git+https://github.com/Atena-IT/open-arena
+    openarena --help
+    ```
+
+    Every command on this page runs here, local runs included.
+
+=== "Windows"
+
+    In PowerShell, install uv, then open a new PowerShell window so that `uv` is on your `PATH`:
+
+    ```powershell
+    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+    ```
+
+    Then openarena:
+
+    ```powershell
+    uv tool install git+https://github.com/Atena-IT/open-arena
+    openarena --help
+    ```
+
+    Every command on this page runs in PowerShell. `check` runs too, without the reward types and the dataset
+    providers' settings (the platform checks them when you `push`). What runs a configs folder on this machine
+    (`evaluations run` without `--remote`, `leaderboards run`) needs WSL2, the Linux that Windows ships, since the
+    engine uses Unix-only Python modules: [the quickstart](index.md#1-install) has the steps, and the **Linux** tab
+    is yours inside WSL2.
+
+    A sign-in belongs to the shell it was made in. Signing in from WSL2 does not sign in PowerShell, nor the other
+    way round: run `openarena login` in each.
 
 To update it later, run `uv tool install --reinstall git+https://github.com/Atena-IT/open-arena`.
-
-### On Windows
-
-The commands that only talk to a platform run natively in PowerShell: `login`, `whoami`, `logout`, `workspaces`,
-`keys`, `<registry> list --remote`, `runs`, `leaderboards show`, `evaluations run NAME --remote`, `pull` and `push`.
-Install
-uv in PowerShell, then openarena as above:
-
-```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-uv tool install git+https://github.com/Atena-IT/open-arena
-```
-
-What reads or runs a configs folder on this machine needs WSL2, the Linux that Windows ships: `check`,
-`evaluations run` without `--remote` and `leaderboards run`. The engine they build on uses Unix-only Python modules. [The quickstart](index.md#1-install) has the WSL2 steps.
-
-A sign-in belongs to the shell it was made in. Signing in from WSL2 does not sign in PowerShell, nor the other way
-round: run `openarena login` in each.
 
 ## 2. Sign in
 
@@ -90,10 +129,34 @@ The API key is in the system keyring; `openarena logout` revokes it.
 The API key has no limit of its own: it may do whatever you may.
 ```
 
-The key is kept in your system keyring: the Windows Credential Manager, the macOS Keychain, or the Secret Service on
-Linux. The address, the expiry and who you are go in `credentials.json` in your user config folder
-(`%APPDATA%\openarena\` on Windows). With no keyring, a server with no desktop session for instance, the key goes
-in that file too, readable by you only, and `login` says so.
+Where the sign-in is kept:
+
+=== "macOS"
+
+    The key is in the macOS Keychain. The address, the expiry and who you are are in
+    `~/Library/Application Support/openarena/credentials.json`, readable by you only.
+
+=== "Linux"
+
+    The key is in the Secret Service (GNOME Keyring or KWallet) when your desktop runs one. The address, the expiry
+    and who you are are in `~/.config/openarena/credentials.json` (`$XDG_CONFIG_HOME/openarena/` when that is
+    set), readable by you only.
+
+    With no keyring (a server with no desktop session, WSL2, a container), the key goes in that file too, and `login`
+    says so in place of the keyring line:
+
+    ```text
+    No system keyring is available, so the API key is saved in /home/me/.config/openarena/credentials.json (readable by you only).
+    Signed in to http://localhost:3001 as Local user in local.
+    The API key is in /home/me/.config/openarena/credentials.json; `openarena
+    logout` revokes it.
+    The API key has no limit of its own: it may do whatever you may.
+    ```
+
+=== "Windows"
+
+    The key is in the Windows Credential Manager. The address, the expiry and who you are are in
+    `%APPDATA%\openarena\credentials.json`. With no keyring the key goes in that file too, and `login` says so.
 
 The code lives ten minutes. Press Ctrl-C to stop waiting. In a shell with no browser (over SSH, say), add
 `--no-browser`: the terminal prints the address to open on any device instead.
@@ -107,8 +170,9 @@ openarena whoami
 ```text
 Local user (no email) in local on http://localhost:3001
 The API key has no limit of its own: it may do whatever you may.
-Commands use workspace default (none chosen). `openarena workspaces` lists them.
-The API key expires 2027-01-16T11:24:33.687868Z.
+Commands use workspace default (none chosen). `openarena workspaces` lists
+them.
+The API key expires 2027-01-16T12:38:12.589183Z.
 ```
 
 !!! tip "In CI"
@@ -140,16 +204,37 @@ Commands use default (→). Choose another with --workspace, OPENARENA_WORKSPACE
 | how | lasts | example |
 |---|---|---|
 | `--workspace NAME` | one command | `openarena models list --remote --workspace research` |
-| `OPENARENA_WORKSPACE` | the shell session | `export OPENARENA_WORKSPACE=research` (PowerShell: `$env:OPENARENA_WORKSPACE = "research"`) |
+| `OPENARENA_WORKSPACE` | the shell session | see below |
 | `openarena login --workspace NAME` | the sign-in, kept with it | `openarena login --workspace research` |
+
+To set the variable for the shell you are in:
+
+=== "macOS"
+
+    ```shell
+    export OPENARENA_WORKSPACE=research
+    ```
+
+=== "Linux"
+
+    ```shell
+    export OPENARENA_WORKSPACE=research
+    ```
+
+=== "Windows"
+
+    ```powershell
+    $env:OPENARENA_WORKSPACE = "research"
+    ```
 
 `openarena whoami` says which one is in use, and why:
 
 ```text
 Local user (no email) in local on http://localhost:3001
 The API key has no limit of its own: it may do whatever you may.
-Commands use workspace research (from OPENARENA_WORKSPACE). `openarena workspaces` lists them.
-The API key expires 2027-01-16T11:24:33.687868Z.
+Commands use workspace research (from OPENARENA_WORKSPACE). `openarena
+workspaces` lists them.
+The API key expires 2027-01-16T12:38:12.589183Z.
 ```
 
 The web app shows the workspace its sidebar switcher chose. Choose the same one there to see on a page what a command
@@ -168,22 +253,23 @@ openarena leaderboards list --remote
 ```
 
 ```text
-┌──────────────┬────────────────────────────────────────┬──────┬────────────────┬─────────────────┐
-│              │                                        │      │      input $/M │      output $/M │
-│ name         │ model                                  │ type │         tokens │          tokens │
-├──────────────┼────────────────────────────────────────┼──────┼────────────────┼─────────────────┤
-│ ministral-3b │ openrouter/mistralai/ministral-3b-2512 │ llm  │           $0.1 │            $0.1 │
-│ ministral-8b │ openrouter/mistralai/ministral-8b-2512 │ llm  │          $0.15 │           $0.15 │
-└──────────────┴────────────────────────────────────────┴──────┴────────────────┴─────────────────┘
+┌──────────────┬─────────────────────────────────────┬──────┬────────┬────────┐
+│              │                                     │      │  input │ output │
+│              │                                     │      │    $/M │    $/M │
+│ name         │ model                               │ type │ tokens │ tokens │
+├──────────────┼─────────────────────────────────────┼──────┼────────┼────────┤
+│ ministral-3b │ openrouter/mistralai/ministral-3b-… │ llm  │   $0.1 │   $0.1 │
+│ ministral-8b │ openrouter/mistralai/ministral-8b-… │ llm  │  $0.15 │  $0.15 │
+└──────────────┴─────────────────────────────────────┴──────┴────────┴────────┘
 2 models in workspace default of http://localhost:3001.
 ```
 
 ```text
-┌───────┬────────────────────────────┬──────────┬─────────────────────────────────────────────────┐
-│ name  │ language_models            │ datasets │ description                                     │
-├───────┼────────────────────────────┼──────────┼─────────────────────────────────────────────────┤
-│ smoke │ ministral-3b, ministral-8b │ gsm8k-5  │ A first run, two small models on five math que… │
-└───────┴────────────────────────────┴──────────┴─────────────────────────────────────────────────┘
+┌───────┬────────────────────────────┬──────────┬─────────────────────────────┐
+│ name  │ language_models            │ datasets │ description                 │
+├───────┼────────────────────────────┼──────────┼─────────────────────────────┤
+│ smoke │ ministral-3b, ministral-8b │ gsm8k-5  │ A first run, two small mod… │
+└───────┴────────────────────────────┴──────────┴─────────────────────────────┘
 1 evaluations in workspace default of http://localhost:3001.
 ```
 
@@ -392,14 +478,38 @@ a repository. Edit in your editor, review the plan, then send it.
 openarena pull
 ```
 
-```text
-Wrote configs\models.yaml: 2 models
-Wrote configs\rewards.yaml: 1 rewards
-Wrote configs\datasets.yaml: 1 datasets
-Wrote configs\evaluations.yaml: 1 evaluations
-Wrote configs\leaderboards.yaml: 1 leaderboards
-Only the registries are pulled: environments' build folders, Harbor tasks and uploads stay on the platform.
-```
+=== "macOS"
+
+    ```text
+    Wrote configs/models.yaml: 2 models
+    Wrote configs/rewards.yaml: 1 rewards
+    Wrote configs/datasets.yaml: 1 datasets
+    Wrote configs/evaluations.yaml: 1 evaluations
+    Wrote configs/leaderboards.yaml: 1 leaderboards
+    Only the registries are pulled: environments' build folders, Harbor tasks and uploads stay on the platform.
+    ```
+
+=== "Linux"
+
+    ```text
+    Wrote configs/models.yaml: 2 models
+    Wrote configs/rewards.yaml: 1 rewards
+    Wrote configs/datasets.yaml: 1 datasets
+    Wrote configs/evaluations.yaml: 1 evaluations
+    Wrote configs/leaderboards.yaml: 1 leaderboards
+    Only the registries are pulled: environments' build folders, Harbor tasks and uploads stay on the platform.
+    ```
+
+=== "Windows"
+
+    ```text
+    Wrote configs\models.yaml: 2 models
+    Wrote configs\rewards.yaml: 1 rewards
+    Wrote configs\datasets.yaml: 1 datasets
+    Wrote configs\evaluations.yaml: 1 evaluations
+    Wrote configs\leaderboards.yaml: 1 leaderboards
+    Only the registries are pulled: environments' build folders, Harbor tasks and uploads stay on the platform.
+    ```
 
 It writes `./configs`, one file per registry, as `openarena init` lays them out. A key the platform holds is written
 as a `${NAME}` reference, never its value. A file you already have that differs from the platform's is left alone,
@@ -446,6 +556,13 @@ Dry run: 2 change(s) would be made, and none was.
 
 `+` is an entry to add, `~` one to change (with the fields that differ), `-` one to delete. Nothing changed yet.
 
+On Windows the plan starts with one more line. The check `push` makes first runs natively, but without the reward
+types and the dataset providers' settings, which need the engine:
+
+```text
+Reward types and dataset providers were not checked: the engine cannot load on this system (on Windows it needs WSL2). The platform checks them.
+```
+
 ### Push
 
 ```shell
@@ -481,21 +598,23 @@ openarena keys list
 ```
 
 ```text
-   ID            NAME                                     SCOPE  CREATED     EXPIRES     LAST USED
-   06a57975c34e  nightly CI                               full   2026-12-17  2027-03-17  never
-*  c2e02fa7ed32  openarena on my-laptop (terminal         full   2026-12-17  2027-01-16  2026-12-17
-                 sign-in, 2026-12-17)
+   ID            NAME                 SCOPE  CREATED     EXPIRES     LAST USED
+   766d083cc205  nightly CI           full   2026-12-17  2027-03-17  never
+*  f58ad1d060f6  openarena on         full   2026-12-17  2027-01-16  2026-12-17
+                 my-laptop (terminal
+                 sign-in,
+                 2026-12-17)
 ```
 
 `*` marks the one this terminal uses. Secrets are never shown. Revoke one you no longer need by its ID; it is refused
 from the next request on:
 
 ```shell
-openarena keys revoke 06a57975c34e
+openarena keys revoke 766d083cc205
 ```
 
 ```text
-Revoked the API key 06a57975c34e.
+Revoked the API key 766d083cc205.
 ```
 
 `keys revoke` refuses the key this terminal uses. To end this terminal's sign-in, sign out: it revokes the key on the
