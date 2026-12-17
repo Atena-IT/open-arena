@@ -217,10 +217,14 @@ def test_an_audio_part_keeps_its_files_format():
 
 
 def test_a_folder_datasets_relative_image_is_read_from_the_folder(tmp_path):
+    import base64
+
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images" / "1.png").write_bytes(PNG)
     (tmp_path / "1.json").write_text(json.dumps({"q": "What is shown?", "image": "images/1.png"}))
     ds = FolderDataset(tmp_path, input_template=WITH_MEDIA.replace("m |", "image |") % "as_image")
     [x] = _json(next(iter(ds)))[0]  # inputs only: no expected answer
-    assert x["messages"][0]["content"][1]["image_url"]["url"] == f"file://{tmp_path / 'images' / '1.png'}"
+    assert x["messages"][0]["content"][1]["image_url"]["url"] == f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
 
 
 def _folder_part(tmp_path, media, filter="as_image"):
@@ -263,9 +267,47 @@ def test_a_symlink_in_the_datasets_folder_cannot_lead_out_of_it(tmp_path):
 
 
 def test_media_inside_the_datasets_folder_is_read_by_path_or_file_url(tmp_path):
+    import base64
+
     inside = tmp_path / "ds" / "images" / "1.png"
+    inside.parent.mkdir(parents=True)
+    inside.write_bytes(PNG)
     for media in ("images/1.png", "images/../images/1.png", str(inside), inside.as_uri()):
-        assert _folder_part(tmp_path, media)["image_url"]["url"] == f"file://{inside}"
+        assert _folder_part(tmp_path, media)["image_url"]["url"] == f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
+
+
+def _sent(part):
+    """`part` as the language model sends it: through synalinks' per-batch resolver, which reads a local file only
+    under a root given to `synalinks.allow_media_root`. The engine gives none, so only an inlined file passes."""
+    import asyncio
+
+    from synalinks.src.backend.pydantic.media import resolve_content_media
+
+    messages = [{"role": "user", "content": [part]}]
+    asyncio.run(resolve_content_media(messages))
+    return messages[0]["content"][0]
+
+
+def test_a_folder_datasets_image_and_audio_reach_the_provider_as_inline_data(tmp_path):
+    (tmp_path / "ds" / "media").mkdir(parents=True)
+    (tmp_path / "ds" / "media" / "1.png").write_bytes(PNG)
+    (tmp_path / "ds" / "media" / "1.flac").write_bytes(b"fLaC")
+    assert _sent(_folder_part(tmp_path, "media/1.png"))["image_url"]["url"].startswith("data:image/png;base64,")
+    assert _sent(_folder_part(tmp_path, "media/1.flac", "as_audio"))["input_audio"]["format"] == "flac"
+
+
+def test_a_whole_media_part_in_a_row_cannot_read_a_file_even_from_a_datasets_own_folder(tmp_path):
+    # A row that holds the whole part never passes through `as_image`, so nothing but synalinks stands between it and
+    # the file. The engine allows no folder to synalinks (the allowance is process-wide, and would let one dataset's
+    # rows read another's folder), so the part is refused whatever the folders loaded before it.
+    (tmp_path / "ds" / "media").mkdir(parents=True)
+    (tmp_path / "ds" / "media" / "1.png").write_bytes(PNG)
+    assert _folder_part(tmp_path, "media/1.png")["image_url"]["url"].startswith("data:")  # the folder dataset has been read
+    (tmp_path / "secret.png").write_bytes(PNG)
+    for target in (tmp_path / "ds" / "media" / "1.png", tmp_path / "secret.png"):
+        part = {"type": "image_url", "image_url": {"url": target.as_uri()}}
+        with pytest.raises(PermissionError, match="outside the allowed media roots"):
+            _sent(part)
 
 
 def test_a_local_file_is_refused_where_the_dataset_has_no_folder():
