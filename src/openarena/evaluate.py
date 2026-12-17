@@ -53,7 +53,7 @@ from openarena.datasets import load_dataset_from_config  # noqa: E402
 from openarena.harbor import Slots  # noqa: E402
 from openarena.lookups.prices import ensure_priced  # noqa: E402
 from openarena import list_price  # noqa: E402, F401 (a call billed at $0 costs its tokens, ABC-264)
-from openarena import telemetry  # noqa: E402
+from openarena import masking, telemetry  # noqa: E402
 from openarena.run_prices import RunPrices, judge_keys  # noqa: E402
 from openarena.programs import build_a2a, build_agent, build_embedding, build_harbor, build_program, build_tools  # noqa: E402
 from openarena.programs.harbor_program import TRIALS_LOG, SandboxCost, harbor_tasks, no_answer_guard  # noqa: E402
@@ -317,7 +317,7 @@ class _NoAnswerGuard(synalinks.callbacks.Callback):
 
     def on_test_end(self, logs=None):
         if self.unanswered and not self.answered:
-            why = " ".join(str(self.first_error or "see the warnings above").split())
+            why = masking.mask(" ".join(str(self.first_error or "see the warnings above").split()), masking.secrets_of())  # before the cut: a key at it is not left half shown
             raise keras_tuner.errors.FailedTrialError(
                 f"no row got an answer: all {self.unanswered} row(s) failed; the first error: {why[:MAX_FIRST_ERROR]}"
             )
@@ -690,7 +690,8 @@ async def _run_cell(tuner, trial, **fit_kwargs) -> None:
             if failed
             else trial_module.TrialStatus.INVALID
         )
-        trial.message = traceback.format_exc()
+        # What a cell recorded is said wherever it goes (the result, the events, `trial.json`): a secret the error quotes is masked once, here.
+        trial.message = masking.mask(traceback.format_exc(), masking.secrets_of())
     with _TUNER:
         tuner.on_trial_end(trial)
 
