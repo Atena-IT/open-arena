@@ -538,6 +538,7 @@ openarena push --dry-run
 ```
 
 ```text
+Reward types and dataset providers are checked by the platform, not here.
 Pushing 5 registries of configs to workspace default of http://localhost:3001.
                             push plan
 ┌──────────────┬─────┬────────┬───────────┬──────────────────────┐
@@ -556,12 +557,8 @@ Dry run: 2 change(s) would be made, and none was.
 
 `+` is an entry to add, `~` one to change (with the fields that differ), `-` one to delete. Nothing changed yet.
 
-On Windows the plan starts with one more line. The check `push` makes first runs natively, but without the reward
-types and the dataset providers' settings, which need the engine:
-
-```text
-Reward types and dataset providers were not checked: the engine cannot load on this system (on Windows it needs WSL2). The platform checks them.
-```
+Before the plan, `push` checks your files as `openarena check` does, except for the reward types and the dataset
+providers' settings: the platform checks those when they arrive, and the first line says so.
 
 ### Push
 
