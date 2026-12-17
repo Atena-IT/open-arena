@@ -110,3 +110,46 @@ def test_a_harbor_tasks_path_that_leaves_the_run_folder_is_refused_before_anythi
 
     assert other.is_file()
     assert (tmp_path / ".open-arena/harbor/config.yaml").is_file()
+
+
+@pytest.mark.parametrize("key", ["..", "../victim", "a/b", ".hidden"])
+def test_an_evaluation_keyed_like_a_path_is_refused_before_its_run_folder_is_built(
+    tmp_path, monkeypatch, key
+):
+    executor = _harbor_workspace(tmp_path, "tasks", monkeypatch)
+    evaluations = tmp_path / "configs" / "evaluations.yaml"
+    evaluations.write_text(
+        evaluations.read_text()
+        + f'  "{key}":\n    language_models: [gpt-4o-mini]\n    datasets: [hello-tasks]\n'
+    )
+
+    with pytest.raises(Refused, match="its name is the run's folder"):
+        executor.run(key)
+
+    # The project's own tasks are still there, and no run folder was built where the key pointed.
+    assert (tmp_path / "tasks/hello-world/task.toml").is_file()
+    assert not (tmp_path / "config.yaml").exists()
+    assert not (tmp_path / "victim").exists()
+    assert not (tmp_path / ".open-arena/.hidden").exists()
+
+
+@pytest.mark.parametrize(
+    "path, state",
+    [
+        ("harbor", "harbor/trials.jsonl"),
+        ("hello-tasks", "hello-tasks/cell.json"),
+        ("Harbor/tasks", "harbor/trials.jsonl"),
+    ],
+)
+def test_a_harbor_tasks_path_cannot_land_on_the_runs_own_state(
+    tmp_path, monkeypatch, path, state
+):
+    executor = _harbor_workspace(tmp_path, path, monkeypatch)
+    kept = tmp_path / ".open-arena/harbor" / state  # the run is `harbor`: its folder holds the Harbor trials and each dataset's cells
+    kept.parent.mkdir(parents=True)
+    kept.write_text("{}")
+
+    with pytest.raises(Refused, match="keeps its own state"):
+        executor.run("harbor")
+
+    assert kept.is_file()
