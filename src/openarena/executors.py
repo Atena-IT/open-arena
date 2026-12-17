@@ -61,10 +61,10 @@ class LocalExecutor:
         say = on_event or (lambda _event: None)
         configs = self.configs
         # The name is the run's folder under the state folder: a key such as `..` would make the run's folder another one.
-        if not re.fullmatch(NAME_PATTERN, name):
+        if not re.fullmatch(NAME_PATTERN, name) or len(name) > 128:
             raise Refused(
                 f"evaluation {name!r} cannot run: its name is the run's folder, and a name starts with a letter or digit "
-                "and holds only letters, digits, `_`, `.` and `-`. Rename its key in evaluations.yaml."
+                "and holds at most 128 letters, digits, `_`, `.` and `-`. Rename its key in evaluations.yaml."
             )
         try:
             raw = evaluation_config(configs, name)

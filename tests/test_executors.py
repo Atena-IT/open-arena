@@ -112,7 +112,7 @@ def test_a_harbor_tasks_path_that_leaves_the_run_folder_is_refused_before_anythi
     assert (tmp_path / ".open-arena/harbor/config.yaml").is_file()
 
 
-@pytest.mark.parametrize("key", ["..", "../victim", "a/b", ".hidden"])
+@pytest.mark.parametrize("key", ["..", "../victim", "a/b", ".hidden", "a" * 129])
 def test_an_evaluation_keyed_like_a_path_is_refused_before_its_run_folder_is_built(
     tmp_path, monkeypatch, key
 ):
