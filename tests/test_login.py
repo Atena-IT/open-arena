@@ -227,6 +227,12 @@ def test_login_waits_for_the_approval_names_the_token_and_keeps_it_private(platf
         f"{url}/device?code=BCDF-GHJK" in result.output and "BCDF-GHJK" in result.output
     )
     assert SECRET not in result.output
+    # The code alone on its line first, then the sentence; the link is printed because no browser was opened.
+    lines = [line.strip() for line in result.output.splitlines()]
+    at = lines.index("BCDF-GHJK")
+    assert lines[at - 1] == "" and lines[at + 1] == ""
+    assert lines.index(f"Open {url}/device?code=BCDF-GHJK") > at
+    assert lines.index("Check that your browser shows the same code, then approve.") > at
     # The code call carries the name and no credentials; two pending answers come before the token.
     assert Platform.seen[0] == (
         "POST",
@@ -244,6 +250,26 @@ def test_login_waits_for_the_approval_names_the_token_and_keeps_it_private(platf
     )
     if os.name == "posix":
         assert login.credentials_path().stat().st_mode & 0o777 == 0o600
+
+
+def test_login_with_a_browser_opens_it_after_the_code_is_shown(platform, monkeypatch):
+    url, _ = platform
+    shown = []
+    monkeypatch.setattr(
+        "openarena.cli.main.webbrowser.open", lambda link: shown.append(link) or True
+    )
+    result = run("login", "--url", url)
+    assert result.exit_code == 0, result.output
+    assert shown == [f"{url}/device?code=BCDF-GHJK"]
+    assert "Check that your browser shows the same code, then approve." in result.output
+    assert "Open http" not in result.output  # the browser opened: no link to type
+
+
+def test_a_browser_that_cannot_open_gets_the_link_printed(platform, monkeypatch):
+    url, _ = platform
+    monkeypatch.setattr("openarena.cli.main.webbrowser.open", lambda _: False)
+    result = run("login", "--url", url)
+    assert f"Open {url}/device?code=BCDF-GHJK" in " ".join(result.output.split())
 
 
 def test_a_login_over_a_looser_file_ends_up_private(platform):

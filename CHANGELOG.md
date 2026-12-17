@@ -65,6 +65,9 @@ change the configuration or the API.
 
 ### Changed
 
+- `openarena login` prints the code first, alone on its own line, then `Check that your browser shows the same code,
+  then approve.`, and only then opens the browser, so the code is seen before the browser covers the terminal. The
+  address is printed only when no browser is opened (`--no-browser`, or none available).
 - The README, the docs site and a missing SDK's message install the package
   from PyPI (`uv tool install open-arena`), not from the repository
   ([#209](https://github.com/Atena-IT/open-arena/pull/209)).
