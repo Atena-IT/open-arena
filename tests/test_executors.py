@@ -82,9 +82,9 @@ def _harbor_workspace(tmp_path, path, monkeypatch):
     monkeypatch.setattr(evaluate, "run_sweep", fake_sweep)
     init(tmp_path)
     datasets = tmp_path / "configs" / "datasets.yaml"
-    datasets.write_text(
-        datasets.read_text().replace("path: tasks ", f"path: {path} ", 1)
-    )
+    text = datasets.read_text()
+    assert "path: tasks " in text  # the template's `hello-tasks` entry, which this rewrites
+    datasets.write_text(text.replace("path: tasks ", f"path: {path} ", 1))
     return LocalExecutor(tmp_path / "configs", tmp_path / ".open-arena")
 
 
