@@ -85,8 +85,9 @@ the engine's framework, which imports a Unix-only Python module: on Windows run 
 has the steps). The commands that only talk to a platform you signed in to run natively in PowerShell, with `uv tool
 install open-arena`: `login`, `whoami`, `logout`, `workspaces`, `keys`, `<registry> list --remote`, `runs list`,
 `show`, `cancel` and `follow`, `leaderboards show`, `evaluations run NAME --remote`, `pull` and `push`. Natively the sign-in is
-kept in the Windows Credential Manager, and `credentials.json` is in `%APPDATA%\openarena` (the permission bits it has on
-Linux do not exist there: the folder is your profile's, which only you can read by default). A sign-in is the platform's,
+kept in the Windows Credential Manager, and `credentials.json` is in `%APPDATA%\openarena\credentials.json`, found
+through the `APPDATA` variable: `HOME` and `USERPROFILE` do not move it (the permission bits it has on Linux do not
+exist there: the folder is your profile's, which only you can read by default). A sign-in is the platform's,
 not the shell's: signing in from WSL does not sign in PowerShell, nor the other way round. Output redirected to a file
 under a legacy code page prints `?` for a character it cannot write (`→`, `★`), not a traceback.
 
