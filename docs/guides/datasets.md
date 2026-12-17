@@ -300,14 +300,26 @@ part, whatever it holds:
   a `folder` dataset.
 
 A local file is read into the message, as base64, when its row is rendered
-(one batch at a time), not when the request is made, so a row given to
-`on_sample` holds the whole file in its `input`. A file over 20 MB is refused, with its name and
-size: use a URL, which the provider fetches itself. The image type comes from
-the file's extension, else from its first bytes (`image/png` when neither is
-known); the audio format is the extension (`wav`, `mp3`, `flac`), else read
-from the header. Write the file's path through `as_image` or `as_audio`: a
-whole `image_url` or `input_audio` part in a row that names a local path or a
-`file:` URL is refused, even inside the folder.
+(one batch at a time), not when the request is made. A file over 20 MB is
+refused, with its name and size: use a URL, which the provider fetches itself.
+The image type comes from the file's extension, else from its first bytes
+(`image/png` when neither is known); the audio format is the extension (`wav`,
+`mp3`, `flac`), else read from the header. Write the file's path through
+`as_image` or `as_audio`: a whole `image_url` or `input_audio` part in a row
+that names a local path or a `file:` URL is refused, even inside the folder.
+
+What to know about a file that is sent inline:
+
+- A file that is missing, outside the folder or over the limit fails the cell
+  at the row where it is met, not only that row; the other cells go on.
+- Without a `batch_size`, and in a Harbor cell, every row is rendered up
+  front, so all of the dataset's files are in memory at once. Set
+  `batch_size` when the files are large.
+- A row given to `on_sample` shows an inlined file as its kind and size
+  (`<image/png, 20480 bytes>`), not its bytes; the message the model gets
+  keeps them, and a URL stays as it is.
+- MLflow traces carry the inlined bytes whole, because the framework's monitor
+  stores every call's inputs. OpenTelemetry and Harbor traces do not.
 
 The input is then chat messages, so leave `input_schema` out (keep an
 `output_schema` for the answer):

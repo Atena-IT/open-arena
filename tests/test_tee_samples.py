@@ -78,3 +78,41 @@ def test_a_program_built_from_the_start_has_its_first_batch_recorded():
     batch = _batch("a", "b")
     asyncio.run(program.compute_metrics(batch, batch, batch))
     assert [r["index"] for r in rows] == [0, 1]
+
+
+def test_a_sample_keeps_the_kind_and_size_of_an_inlined_file_not_its_bytes(tmp_path):
+    """A folder dataset's files go into the message as base64; the sample is a copy kept and shown, so it carries a
+    placeholder. The message the model gets keeps its bytes, and a remote URL stays as it is."""
+    import base64
+    import json
+
+    from openarena.datasets.folder_dataset import FolderDataset
+
+    png, flac = b"\x89PNG\r\n\x1a\n" + b"x" * 101, b"fLaC" + b"y" * 20
+    (tmp_path / "media").mkdir()
+    (tmp_path / "media" / "1.png").write_bytes(png)
+    (tmp_path / "media" / "1.flac").write_bytes(flac)
+    (tmp_path / "1.json").write_text(json.dumps({"q": "?", "i": "media/1.png", "s": "media/1.flac", "u": "https://example.com/a.png"}))
+    template = (
+        '{"messages": [{"role": "user", "content": [{"type": "text", "text": {{ q | tojson }}},'
+        " {{ i | as_image | tojson }}, {{ s | as_audio | tojson }}, {{ u | as_image | tojson }}]}]}"
+    )
+    [x] = next(iter(FolderDataset(tmp_path, input_template=template)))  # inputs only: no expected answer
+    rows = []
+
+    async def inner(x, y, y_pred):
+        return {}
+
+    program = SimpleNamespace(compute_metrics=inner, _compile_metrics=SimpleNamespace(built=True))
+    _tee_samples(program, rows.append, limit=10)
+    asyncio.run(program.compute_metrics(x, None, None))
+
+    [row] = rows
+    assert row["input"]["messages"][0]["content"] == [
+        {"type": "text", "text": "?"},
+        {"type": "image_url", "image_url": {"url": f"<image/png, {len(png)} bytes>"}},
+        {"type": "input_audio", "input_audio": {"data": f"<audio/flac, {len(flac)} bytes>", "format": "flac"}},
+        {"type": "image_url", "image_url": {"url": "https://example.com/a.png"}},
+    ]
+    assert base64.b64encode(png).decode() not in json.dumps(row)
+    assert base64.b64encode(png).decode() in json.dumps(x[0].get_json())

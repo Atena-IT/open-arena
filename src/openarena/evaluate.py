@@ -550,6 +550,28 @@ def _as_json(item):
     return value if isinstance(value, dict) else None
 
 
+def _b64_size(data: str) -> int:
+    return len(data) * 3 // 4 - data[-2:].count("=")
+
+
+def _sample_input(value):
+    """A sample's input without the bytes of an inlined image or clip: a `data:` URL or `input_audio.data` becomes
+    a placeholder with its kind and size (`<image/png, 1234 bytes>`), a remote URL stays. A copy: the message the
+    model gets keeps its bytes, and a sample of a folder dataset would otherwise carry every file in base64."""
+    if isinstance(value, list):
+        return [_sample_input(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {k: _sample_input(v) for k, v in value.items()}
+    image, audio = value.get("image_url"), value.get("input_audio")
+    if value.get("type") == "image_url" and isinstance(image, dict) and str(image.get("url", "")).startswith("data:"):
+        head, _, data = image["url"].partition(",")
+        out["image_url"] = {**image, "url": f"<{head[5:].split(';')[0] or 'image'}, {_b64_size(data)} bytes>"}
+    elif value.get("type") == "input_audio" and isinstance(audio, dict) and isinstance(audio.get("data"), str):
+        out["input_audio"] = {**audio, "data": f"<audio/{audio.get('format') or 'wav'}, {_b64_size(audio['data'])} bytes>"}
+    return out
+
+
 def _tee_samples(program, sink, *, limit):
     """Copy the first `limit` rows' (input, target, prediction, score) out of `evaluate`.
 
@@ -604,7 +626,7 @@ def _tee_samples(program, sink, *, limit):
                 sink(
                     {
                         "index": index,
-                        "input": _as_json(x[i]),
+                        "input": _sample_input(_as_json(x[i])),
                         "target": _as_json(y[i])
                         if y is not None and i < len(y)
                         else None,
