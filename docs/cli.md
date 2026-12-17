@@ -28,6 +28,11 @@ From a checkout of the library, prefix it with `uv run`:
 | [`openarena logout`](#signing-in-to-a-platform) | revokes the API key and forgets it | the system keyring, the user's config folder | the platform, the system keyring, the user's config folder |
 | [`openarena workspaces`](#workspaces) | lists the workspaces of your organisation on the platform, and marks the one commands use | the platform | nothing |
 | [`openarena runs follow`](#following-a-run-again) | follows a run on the platform again, from its `NAME/N` | the platform | nothing, unless `--json` |
+| [`openarena <registry> list --remote`](#what-the-platform-holds) | prints what the platform's workspace holds in a registry | the platform | nothing, unless `--json` |
+| [`openarena runs list`](#runs-on-the-platform) | lists the runs there, newest first | the platform | nothing, unless `--json` |
+| [`openarena runs show`](#runs-on-the-platform) | prints a run: how it went, its result and its cost | the platform | nothing, unless `--json` |
+| [`openarena runs cancel`](#runs-on-the-platform) | cancels a queued or running run | the platform | the platform |
+| [`openarena leaderboards show`](#leaderboards-on-the-platform) | prints a saved leaderboard's ranking, as its page ranks it | the platform | nothing, unless `--json` |
 | [`openarena keys list`](#your-api-keys) | lists your API keys on the platform | the platform | nothing |
 | [`openarena keys revoke`](#your-api-keys) | revokes one of them | the platform | the platform |
 
@@ -226,23 +231,27 @@ See [Checking configs](guides/check.md) for how to read the output.
 ## Registry listings
 
 ```shell
-openarena models list         [--configs DIR]
-openarena rewards list        [--configs DIR]
-openarena datasets list       [--configs DIR]
-openarena mcp-servers list    [--configs DIR]
-openarena a2a-agents list     [--configs DIR]
-openarena environments list   [--configs DIR]
-openarena evaluations list    [--configs DIR]
-openarena leaderboards list   [--configs DIR]
+openarena models list         [--configs DIR | --remote [--workspace NAME]] [--json FILE]
+openarena rewards list        [--configs DIR | --remote [--workspace NAME]] [--json FILE]
+openarena datasets list       [--configs DIR | --remote [--workspace NAME]] [--json FILE]
+openarena mcp-servers list    [--configs DIR | --remote [--workspace NAME]] [--json FILE]
+openarena a2a-agents list     [--configs DIR | --remote [--workspace NAME]] [--json FILE]
+openarena environments list   [--configs DIR | --remote [--workspace NAME]] [--json FILE]
+openarena evaluations list    [--configs DIR | --remote [--workspace NAME]] [--json FILE]
+openarena leaderboards list   [--configs DIR | --remote [--workspace NAME]] [--json FILE]
 ```
 
 Each prints one registry of the configs folder as a table, a row per entry.
 They read the YAML as it is, without validating it: run `openarena check` for
-that. A registry with no file prints an empty table.
+that. A registry with no file prints an empty table. With `--remote` they list the platform's workspace instead
+([What the platform holds](#what-the-platform-holds)).
 
 | option | type | default | effect |
 |---|---|---|---|
 | `--configs DIR` | folder | `configs` | the configs folder to read; exits 1 if it does not exist |
+| `--remote` | flag | off | list what the platform you signed in to holds, not the configs folder |
+| `--workspace NAME` | name | [see below](#which-workspace) | with `--remote`: the platform's workspace to list; without it, a usage error |
+| `--json FILE` | file | none | also write the list as JSON: the platform's own list with `--remote`, else `[{"name": ..., ...}]` from the YAML |
 
 | command | columns | guide |
 |---|---|---|
@@ -581,6 +590,79 @@ openarena leaderboards run overall --state-dir ../shared-runs   # rank runs kept
 
 See [Leaderboards](guides/leaderboards.md) for scope, shares, budgets and how
 the score is computed.
+
+## What the platform holds
+
+These read the platform you signed in to ([Signing in](#signing-in-to-a-platform)), in the workspace `--workspace`,
+`OPENARENA_WORKSPACE` or `login --workspace` chooses ([Which workspace](#which-workspace); `default` when none is).
+They ask for nothing a person with your permissions could not see in the web app, and an API key limited to `read`
+(`openarena whoami` says) is enough for every one of them but `runs cancel`. Each prints a table, and `--json FILE`
+also writes the platform's own answer, as received, for a script. What the platform sends is printed as text: control
+characters and markup in a name are shown or dropped, never obeyed by the terminal. When it fails, the platform
+cannot be reached, it refuses, or it is older than this `openarena` and lacks the endpoint, the command prints one
+`Error:` sentence with what to do and exits 1, as `evaluations run --remote` does ([When something goes
+wrong](#when-something-goes-wrong)).
+
+### Registries on the platform
+
+```shell
+openarena models list --remote                          # what the default workspace holds
+openarena datasets list --remote --workspace research
+openarena evaluations list --remote --json evals.json
+```
+
+The same eight `list` commands as for a configs folder ([Registry listings](#registry-listings)), with `--remote`. The
+columns are the ones that help pick; `models` and `datasets` add what only the platform knows:
+
+| command | columns |
+|---|---|
+| `models list --remote` | `model` (the litellm id), `type`, input and output price in USD per million tokens (`—` when no table has one) |
+| `datasets list --remote` | `type`, `rows` (known for an upload), `reward`, `description` |
+| the others | as for a configs folder |
+
+Below the table it says how many entries there are and in which workspace. Without `--remote`, a person who is signed
+in is told once, in a dim line under the table, that `--remote` lists the platform's; the local list is unchanged.
+
+### Runs on the platform
+
+```shell
+openarena runs list [EVALUATION] [--limit N] [--json FILE]
+openarena runs show NAME/N [--json FILE]
+openarena runs cancel NAME/N [--yes]
+```
+
+**`runs list`** prints the workspace's runs, newest first (those of `EVALUATION` when it is named): the run, its status,
+cells done of total, its score, its cost and when it started. The score is the mean final reward of the cells that
+succeeded, a cell that failed or is still running adding none; the cost is what its cells' `usage` records (models
+under test, judges, embeddings, sandboxes) added up in USD, `—` when none was recorded. `--limit N` (default 20) shows
+that many; the line below says how many there are. `--json` writes every run, not only those shown.
+
+**`runs show NAME/N`** prints the run: a header line (status, cells, score, cost, start, how long it worked), why a cell
+or the run failed, then for a run that succeeded the result table per dataset, as `evaluations run` prints it, and
+what it cost per model and kind of spend. A run with no result yet (queued, running, failed, cancelled) prints where
+each cell is instead. It reads, so it exits 0 whatever the run's status (`runs follow` is the one that exits 1 on a failed
+cell). `--json FILE` writes the platform's result as received; for a run that has none it writes nothing and exits 1,
+after printing the run.
+
+**`runs cancel NAME/N`** drops a queued run, or stops a running one and discards its result (what the platform's
+Cancel button does). It needs the permission to manage evaluations: a key made with `--scope read` or `run` is
+refused, and the sentence says so and how to get a key that may (`openarena login --scope manage`, or `full`) or whom to ask. It asks first, saying what
+the run is and how far it got; `--yes` skips the question, as a script must. Answering no prints `Not cancelled.` and
+exits 0, and with no terminal and no `--yes` it exits 1 without cancelling. A run that already ended is left as it is:
+the command says so and sends nothing.
+
+### Leaderboards on the platform
+
+```shell
+openarena leaderboards show NAME [--json FILE] [--workspace NAME]
+```
+
+Prints the saved leaderboard NAME ranked by the platform, over its scope and shares, as its page ranks it: a table
+with a row per model (score, each weighted metric, ★ for the frontier), then the models left out and why. It is the
+platform's own ranking, so it needs no `.open-arena` folder and no finished run of yours; `leaderboards run` ranks the
+finished runs under a state dir instead. A leaderboard of Harbor tasks ranks by pass rate: `show` prints the plain
+columns of its rows and says so, and the platform's page has the full view. A leaderboard with no scores yet is a
+sentence from the platform ("No run has succeeded yet"), exit 1.
 
 ## Signing in to a platform
 

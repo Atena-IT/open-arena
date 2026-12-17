@@ -279,6 +279,14 @@ def _check_expiry(credentials: Credentials) -> None:
         )
 
 
+def known_url() -> str | None:
+    """The address of the platform this machine is signed in to (`OPENARENA_API_KEY` or a saved sign-in), as written.
+
+    Nothing is checked and the keyring stays closed: a hint may use it, a command may not."""
+    url = (os.environ.get(ENV_URL) if os.environ.get(ENV_API_KEY) else None) or _read_file().get("url")
+    return url if isinstance(url, str) and url else None
+
+
 def current() -> Credentials | None:
     """The sign-in in force: `OPENARENA_API_KEY` when set (with `OPENARENA_URL`, else the saved address), else the saved one.
 

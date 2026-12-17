@@ -10,6 +10,13 @@ change the configuration or the API.
 
 ### Added
 
+- `openarena <registry> list --remote`, `runs list`, `runs show NAME/N`, `runs cancel NAME/N` and `leaderboards show NAME`
+  read what the platform you signed in to holds, in the workspace `--workspace` chooses: the registries with the prices
+  and row counts that help pick, the runs newest first with status, score and cost, a run's result and cost, and a
+  saved leaderboard's ranking as its page ranks it. `--json FILE` writes the platform's own answer, `runs cancel` asks
+  first (`--yes` for a script), and a platform that is unreachable, refuses, is older than the CLI or sends a shape the
+  CLI cannot print is said in one sentence, never a traceback. A signed-in `<registry> list` without `--remote` stays
+  local and says once that `--remote` lists the platform's; `list --json` also works on a configs folder.
 - `openarena login`, `whoami` and `logout`: sign this terminal in to an Open Arena platform by approving
   a code in its web app, with no API key copied by hand. The API key is kept in the system keyring (a file in the
   user's config folder, mode 0600, when there is none, with one warning), an API key past its expiry is refused

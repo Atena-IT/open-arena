@@ -22,6 +22,16 @@ def _telemetry_goes_nowhere(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _signed_out(monkeypatch, tmp_path):
+    """No test reads the sign-in of the machine it runs on: its file is a folder of this test's, its variables are unset."""
+    from openarena import login
+
+    for variable in (login.ENV_API_KEY, login.ENV_URL, login.ENV_WORKSPACE):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setattr(login, "credentials_path", lambda: tmp_path / "signin" / "credentials.json")
+
+
+@pytest.fixture(autouse=True)
 def _wide_console(monkeypatch):
     """The CLI's output on one line whatever the terminal: off a terminal rich wraps at 80 columns, and a temp path is long."""
     from openarena.cli.main import console
