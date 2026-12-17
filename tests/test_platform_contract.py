@@ -4,9 +4,11 @@
 
 The list is read from the platform (`Atena-IT/atena-arena`), by an AST scan of what its non-test code under `backend/`
 takes from `openarena`: `from openarena.x import a`, `import openarena.x as y` then `y.a`, and a submodule read off its
-package. To refresh it, check out the platform's branch you pin against and run, from this repository:
+package. A name is read per file, not per scope: a local variable named like an imported module can add a name no
+module has, which the test then reports as gone; drop it from the paste. To refresh it, run, from this repository
+(the platform's branch you pin against in place of `origin/staging`):
 
-    git -C ../atena-arena archive origin/staging backend | tar -x -C /tmp/platform
+    mkdir -p /tmp/platform && git -C ../atena-arena archive origin/staging backend | tar -x -C /tmp/platform
     uv run python tests/test_platform_contract.py /tmp/platform/backend
 
 then paste what it prints over `PLATFORM_NAMES` and update the commit below. Names only the platform's own tests
@@ -63,8 +65,8 @@ def missing(names: dict[str, tuple[str, ...]]) -> list[str]:
     for module, wanted in names.items():
         try:
             imported = importlib.import_module(module)
-        except ImportError:
-            gone += [f"{module}.{name}" for name in wanted]
+        except ImportError as error:
+            gone += [f"{module}.{name} ({error})" for name in wanted]
             continue
         for name in wanted:
             if not hasattr(imported, name):
@@ -78,6 +80,13 @@ def missing(names: dict[str, tuple[str, ...]]) -> list[str]:
 def test_every_name_the_platform_imports_is_still_there():
     gone = missing(PLATFORM_NAMES)
     assert not gone, "The platform imports these names from openarena, and they are gone: " + ", ".join(gone)
+
+
+def test_the_public_registries_are_the_objects_the_platform_reads():
+    from openarena import datasets, rewards
+
+    assert datasets.PROVIDERS is datasets._DATASET_TYPES
+    assert rewards.REWARD_TYPES is rewards._REWARD_TYPES
 
 
 def platform_names(source: str, modules: set[str]) -> dict[str, set[str]]:
