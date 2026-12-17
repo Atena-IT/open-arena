@@ -157,3 +157,9 @@ body {
   border-radius: 0.75rem;
   background: radial-gradient(circle, var(--oa-dot) 1px, transparent 1.25px) 0 0 / 14px 14px, var(--md-default-bg-color);
 }
+
+/* The platform screenshots of the tutorial: a frame, so a white page does not melt into the white site. */
+.md-typeset img[src*="assets/tutorial/"] {
+  border: 1px solid var(--oa-border);
+  border-radius: 0.75rem;
+}

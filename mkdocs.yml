@@ -96,6 +96,7 @@ nav:
       - Reading results: guides/results.md
       - Checking configs: guides/check.md
   - With a coding agent: coding-agents.md
+  - Platform tutorial: platform-tutorial.md
   - CLI reference: cli.md
   - Releasing: releasing.md
   - API reference:

@@ -3,7 +3,8 @@
 Everything `openarena` does from a terminal: start a workspace, check it, list
 what it holds, run an evaluation, rank the results. This page lists every
 command, every option and every exit code. The guides explain what goes in the
-YAML; this page explains how to drive it.
+YAML; this page explains how to drive it. To sign in to a platform and run there step by step, with screenshots,
+follow the [platform tutorial](platform-tutorial.md).
 
 ```shell
 openarena --help                      # the command groups
@@ -84,12 +85,15 @@ What runs a configs folder here (`evaluations run` without `--remote`, `leaderbo
 the engine's framework, which imports a Unix-only Python module: on Windows run it in WSL2 ([the quickstart](index.md)
 has the steps), and run natively it says so and exits 1. `check` runs
 natively too but skips what needs that framework, the reward types and the dataset providers' settings, and prints one
-line saying so. `push` never loads it, on any system: the platform checks those when `push` sends them. The commands that only talk to a platform you signed in to run natively in PowerShell, with `uv tool
-install open-arena`: `login`, `whoami`, `logout`, `workspaces`, `keys`, `<registry> list --remote`, `runs list`,
-`show`, `cancel` and `follow`, `leaderboards show`, `evaluations run NAME --remote`, `pull` and `push`. Natively the sign-in is
-kept in the Windows Credential Manager, and `credentials.json` is in `%APPDATA%\openarena\credentials.json`, found
-through the `APPDATA` variable: `HOME` and `USERPROFILE` do not move it (the permission bits it has on Linux do not
-exist there: the folder is your profile's, which only you can read by default). A sign-in is the platform's,
+line saying so. `push` never loads it, on any system: the platform checks those when `push` sends them. The commands that only
+talk to a platform you signed in to run natively in PowerShell, with `uv tool install git+https://github.com/Atena-IT/open-arena`
+(the release on PyPI predates them): `login`, `whoami`,
+`logout`, `workspaces`, `keys`, `<registry> list --remote`, `runs list`, `show`, `cancel` and `follow`, `leaderboards
+show`, `evaluations run NAME --remote`, `pull` and `push`. Natively the API key is kept in the Windows Credential Manager
+(`login` says `The API key is in the system keyring`), and the rest of the sign-in (the address, the expiry, who you
+are) in `%APPDATA%\openarena\credentials.json`, found through the `APPDATA` variable: `HOME` and `USERPROFILE` do not
+move it. That file holds the API key too only when no keyring can be used, and `login` says so (the permission bits it
+has on Linux do not exist there: the folder is your profile's, which only you can read by default). A sign-in is the platform's,
 not the shell's: signing in from WSL does not sign in PowerShell, nor the other way round. Output redirected to a file
 under a legacy code page prints `?` for a character it cannot write (`→`, `★`), not a traceback.
 
@@ -823,8 +827,8 @@ loses its API key the next time you sign in. Press Ctrl-C to stop waiting; the c
 | `--workspace NAME` | the one kept now, when you sign in to the same platform again | the workspace commands use when they name none (`default` clears it); kept in `credentials.json` with the sign-in, and checked against the platform's rule for a name, not against its list |
 
 The API key acts as you in the organisation you approved it in, with the
-permissions you hold there, and never as an admin; it lasts 90 days unless you
-chose another length (up to 365) in the approval. Signing in again revokes the
+permissions you hold there, and never as an admin; it lasts 30 days unless you
+chose another length (up to 365) in the approval (a key made on the Profile page lasts 90). Signing in again revokes the
 API key it replaces. Making one needs the platform's `tokens.make`
 permission, which an admin grants: without it the page says so. You may revoke
 an API key from the Profile page any time, or here with `openarena logout`, which
