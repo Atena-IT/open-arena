@@ -618,7 +618,7 @@ def test_check_without_the_engine_runs_the_rest_and_says_what_it_skipped(platfor
 
 
 def test_a_machine_with_no_resource_module_still_checks_and_pushes_a_rewards_file(tmp_path):
-    """The real thing: `resource` is not there, so synalinks cannot load, and a rewards entry is still read."""
+    """The real thing: `resource` is not there, so the synalinks import fails (its submodules may linger), and a rewards entry is still read."""
     import subprocess
     import sys
 
@@ -632,7 +632,7 @@ def test_a_machine_with_no_resource_module_still_checks_and_pushes_a_rewards_fil
         "assert engine_catalogs() is None\n"
         "assert any(r.section == 'rewards' for r in reports), reports\n"
         "assert not [p for r in reports for p in r.errors], reports\n"
-        "assert not any(m == 'synalinks' or m.startswith('synalinks.') for m in sys.modules)\n"
+        "assert 'synalinks' not in sys.modules\n"
         "print('checked', len(reports))\n"
     )
     done = subprocess.run([sys.executable, "-c", code, str(tmp_path / "ws" / "configs")], capture_output=True, text=True)
