@@ -369,6 +369,25 @@ def test_an_event_callback_can_cancel_the_sweep(tmp_path, monkeypatch):
 # -- the pieces ------------------------------------------------------------------
 
 
+def test_a_retried_trial_without_a_model_is_skipped_and_the_sweep_goes_on(tmp_path, monkeypatch):
+    """ABC-357: a trial left in flight by a search space with no `language_model` comes back from the retry queue, and is not read."""
+    import json
+
+    calls = []
+    _fake_model(monkeypatch, calls)
+    config, state = str(_config(tmp_path)), tmp_path / "state"
+    asyncio.run(run_sweep(config, state_dir=state))
+    # The second cell's trial as an older engine could have left it: in flight, with no model in its values.
+    trial_file, oracle_file = state / "qa" / "trial_1" / "trial.json", state / "qa" / "oracle.json"
+    trial, oracle = json.loads(trial_file.read_text()), json.loads(oracle_file.read_text())
+    trial.update(status="RUNNING", hyperparameters={"space": [], "values": {}})
+    oracle["ongoing_trials"] = {"tuner0/1": "1"}
+    trial_file.write_text(json.dumps(trial))
+    oracle_file.write_text(json.dumps(oracle))
+    again = asyncio.run(run_sweep(config, state_dir=state))
+    assert _cells(again)[("right", "reward")] == (1.0, "COMPLETED", "max") and len(calls) == 6  # nothing is run again
+
+
 class _Metrics:
     def __init__(self, values):
         self.values = values

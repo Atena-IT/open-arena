@@ -1242,13 +1242,10 @@ async def run_sweep(
                 trial = tuner.oracle.create_trial(f"{tuner.tuner_id}/{n}")
                 if trial.status != trial_module.TrialStatus.RUNNING:
                     break
-                work.append(
-                    {
-                        "item": item,
-                        "trial": trial,
-                        "model": trial.hyperparameters.values["language_model"],
-                    }
-                )
+                # A retried trial from the queue may be one of another search space (as `_resume_grid` skips): no model, no cell.
+                if (model := trial.hyperparameters.values.get("language_model")) is None:
+                    continue
+                work.append({"item": item, "trial": trial, "model": model})
         work.sort(key=lambda c: (model_ids.index(c["model"]), prepared.index(c["item"])))
         # A Harbor run's trial slots, shared by its cells: its `batch_size`, else its evaluation's, else `HARBOR_TRIALS`.
         slots = Slots(batch_size or cfg.batch_size or HARBOR_TRIALS)
