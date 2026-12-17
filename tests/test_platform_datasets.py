@@ -407,6 +407,42 @@ def test_unity_catalog_streams_plain_parquet_through_a_filesystem_for_the_path(m
     assert filesystem_for("s3://b/t", {}) == "s3fs" and seen[-1] == {"region": "fr-par"}
 
 
+def _catalog_says(monkeypatch, location, data_source_format):
+    """A catalog whose one table lives at `location` in `data_source_format`."""
+    import httpx
+
+    monkeypatch.setenv("UNITY_CATALOG_API_URL", "https://uc.example/api/2.1/unity-catalog")
+    monkeypatch.setenv("UC_TOKEN", "secret")
+    info = {"storage_location": str(location), "data_source_format": data_source_format}
+    monkeypatch.setattr(httpx, "get", lambda url, headers=None, timeout=None: SimpleNamespace(json=lambda: info, raise_for_status=lambda: None))
+
+
+def test_unity_catalog_reads_a_table_in_the_format_the_catalog_says(monkeypatch, tmp_path):
+    import pyarrow as pa
+    import pyarrow.orc as orc
+    import pyarrow.parquet as pq
+
+    rows = [{"q": "a"}, {"q": "b"}]
+    table = pa.Table.from_pylist(rows)
+    for fmt, write in (
+        ("PARQUET", lambda path: pq.write_table(table, path / "part-0.parquet")),
+        ("ORC", lambda path: orc.write_table(table, str(path / "part-0.orc"))),
+        ("CSV", lambda path: (path / "part-0.csv").write_text("q\na\nb\n")),
+        ("JSON", lambda path: (path / "part-0.json").write_text('{"q": "a"}\n{"q": "b"}\n')),
+    ):
+        folder = tmp_path / fmt
+        folder.mkdir()
+        write(folder)
+        _catalog_says(monkeypatch, folder, fmt)
+        assert list(_uc(table="c.s.t")._iter_rows()) == rows, fmt
+
+
+def test_unity_catalog_refuses_a_format_it_cannot_read_naming_the_format_and_the_table(monkeypatch, tmp_path):
+    _catalog_says(monkeypatch, tmp_path, "AVRO")
+    with pytest.raises(ValueError, match=r"c\.s\.t.*AVRO|AVRO.*c\.s\.t"):
+        _uc(table="c.s.t")  # refused when the dataset is built, before any trial
+
+
 def test_unity_catalog_without_deltalake_names_its_extra(monkeypatch):
     _no_rest(monkeypatch)
     monkeypatch.setitem(sys.modules, "deltalake", None)

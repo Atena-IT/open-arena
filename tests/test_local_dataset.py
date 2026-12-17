@@ -71,3 +71,18 @@ def test_a_bad_file_is_named_with_its_line_before_a_run(tmp_path):
         check("wide.csv", "q,a\nx,1\ny,2,3\n")
     with pytest.raises(ValueError, match="has no rows"):
         check("empty.jsonl", "\n")
+
+
+@pytest.mark.parametrize("name, text", [
+    ("rows.csv", "q,a\n2+2,4\n3+3,6\n"),
+    ("rows.tsv", "q\ta\n2+2\t4\n3+3\t6\n"),
+    ("rows.jsonl", '{"q": "2+2", "a": "4"}\n{"q": "3+3", "a": "6"}\n'),
+    ("rows.json", json.dumps(ROWS)),
+])
+@pytest.mark.parametrize("mark", [b"\xef\xbb\xbf", b""], ids=["with a byte order mark", "without"])
+def test_a_text_file_reads_the_same_with_or_without_a_byte_order_mark(tmp_path, name, text, mark):
+    """Excel saves a CSV as UTF-8 with a mark: it must not end up in the first column's name or break the first JSON value."""
+    (tmp_path / name).write_bytes(mark + text.encode("utf-8"))
+    ds = LocalDataset(tmp_path / name, **TEMPLATES)
+    assert ds.check() == 2
+    assert list(ds._iter_rows()) == ROWS
