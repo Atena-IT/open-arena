@@ -5,7 +5,7 @@
 The platform hands a terminal an API key the way `gh auth login` does (device sign-in, RFC 8628): the CLI
 asks the platform for a short code, the person types that code in the platform's web app, signed in, and the
 CLI, polling meanwhile, is given the key once. Nothing is copied by hand. The key acts as that person in
-the organisation they approved it in, with the permissions they hold there, for 90 days unless they said
+the organisation they approved it in, with the permissions they hold there, for 30 days unless they said
 otherwise; it never carries an admin role.
 
 The API key is kept in the operating system's keyring (macOS Keychain, Windows Credential Manager, Secret
