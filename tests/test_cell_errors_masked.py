@@ -25,6 +25,12 @@ def _a_secret_in_the_environment(monkeypatch):
     monkeypatch.setenv("PROVIDER_API_KEY", SECRET)
 
 
+class _Refused(RuntimeError):
+    """A provider refusing the key: its 401 is not retried, so the cell fails at once."""
+
+    status_code = 401
+
+
 def _kept(result, events, state) -> str:
     """Everything a run kept or said, as one text: its result, its events, each file of its state folder."""
     files = [p.read_text(errors="replace") for p in state.rglob("*") if p.is_file()]
@@ -46,7 +52,7 @@ def _errors(events):
 
 def test_a_models_error_that_quotes_a_secret_reaches_the_cell_masked(tmp_path, monkeypatch):
     async def refused(self, messages, **kwargs):
-        raise RuntimeError(f"401 Incorrect API key provided: {SECRET}")
+        raise _Refused(f"401 Incorrect API key provided: {SECRET}")
 
     monkeypatch.setattr(synalinks.LanguageModel, "_acompletion", refused)
     result, events, _ = _run(_config(tmp_path), tmp_path / "state")
@@ -59,7 +65,7 @@ def test_a_key_the_guards_cut_would_split_is_masked_before_the_cut(tmp_path, mon
     from openarena.evaluate import MAX_FIRST_ERROR
 
     async def refused(self, messages, **kwargs):
-        raise RuntimeError("x" * (MAX_FIRST_ERROR - 10) + f" {SECRET}")
+        raise _Refused("x" * (MAX_FIRST_ERROR - 10) + f" {SECRET}")
 
     monkeypatch.setattr(synalinks.LanguageModel, "_acompletion", refused)
     result, events, _ = _run(_config(tmp_path), tmp_path / "state")
@@ -112,3 +118,22 @@ def test_an_mcp_server_whose_url_carries_a_secret_is_masked_in_the_cell(tmp_path
     result, events, warned = _run(path, tmp_path / "state")
     assert all("could not load the MCP tools" in e and "token=***" in e for e in _errors(events).values())
     assert SECRET not in _kept(result, events, tmp_path / "state") and not any(SECRET in w for w in warned)
+
+
+def test_the_a2a_warning_for_a_row_the_agent_did_not_answer_masks_the_url():
+    from openarena.programs.a2a_program import A2aAgent
+
+    class Input:
+        def get_json(self):
+            return {"question": "2 + 2?"}
+
+    url = f"http://agent.invalid/rpc?token={SECRET}"
+    agent = A2aAgent(url=url, schema={"type": "object", "properties": {"answer": {"type": "string"}}}, timeout_sec=5)
+
+    async def unreachable(text):
+        raise ConnectionError(f"cannot reach {url}")
+
+    agent.ask = unreachable
+    with pytest.warns(UserWarning, match=r"A2A agent .*token=\*\*\*") as warned:
+        assert asyncio.run(agent.call(Input())) is None
+    assert SECRET not in "".join(str(w.message) for w in warned)
