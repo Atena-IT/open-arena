@@ -201,6 +201,9 @@ def _fetch_schedule() -> str | None:
 def azure_retirements() -> tuple[dict[str, str], dict[tuple[str, str], str]]:
     """The schedule, fetched at most once a day, else the shipped snapshot."""
     global _cache
+    with _lock:
+        if _cache and time.monotonic() - _cache[0] < _TTL_S:
+            return _cache[1], _cache[2]
     # One download at a time, outside `_lock` (shared with the other lookups): a thread that asks
     # while another downloads waits here, then finds the schedule cached, so one download serves both.
     with _azure_fetch_lock:
