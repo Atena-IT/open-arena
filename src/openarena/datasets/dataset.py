@@ -20,6 +20,10 @@ MEDIA_DIR = "__media_dir__"
 # The first bytes of the image formats providers take, for an image that comes without a file name.
 _IMAGE_MAGIC = ((b"\x89PNG", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
 _URL = re.compile(r"(https?|data):")
+# The most a local image or audio file may weigh. It goes into the message as base64 (a third larger), for every row of
+# a batch: 20 MB is what OpenAI takes for an image and Gemini for a whole inline request; Anthropic's image limit is lower,
+# and its provider says so. A larger file is a URL, which the provider fetches itself.
+MAX_MEDIA_BYTES = 20 * 1024 * 1024
 
 
 def _media(context, value) -> tuple[bytes | None, str]:
@@ -42,9 +46,18 @@ def _media(context, value) -> tuple[bytes | None, str]:
     if value.startswith("file:"):
         value = urllib.request.url2pathname(urllib.parse.urlparse(value).path)
     path = os.path.abspath(os.path.join(folder, value))
-    if not Path(os.path.realpath(path)).is_relative_to(os.path.realpath(folder)):
+    # Resolved once: the path that is checked is the path that is read, so a link repointed in between changes nothing.
+    real = os.path.realpath(path)
+    if not Path(real).is_relative_to(os.path.realpath(folder)):
         raise ValueError(f"{value!r} is outside the dataset's folder {folder}; an image or audio file is read only from inside it")
-    return Path(os.path.realpath(path)).read_bytes(), path
+    # shortcut: O_NOFOLLOW (refuse a link at the last part of the path) is not on Windows, where only the single resolution guards.
+    fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as file:
+        size = os.fstat(file.fileno()).st_size
+        raw = file.read(MAX_MEDIA_BYTES + 1) if size <= MAX_MEDIA_BYTES else b""
+    if size > MAX_MEDIA_BYTES or len(raw) > MAX_MEDIA_BYTES:
+        raise ValueError(f"{value!r} ({path}) is {max(size, len(raw)):,} bytes, over the {MAX_MEDIA_BYTES:,}-byte limit for an image or audio file read into a message; use a URL or a smaller file")
+    return raw, path
 
 
 @jinja2.pass_context

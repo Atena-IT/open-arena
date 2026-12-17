@@ -299,6 +299,16 @@ part, whatever it holds:
   path to a local file, with no bytes, is a local path too: keep such files in
   a `folder` dataset.
 
+A local file is read into the message, as base64, when its row is rendered
+(one batch at a time), not when the request is made, so a row given to
+`on_sample` holds the whole file in its `input`. A file over 20 MB is refused, with its name and
+size: use a URL, which the provider fetches itself. The image type comes from
+the file's extension, else from its first bytes (`image/png` when neither is
+known); the audio format is the extension (`wav`, `mp3`, `flac`), else read
+from the header. Write the file's path through `as_image` or `as_audio`: a
+whole `image_url` or `input_audio` part in a row that names a local path or a
+`file:` URL is refused, even inside the folder.
+
 The input is then chat messages, so leave `input_schema` out (keep an
 `output_schema` for the answer):
 

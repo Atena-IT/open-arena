@@ -266,6 +266,80 @@ def test_a_symlink_in_the_datasets_folder_cannot_lead_out_of_it(tmp_path):
         _folder_part(tmp_path, "link.png")
 
 
+def _swap_after_resolving(monkeypatch, name, swap):
+    """Run `swap()` right after the engine resolves the path of a file called `name`: a link repointed between the
+    check and the read, as another process could do it."""
+    resolve = os.path.realpath
+
+    def realpath(path, *args, **kwargs):
+        out = resolve(path, *args, **kwargs)
+        if os.path.basename(str(path)) == name:
+            swap()
+        return out
+
+    monkeypatch.setattr(os.path, "realpath", realpath)
+
+
+def _folder_with_link(tmp_path):
+    """`ds/media/link.png`, a link to the folder's own `ok.png`; `secret.png` outside it holds other bytes."""
+    media = tmp_path / "ds" / "media"
+    media.mkdir(parents=True)
+    (media / "ok.png").write_bytes(PNG)
+    (tmp_path / "secret.png").write_bytes(PNG + b"secret")
+    try:
+        (media / "link.png").symlink_to(media / "ok.png")
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+    return media
+
+
+def test_a_link_repointed_after_the_check_does_not_read_what_was_not_checked(tmp_path, monkeypatch):
+    import base64
+
+    media = _folder_with_link(tmp_path)
+
+    def repoint():
+        (media / "link.png").unlink()
+        (media / "link.png").symlink_to(tmp_path / "secret.png")
+
+    _swap_after_resolving(monkeypatch, "link.png", repoint)
+    url = _folder_part(tmp_path, "media/link.png")["image_url"]["url"]
+    assert url == f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
+
+
+@pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="Windows has no O_NOFOLLOW: a file swapped for a link after the check is read")
+def test_a_file_swapped_for_a_link_after_the_check_is_not_followed(tmp_path, monkeypatch):
+    media = _folder_with_link(tmp_path)
+
+    def swap():
+        (media / "ok.png").unlink()
+        (media / "ok.png").symlink_to(tmp_path / "secret.png")
+
+    _swap_after_resolving(monkeypatch, "ok.png", swap)
+    with pytest.raises(OSError):
+        _folder_part(tmp_path, "media/ok.png")
+
+
+def test_a_media_file_over_the_size_limit_is_refused_before_it_is_read(tmp_path):
+    from openarena.datasets.dataset import MAX_MEDIA_BYTES
+
+    (tmp_path / "ds" / "media").mkdir(parents=True)
+    with open(tmp_path / "ds" / "media" / "big.png", "wb") as big:
+        big.truncate(MAX_MEDIA_BYTES + 1)  # sparse: no 20 MB on disk, and the check never reads it
+    with pytest.raises(ValueError, match=rf"big\.png.*{MAX_MEDIA_BYTES + 1:,} bytes, over the {MAX_MEDIA_BYTES:,}-byte limit"):
+        _folder_part(tmp_path, "media/big.png")
+
+
+def test_a_media_file_exactly_at_the_size_limit_is_read(tmp_path, monkeypatch):
+    monkeypatch.setattr("openarena.datasets.dataset.MAX_MEDIA_BYTES", len(PNG))
+    (tmp_path / "ds" / "media").mkdir(parents=True)
+    (tmp_path / "ds" / "media" / "1.png").write_bytes(PNG)
+    assert _folder_part(tmp_path, "media/1.png")["image_url"]["url"].startswith("data:image/png;base64,")
+    (tmp_path / "ds" / "media" / "2.png").write_bytes(PNG + b"x")
+    with pytest.raises(ValueError, match="over the"):
+        _folder_part(tmp_path, "media/2.png")
+
+
 def test_media_inside_the_datasets_folder_is_read_by_path_or_file_url(tmp_path):
     import base64
 

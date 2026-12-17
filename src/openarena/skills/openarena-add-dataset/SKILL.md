@@ -85,7 +85,10 @@ escapes them; never write `"{{ question }}"`.
 - **Images and audio.** `{{ image | as_image | tojson }}` and
   `{{ audio | as_audio | tojson }}` make a column a part of the message: a
   Hugging Face image or audio column, a URL, or a path inside a `folder`
-  dataset (a path that leaves its folder is refused). The input is then `{"messages": [{"role": "user", "content":
+  dataset (a path that leaves its folder is refused). A local file is read into
+  the message when its row is rendered, and over 20 MB is refused (use a URL);
+  a row's own `image_url` or `input_audio` part with a local path or `file:`
+  URL is refused, so always go through the filters. The input is then `{"messages": [{"role": "user", "content":
   [{"type": "text", "text": ...}, <the parts>]}]}`, with no `input_schema`.
 - **Strict.** A variable the row lacks is an error, not an empty string. For
   an optional column write `{{ hint | default("") | tojson }}`.
