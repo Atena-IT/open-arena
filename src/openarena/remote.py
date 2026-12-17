@@ -39,6 +39,9 @@ from openarena.executors import Event, Refused
 
 # Seconds between two looks at a run.
 POLL = 3.0
+# Seconds of silence (no cell changed, no connection event) after which following says it is still there, so a quiet
+# run is never taken for a command that has stopped.
+HEARTBEAT = 60.0
 # Seconds waited after each failed look at a run before the next, then it is given up: about five minutes in all,
 # for a platform that is being redeployed.
 BACKOFF = (3, 3, 5, 5, 10, 10, 15, 15) + (30,) * 8
@@ -602,16 +605,33 @@ class RemoteExecutor:
 
     def _follow(self, state: dict | None, say) -> dict:
         seen: dict[tuple[str, str], str] = {}
+        last = time.monotonic()
+
+        def spoken(event: dict) -> None:
+            nonlocal last
+            last = time.monotonic()
+            say(event)
+
         while True:
             if state is not None:
-                self._announce(state, seen, say)
+                self._announce(state, seen, spoken)
                 status = state.get("status")
                 if status not in ACTIVE and not (
                     status == "interrupted" and state.get("resume_on_start")
                 ):
                     break
+                if time.monotonic() - last >= HEARTBEAT:
+                    progress = state.get("progress") if isinstance(state.get("progress"), dict) else {}
+                    spoken(
+                        {
+                            "event": "still_following",
+                            "status": _clean(status),
+                            "done": progress.get("done"),
+                            "total": progress.get("total"),
+                        }
+                    )
                 time.sleep(POLL)
-            state = self._look(say)
+            state = self._look(spoken)
 
         self.unfinished = [
             (c.get("model"), c.get("dataset"))
@@ -627,8 +647,13 @@ class RemoteExecutor:
             )
         if status == "cancelled":
             raise Refused(f"The run was cancelled on the platform: {self.page}")
-        raise Refused(
-            f"The platform restarted under the run and has not resumed it; resume it from {self.page}"
+        if status == "interrupted":
+            raise Refused(
+                f"The platform restarted under the run and has not resumed it; resume it from {self.page}"
+            )
+        # Never a quiet end: a status this openarena does not know is said, with how to follow the run again.
+        raise self._stopped(
+            f"The platform reports the run as {signin.plain(str(status))!r}, which this openarena does not know how to follow."
         )
 
     def _look(self, say) -> dict:

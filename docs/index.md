@@ -45,9 +45,13 @@ openarena is a Python package (Python 3.12 to 3.14), published on PyPI as
 `openarena`. The simplest way to get it is [uv](https://docs.astral.sh/uv/),
 which also fetches the Python it needs.
 
-openarena runs on macOS and Linux. On Windows it runs inside WSL2, the Linux
-that Windows ships: the engine it builds on uses Unix-only Python modules.
-First get uv:
+openarena runs on macOS and Linux. On Windows, whatever runs or checks a
+workspace here (`check`, `evaluations run`, `leaderboards run`) runs inside WSL2,
+the Linux that Windows ships: the engine it builds on uses Unix-only Python
+modules. The commands that talk to a platform you have signed in to (`login`,
+`workspaces`, `<registry> list --remote`, `runs`, `leaderboards show`,
+`evaluations run --remote`, `pull`, `push`) also run natively in PowerShell: see
+[On Windows](cli.md#on-windows). First get uv:
 
 === "macOS and Linux"
 

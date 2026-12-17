@@ -50,6 +50,14 @@ change the configuration or the API.
 
 ### Fixed
 
+- Following a run on the platform now says so every minute while nothing changes (`Still following: the run is
+  running, 2/5 cells done.`), so a quiet run, after a redeploy say, cannot be taken for a command that stopped, and a
+  status this version does not know ends the command with that status and `runs follow NAME/N`, exit 1, never silently.
+- Results, `runs show` and `leaderboards show` write numbers by the kind of metric (tokens as `150,732`, cost as
+  `$0.1806`, latency as `12.1 s`), keep the model column whole, wrap long headings, and print the run's total cost under
+  the table; the per-model cost table is shown only when it splits the cost. `leaderboards show` counts the models it left
+  out in one line unless `--verbose`, and registry lists keep a row to one line.
+- On Windows, a character a legacy console code page cannot write (`→`, `★`) prints `?` instead of a traceback.
 - `openarena init` writes `CLAUDE.md` as the one line `@AGENTS.md` on every system. The template held it
   as a git link, which a wheel built from a Windows checkout shipped as a broken file reading `AGENTS.md`.
 - A Harbor trial's trace sums to what the trial cost when its agent's steps leave usage out

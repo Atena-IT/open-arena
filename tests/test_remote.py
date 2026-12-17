@@ -277,6 +277,41 @@ def test_a_run_interrupted_by_a_restart_is_followed_until_it_resumes(platform):
     assert platform.polled == 3
 
 
+def test_two_redeploys_in_a_row_still_end_with_the_result(platform):
+    down = (503, "<html>offline</html>")
+    platform.states = [
+        run("running", [cell(status="running")]),
+        down,
+        down,
+        run("interrupted", resume_on_start=True),
+        run("queued"),
+        down,
+        run("running", [cell(status="running")]),
+        run("succeeded", [cell(reward=0.5)]),
+    ]
+    out = invoke()
+    said = flat(out)
+    assert out.exit_code == 0, out.output
+    assert said.count("Connection to the platform is back.") == 2
+    assert "0.5000" in out.output and "d1 done" in said
+
+
+def test_a_quiet_run_says_now_and_then_that_it_is_still_followed(platform, monkeypatch):
+    monkeypatch.setattr(remote, "HEARTBEAT", 0)
+    platform.states = [run("running", [cell(status="running")])] * 2 + [run("succeeded", [cell(reward=0.5)])]
+    out = invoke()
+    assert out.exit_code == 0
+    assert "Still following: the run is running, 1/1 cells done." in flat(out)
+
+
+def test_a_status_it_does_not_know_is_never_a_quiet_end(platform):
+    platform.states = [run("running"), run("resuming\x1b[31m")]
+    out = invoke()
+    said = flat(out)
+    assert out.exit_code == 1 and "\x1b" not in out.output
+    assert "does not know how to follow" in said and "`openarena runs follow smoke/1`" in said
+
+
 def test_a_cancelled_run_is_reported(platform):
     platform.states = [run("cancelled")]
     out = invoke()

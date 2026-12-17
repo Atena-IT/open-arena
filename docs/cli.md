@@ -50,6 +50,12 @@ openarena leaderboards run overall    # rank what ran
 
 ## Paths, global options and exit codes
 
+**Numbers read the same everywhere** a result, a run or a ranking prints them (`evaluations run`, `runs follow`,
+`runs show`, `leaderboards show`), by the kind of metric its name says: tokens and rates as whole numbers with
+separators (`150,732`), cost in dollars (`$0.1806`), latency with its unit (`12.1 s`, `1,509 ms`), anything else
+(rewards, scores, rates) four decimals. A column headed with several words wraps rather than cuts, and the model
+column is never folded.
+
 ### Run it from the workspace folder
 
 Every command resolves its paths against the folder you run it from. Two
@@ -71,6 +77,18 @@ and pass the same `--state-dir` to every command that should see the same runs.
     `my-arena`, and the keys and Harbor tasks come from `my-arena/`, but the run
     lands in `./.open-arena/smoke/`, not in `my-arena/.open-arena/`. A later
     `openarena leaderboards run` from inside `my-arena` will not find it.
+
+### On Windows
+
+What runs or checks a configs folder here (`check`, `evaluations run` without `--remote`, `leaderboards run`) needs
+the engine's framework, which imports a Unix-only Python module: on Windows run it in WSL2 ([the quickstart](index.md)
+has the steps). The commands that only talk to a platform you signed in to run natively in PowerShell, with `uv tool
+install open-arena`: `login`, `whoami`, `logout`, `workspaces`, `keys`, `<registry> list --remote`, `runs list`,
+`show`, `cancel` and `follow`, `leaderboards show`, `evaluations run NAME --remote`, `pull` and `push`. Natively the sign-in is
+kept in the Windows Credential Manager, and `credentials.json` is in `%APPDATA%\openarena` (the permission bits it has on
+Linux do not exist there: the folder is your profile's, which only you can read by default). A sign-in is the platform's,
+not the shell's: signing in from WSL does not sign in PowerShell, nor the other way round. Output redirected to a file
+under a legacy code page prints `?` for a character it cannot write (`→`, `★`), not a traceback.
 
 ### Global options
 
@@ -622,7 +640,9 @@ columns are the ones that help pick; `models` and `datasets` add what only the p
 | `datasets list --remote` | `type`, `rows` (known for an upload), `reward`, `description` |
 | the others | as for a configs folder |
 
-Below the table it says how many entries there are and in which workspace. Without `--remote`, a person who is signed
+A row is one line: a description is cut to what the terminal leaves it (`…`), a long name or model id too, and a
+short column (a price, a count) keeps its width; `--json` has every word. Below the table it says how many entries
+there are and in which workspace. Without `--remote`, a person who is signed
 in is told once, in a dim line under the table, that `--remote` lists the platform's; the local list is unchanged.
 
 ### Runs on the platform
@@ -641,7 +661,8 @@ that many; the line below says how many there are. `--json` writes every run, no
 
 **`runs show NAME/N`** prints the run: a header line (status, cells, score, cost, start, how long it worked), why a cell
 or the run failed, then for a run that succeeded the result table per dataset, as `evaluations run` prints it, and
-what it cost per model and kind of spend. A run with no result yet (queued, running, failed, cancelled) prints where
+under it `Total cost`. A table of the cost per model and kind of spend (models, judges, embeddings, sandboxes) follows
+only when more than one kind was spent, since one kind is the table's own `cost` column. A run with no result yet (queued, running, failed, cancelled) prints where
 each cell is instead. It reads, so it exits 0 whatever the run's status (`runs follow` is the one that exits 1 on a failed
 cell). `--json FILE` writes the platform's result as received; for a run that has none it writes nothing and exits 1,
 after printing the run.
@@ -656,11 +677,12 @@ the command says so and sends nothing.
 ### Leaderboards on the platform
 
 ```shell
-openarena leaderboards show NAME [--json FILE] [--workspace NAME]
+openarena leaderboards show NAME [--json FILE] [--verbose] [--workspace NAME]
 ```
 
 Prints the saved leaderboard NAME ranked by the platform, over its scope and shares, as its page ranks it: a table
-with a row per model (score, each weighted metric, ★ for the frontier), then the models left out and why. It is the
+with a row per model (score, each weighted metric, ★ for the frontier), then the models left out and why: a line each up to three of them, otherwise one line that counts them
+(`21 models not ranked`), and `--verbose` lists each with why. It is the
 platform's own ranking, so it needs no `.open-arena` folder and no finished run of yours; `leaderboards run` ranks the
 finished runs under a state dir instead. A leaderboard of Harbor tasks ranks by pass rate: `show` prints the plain
 columns of its rows and says so, and the platform's page has the full view. A leaderboard with no scores yet is a
