@@ -72,6 +72,17 @@ REMEMBER = 900
 # What `uuid4().hex` makes: a stored key that is anything else was not written by this code.
 KEY = re.compile(r"[0-9a-f]{32}")
 
+class Denied(Refused):
+    """The platform will not let this key do it (a 401 or 403): the same request fails again, so a push stops asking."""
+
+
+class Lost(Refused):
+    """The platform could not be reached, or is failing: a push stops, and says what is left."""
+
+
+# Said when a change got no answer: it may have been made.
+CHANGE_LOST = "The change may or may not have been made: `openarena push` again lists what is left to do."
+
 UNKNOWN = (
     "The platform did not confirm the run, which may or may not have been queued. Run the same command again within "
     "15 minutes: it asks again with the same key, so you get that run, never a second one."
@@ -369,22 +380,34 @@ class RemoteExecutor:
             )
         )
 
-    def _call(self, method: str, path: str, what: str, *, missing: str | None = None):
+    def _call(
+        self,
+        method: str,
+        path: str,
+        what: str,
+        *,
+        body=None,
+        missing: str | None = None,
+        ok: tuple[int, ...] = (200,),
+        attempts: int = ATTEMPTS,
+        lost: str = "",
+    ):
         """The JSON the platform answers `method path` with, as received; anything else is a `Refused` in plain words.
 
         `what` is the thing asked for with its article ("a list of models"), `missing` the sentence for a 404 that names
-        no workspace (the thing is not there)."""
+        no workspace (the thing is not there), `ok` the statuses that are success (a 204 has no answer), `lost` what to
+        add when a change may have been made though no answer came."""
         url = self.credentials.url
         try:
-            status, answer, got = self._send(method, path, attempts=ATTEMPTS)
+            status, answer, got = self._send(method, path, body, attempts=attempts)
         except signin.Unreachable as e:
-            raise Refused(unreachable(e, url)) from None
+            raise Lost(f"{unreachable(e, url)} {lost}".strip()) from None
         except signin.LoginError as e:  # a redirect
             raise Refused(signin.plain(e)) from None
         if status in TRANSIENT:
-            raise Refused(_down(status, got, url))
-        if status == 200:
-            if answer is None:
+            raise Lost(f"{_down(status, got, url)} {lost}".strip())
+        if status in ok:
+            if answer is None and status != 204:
                 raise Refused(
                     f"{url} sent something that is not {what}: is it an Open Arena platform's web app?"
                     + (" It sent a web page." if _html(got) else "")
@@ -395,7 +418,8 @@ class RemoteExecutor:
         if status == 422 and _reason(answer):
             raise Refused(_reason(answer))
         off = f"{url} does not serve {what}: it may be an older platform than this openarena, or the address is wrong."
-        raise self._refused(status, answer, got, off)
+        refused = self._refused(status, answer, got, off)
+        raise (Denied if status in (401, 403) else Refused)(str(refused))
 
     @staticmethod
     def _run_path(name: str, number: int) -> str:
@@ -447,6 +471,25 @@ class RemoteExecutor:
         if not isinstance(answer, dict):
             raise Refused(f"{self.credentials.url} sent something that is not a run: is it an Open Arena platform's web app?")
         return answer
+
+    def _entry_path(self, section: str, name: str) -> str:
+        return f"{REGISTRY_PATHS[section]}/{urllib.parse.quote(name, safe='')}"
+
+    def create(self, section: str, name: str, entry: dict) -> dict:
+        """Add `entry` under `name` to a registry of the workspace (`POST`: the platform refuses a name already taken)."""
+        return self._call(
+            "POST", REGISTRY_PATHS[section], "an entry", body={"name": name, **entry}, ok=(200, 201, 202), attempts=1, lost=CHANGE_LOST
+        )
+
+    def update(self, section: str, name: str, changes: dict) -> dict:
+        """Change the fields `changes` names of an entry (`PATCH`: a field not named stays as it is)."""
+        missing = f"The platform has no {section.replace('_', ' ').rstrip('s')} {name!r}{self._where()}: it was deleted meanwhile."
+        return self._call("PATCH", self._entry_path(section, name), "an entry", body=changes, missing=missing, attempts=1, lost=CHANGE_LOST)
+
+    def delete(self, section: str, name: str) -> None:
+        """Delete an entry from a registry of the workspace."""
+        missing = f"The platform has no {section.replace('_', ' ').rstrip('s')} {name!r}{self._where()}: it is gone already."
+        self._call("DELETE", self._entry_path(section, name), "an entry", missing=missing, ok=(200, 204), attempts=1, lost=CHANGE_LOST)
 
     def ranking(self, name: str) -> dict:
         """A saved leaderboard ranked by the platform, as its page ranks it."""

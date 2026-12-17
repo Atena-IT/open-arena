@@ -33,6 +33,8 @@ From a checkout of the library, prefix it with `uv run`:
 | [`openarena runs show`](#runs-on-the-platform) | prints a run: how it went, its result and its cost | the platform | nothing, unless `--json` |
 | [`openarena runs cancel`](#runs-on-the-platform) | cancels a queued or running run | the platform | the platform |
 | [`openarena leaderboards show`](#leaderboards-on-the-platform) | prints a saved leaderboard's ranking, as its page ranks it | the platform | nothing, unless `--json` |
+| [`openarena pull`](#pulling-and-pushing-registries) | writes the platform workspace's registries as a configs folder | the platform | the configs folder |
+| [`openarena push`](#pulling-and-pushing-registries) | sends a configs folder's changes to the workspace, after showing the plan | a configs folder, the platform | the platform |
 | [`openarena keys list`](#your-api-keys) | lists your API keys on the platform | the platform | nothing |
 | [`openarena keys revoke`](#your-api-keys) | revokes one of them | the platform | the platform |
 
@@ -686,6 +688,96 @@ platform's own ranking, so it needs no `.open-arena` folder and no finished run 
 finished runs under a state dir instead. A leaderboard of Harbor tasks ranks by pass rate: `show` prints the plain
 columns of its rows and says so, and the platform's page has the full view. A leaderboard with no scores yet is a
 sentence from the platform ("No run has succeeded yet"), exit 1.
+
+## Pulling and pushing registries
+
+```shell
+openarena pull [DEST] [--force] [--workspace NAME]
+openarena push [PATH] [--prune] [--dry-run] [--yes] [--workspace NAME]
+```
+
+`pull` and `push` keep a configs folder and a platform workspace the same, in both directions, the way `git pull` and
+`git push` keep two copies of a repository. Both use the workspace `--workspace`, `OPENARENA_WORKSPACE` or `login
+--workspace` chooses ([Which workspace](#which-workspace)), and what the platform lets *you* do: `push` goes through
+the registries' own endpoints (the ones the web app saves with), so a member who may write models and nothing else
+pushes models and is refused the rest, as in the app. It never needs the admin-only workspace import, which makes a new
+workspace instead of changing one.
+
+**`openarena pull [DEST]`** writes the eight registries of the workspace as `DEST/<registry>.yaml` (`DEST` is
+`./configs` by default), the files `openarena init` lays out and `check` reads. A registry the workspace holds empty
+is not written. It reads, and changes nothing on the platform. A file that already exists and differs from the
+platform's is left alone: `pull` lists, per file, the entries that are only on the platform, those that differ (with the
+fields), and those only in the file, writes nothing, and exits 1. `--force` replaces those files whole (comments and
+entries only the file had are lost, so commit yours first). A file that holds what the platform holds is not touched.
+What is pulled is registries only: an environment's build folder, Harbor task folders and uploaded dataset files stay
+on the platform, and a dataset that reads an upload says so.
+
+**`openarena push [PATH]`** sends `PATH` (a configs folder, `./configs` by default, or one registry file such as
+`models.yaml`) to the workspace. It reads the platform, compares entry by entry, and prints the plan before anything
+changes: per registry, how many entries it would add, change, and leave alone, the ones only the platform has, and a
+line per addition (`+`), change (`~`, with the fields it sends) and deletion (`-`).
+
+- **Nothing is deleted** unless `--prune`, which adds the entries the platform has and the files do not to the plan as
+  deletions, listed. Without it they stay, and the plan says how many.
+- **`--dry-run`** prints the plan and stops. **`--yes`** applies it without asking; without it, it asks, a no (or no
+  terminal) changes nothing.
+- A change sends only the **fields that differ** (a `PATCH`), a field taken out of the file goes back to its default,
+  and a new entry is sent whole (a `POST`). It applies in the order the registries refer to each other (models, rewards,
+  MCP servers, A2A agents, environments, datasets, evaluations, leaderboards); deletions go the other way round.
+- The engine's `check` is a pre-flight **only for the entries the push would send**: an error in one is printed and
+  nothing is pushed, while an entry the platform already holds as it is, even one `check` dislikes, does not block the
+  rest. The platform checks again and has the last word.
+- A refusal is said per entry, with the platform's own reason. A refusal for a missing permission names it (`You need
+  models.write in default`) and the rest of that registry is skipped, the other registries still go; other refusals
+  (a name taken meanwhile, a value the platform rejects) skip only that entry. If the platform cannot be reached
+  mid-push it stops, says the change in flight may or may not have been made, and lists what was not tried. It
+  exits 1 whenever a change was not made; running the same command again plans only what is left.
+
+What the platform sends is printed as text, as everywhere in this chapter.
+
+### Secrets never travel
+
+A key is not part of a registry file. In what the platform serves, the values under an entry's `headers` and `env`
+(an MCP server's, an A2A agent's, an environment's) and under a key named like a secret (`api_key`, `token`,
+`password`, `secret`, `credentials`) are keys. `pull` writes each as a reference to a variable, which the engine
+reads from the environment (`.env`) when it runs the entry ([Environment variables](#environment-variables)):
+
+| the platform has | the file gets |
+|---|---|
+| `headers: {Authorization: "Bearer sk-live-…"}` on the MCP server `tools` | `Authorization: Bearer ${TOOLS_AUTHORIZATION}` |
+| `env: {GITHUB_TOKEN: "ghp_…"}` | `GITHUB_TOKEN: ${GITHUB_TOKEN}` |
+| a masked value (`••••6789`, what a member without write sees) | `${TOOLS_AUTHORIZATION}`: a mask is never written either |
+| a value that already is `${NAME}` or `Bearer ${NAME}` | the same, as written |
+
+and lists the variables to set. `push` refuses an entry that holds a key written out (nothing at all is pushed, and the
+message names the entry, never the value): write `${NAME}` instead. A reference you write in a **new** entry is sent as
+written: the platform stores the reference, and where it is read from is the platform's rule. For an entry the
+platform **already holds**, a field you did not touch is not sent at all; a field you did change that contains a
+reference you left as pulled (adding one header beside `Authorization`, say) is sent with that reference put back to the
+value the platform itself had sent for it, so the change does not erase the key. That value only goes back to the
+platform it came from, never to a file or the screen. To set or rotate a key, use the entry's page in the web app.
+
+### How the platform's entries map to the YAML
+
+An entry the platform serves is the engine's entry under its `name`, plus what the platform computes. `pull` keeps the
+engine's fields and drops the rest, and `push` compares in the same form, so an entry you pulled and did not edit is
+*unchanged* however the platform words its defaults (an empty `tags`, a `None`, a field at its default are left out of both).
+
+| registry (file) | endpoint | write permission | left out of the file (the platform's own) |
+|---|---|---|---|
+| `models` | `/models` | `models.write` | provider, vendor, end-of-life, prices and their source, availability, last run price, tools, last check, position |
+| `rewards` | `/rewards` | `rewards.write` | position, the `block` form of the reward |
+| `datasets` | `/datasets` | `datasets.write` | vendor, kind, rows, position |
+| `mcp_servers` | `/mcp-servers` | `mcp.write` | last check, position |
+| `a2a_agents` | `/a2a-agents` | `a2a.write` | last check, position |
+| `environments` | `/environments` | `environments.write` | which datasets use it, last check, position |
+| `evaluations` | `/evaluations` | `evaluations.run` (add or change), `evaluations.manage` (delete) | the Harbor harnesses set in the web app (`harbor`) |
+| `leaderboards` | `/leaderboards` | `leaderboards.write` | `hidden_series` |
+
+What is on that right-hand side is never sent, so a `push` leaves it as it is on the platform. The platform may refuse
+a change a registry file can express: a model's `type` cannot change once saved, for instance; the refusal names the
+entry and the field. What the platform's `PATCH` does not take cannot be pushed as a change: delete and add the entry
+(`--prune`), after looking at what depends on it.
 
 ## Signing in to a platform
 
