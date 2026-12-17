@@ -379,8 +379,9 @@ Two consequences of "one folder per evaluation name":
 
 - **Running the same evaluation again resumes it.** Finished cells are kept
   and only the missing or failed ones run. After changing what a finished cell
-  depends on (a dataset, a model's params, a reward), add `--no-cache`, or the
-  old cells are reused ([Evaluations](guides/evaluations.md#resuming-and-starting-over)).
+  depends on (a dataset's config, a model's params, a reward), the cells it
+  changed run again; after editing a rows file in place, add `--no-cache`, or
+  the old cells are reused ([Evaluations](guides/evaluations.md#resuming-and-starting-over)).
 - **The latest run of an evaluation replaces the previous one's
   `result.json`.** To keep both, copy the first away, save the second under
   another evaluation name, or run it into another `--state-dir`.

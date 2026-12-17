@@ -381,18 +381,25 @@ down: no row of those cells got an answer, so they failed rather than scoring
 0, and a plain rerun runs them once the cause is fixed. Only a cell where some
 rows answered is kept with 0 for the others; rerun it with `--no-cache`.
 
-The saved state does not record what a finished cell was computed from, so it
-keeps the cell even when its inputs changed. Use `--no-cache` to start over:
+Each finished cell is saved with a hash of the config it was computed from,
+beside its state (`<state-dir>/NAME/<dataset>/cells.json`): its model's entry,
+its dataset's entry (with the `metrics` every dataset gets) and its reward's
+entry, each with the entries they name (a judge model, an MCP server, an
+environment), as written, so a `${NAME}` secret is not part of it and rotating
+a key runs nothing again. When one of them changed, the cell runs again and
+the run says so in one line
+(`qa · right: its model changed since it last ran, so it runs again`). State
+saved before the hash existed is reused as it is. What the hash does not see
+is what a file holds, so use `--no-cache` to start over after those:
 
 | you changed | finished cells are | do |
 |---|---|---|
 | nothing; the run stopped or a cell failed | still right | run again |
 | `--batch-size` or `batch_size` | still right | run again |
 | `description`, `tags` | still right | run again |
-| the `language_models` list | possibly stale | `--no-cache` |
-| a dataset's rows, templates, `limit` or `repeat` | stale | `--no-cache` |
-| a reward, or any `metrics` | stale | `--no-cache` |
-| a model's `params` or `model` id | stale | `--no-cache` |
+| the `language_models` list | those still listed are right; a new model runs | run again |
+| a dataset's `config` (templates, `limit`, `repeat`, ...), a reward, any `metrics`, a model's `params` or `model` id | stale: they run again, and say why | run again |
+| the rows of a file a dataset reads, edited in place, or a Harbor task folder | stale | `--no-cache` |
 | rate limits made rows score 0 | finished, but scored too low | `--no-cache` |
 
 !!! warning "`--no-cache` drops every cell of the evaluation"
@@ -512,7 +519,7 @@ the calls it was billed for:
 
     Every model on the same datasets, `temperature: 0` on each, `cost` and
     `avg_latency` as columns (both rank lower first on their own), a `seed`. When a new model
-    comes out, add it to the list and run with `--no-cache`, or give it an
+    comes out, add it to the list and run again (only it runs), or give it an
     evaluation of its own: a leaderboard puts them side by side either way.
 
 === "A large sweep"
@@ -568,8 +575,9 @@ What `check` cannot see:
   read back.
 - **A batch too large for your rate limit.** It shows as `All retries failed`
   warnings and a low reward, not as an error.
-- **Saved cells from before a change.** The run reuses them silently. Add
-  `--no-cache` after changing what they depend on.
+- **Saved cells from before a change.** A change to a model's entry, a
+  dataset's config or a reward runs the cells it changed again. A rows file
+  edited in place is not seen: add `--no-cache`.
 - **A `${NAME}` set nowhere.** `check` only warns; the run refuses to start
   and names it.
 

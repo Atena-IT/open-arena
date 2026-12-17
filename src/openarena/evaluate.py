@@ -25,7 +25,9 @@ import contextlib
 import contextvars
 import copy
 import functools
+import hashlib
 import inspect
+import json
 import sys
 import threading
 import traceback
@@ -35,12 +37,13 @@ from typing import Awaitable, Callable
 
 import numpy as np
 import synalinks
+import yaml
 from synalinks.src import ops, tree
 
 synalinks.disable_keras_backend()  # MUST precede `import keras_tuner`
 
 import keras_tuner.errors  # noqa: E402
-from keras_tuner.src.engine import trial as trial_module  # noqa: E402
+from keras_tuner.src.engine import metrics_tracking, trial as trial_module  # noqa: E402
 from keras_tuner.src.engine import tuner_utils  # noqa: E402
 
 from synalinks.src.utils.naming import to_snake_case  # noqa: E402
@@ -823,6 +826,107 @@ def _resume_grid(oracle):
     return scored, retrying
 
 
+# What a cell's cached score depends on, kept beside the tuner's state: `<state_dir>/<dataset>/cells.json`, `{model: {part: hash}}`.
+CELLS_FILE = "cells.json"
+
+
+def _declared(raw: dict, *roots) -> dict:
+    """`roots`, as written in the config, and every registry entry they name (a judge model, an MCP server, an environment).
+
+    Found by walking the strings of `roots`, so one that merely matches an entry's name counts too: a rerun too many, never a stale score.
+    """
+    found, todo = {}, list(roots)
+    while todo:
+        node = todo.pop()
+        if isinstance(node, str):
+            for section in ("models", "mcp_servers", "environments"):
+                entries = raw.get(section) or {}
+                if node in entries and f"{section}.{node}" not in found:
+                    found[f"{section}.{node}"] = entries[node]
+                    todo.append(entries[node])
+        elif isinstance(node, dict):
+            todo.extend(node.values())
+        elif isinstance(node, list):
+            todo.extend(node)
+    return found
+
+
+def _written(config_path: str) -> dict:
+    """The config as it is written, once per run: `${NAME}`s kept, not the secrets they stand for (a rotated key reruns nothing)."""
+    return yaml.load(Path(config_path).read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
+
+
+def _fingerprints(raw: dict, ds_name: str, model_ids: list[str]) -> dict[str, dict[str, str]]:
+    """Per model of the axis, a hash of each part its cell on `ds_name` is scored from: its `model`, the `dataset`, the `reward`.
+
+    The model's entry, the dataset's entry with the metrics every dataset gets, the reward's entry with the default models it falls back to,
+    each with the registry entries they name. What a dataset reads from a file is not in it.
+    """
+    evaluation = raw.get("evaluation") or {}
+    dataset = (raw.get("datasets") or {}).get(ds_name)
+    reward = (raw.get("rewards") or {}).get((dataset or {}).get("reward"))
+    dataset_part = [dataset, evaluation.get("metrics")]
+    reward_part = [reward, evaluation.get("default_language_model"), evaluation.get("default_embedding_model")]
+    digest = lambda *value: hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]  # noqa: E731
+    return {
+        m: {
+            "model": digest((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m), _declared(raw, m)),
+            "dataset": digest(dataset_part, _declared(raw, *dataset_part)),
+            "reward": digest(reward_part, _declared(raw, *reward_part)),
+        }
+        for m in model_ids
+    }
+
+
+def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Path, ds_name: str) -> dict[str, list[str]]:
+    """Make a dataset's cached cells follow their config: a cell whose stored hash differs is taken back to run again.
+
+    Returns `{model: parts that changed}`. A cell with no stored hash (state from before this existed) is kept as it is
+    and takes today's. The order is what a crash can survive: the trial is wiped and saved, its Harbor trials set aside,
+    and only then is the new hash stored; at any point before that the next run finds the old hash and does it again.
+    """
+    cells = Path(tuner.project_dir) / CELLS_FILE
+    try:
+        stored = json.loads(cells.read_text())
+    except (OSError, ValueError):
+        stored = {}
+    changed = {m: [k for k, v in found.items() if stored[m].get(k) != v] for m, found in fingerprints.items() if isinstance(stored.get(m), dict)}
+    changed = {m: parts for m, parts in changed.items() if parts}
+    for trial in tuner.oracle.trials.values():
+        if (model := trial.hyperparameters.values.get("language_model")) in changed:
+            # The score it holds is not this config's: no metrics to average into, so the rerun is a first run.
+            trial.metrics, trial.score, trial.best_step = metrics_tracking.MetricsTracker(), None, 0
+            trial.status, trial.message = trial_module.TrialStatus.INVALID, f"its {' and '.join(changed[model])} changed since it last ran"
+            tuner.oracle._save_trial(trial)
+    for model in changed:
+        _set_aside_harbor_trials(state_dir, ds_name, model)
+    if {**stored, **fingerprints} != stored:
+        cells.write_text(json.dumps({**stored, **fingerprints}, indent=1))
+    return changed
+
+
+def _set_aside_harbor_trials(state_dir: Path, ds_name: str, model: str) -> None:
+    """Take a cell's lines out of `harbor/trials.jsonl` into an archive beside it: its answered trials are of the config it had (ABC-258)."""
+    log = Path(state_dir) / "harbor" / TRIALS_LOG
+    kept, aside = [], []
+    for line in log.read_bytes().splitlines(keepends=True) if log.is_file() else []:
+        try:
+            cell = json.loads(line)
+            ours = isinstance(cell, dict) and (cell.get("dataset"), cell.get("model")) == (ds_name, model)
+        except ValueError:
+            ours = False  # a line a crash cut short stays where it is
+        (aside if ours else kept).append(line)
+    if not aside:
+        return
+    stamp, n = int(log.stat().st_mtime), 0
+    while (archive := log.with_suffix(f".{stamp}.{n}.jsonl" if n else f".{stamp}.jsonl")).exists():
+        n += 1
+    archive.write_bytes(b"".join(aside))
+    kept_log = log.with_suffix(".jsonl.new")
+    kept_log.write_bytes(b"".join(kept))
+    kept_log.replace(log)
+
+
 async def run_sweep(
     config_path: str,
     *,
@@ -840,7 +944,9 @@ async def run_sweep(
     """Run the full sweep and return the JSON-serializable result dict.
 
     `on_event`, when given, receives progress dicts as the sweep advances:
-    `sweep_start` (models, datasets), `dataset_start`, `dataset_resumed`
+    `sweep_start` (models, datasets), `dataset_start`, `cell_stale` (a
+    cached cell whose config changed, so it runs again: dataset, model,
+    `changed` parts, `why`; before `dataset_resumed`), `dataset_resumed`
     (models already scored / queued for a retry, only when a previous
     attempt left state behind), `dataset_ready` (batches), `cell_build`
     (model, just before the cell's program is built), `cell_start`
@@ -898,13 +1004,21 @@ async def run_sweep(
     while it ran. A row that alone got no answer scores 0 and the cell goes
     on. The result's rows carry each cell's `status`.
 
+    Each cell is saved with a hash of the config it was computed from (its
+    model's entry, its dataset's entry, its reward's entry, with the entries
+    they name, as written: `_fingerprints`, in `<dataset>/cells.json`). A
+    cell whose hash differs runs again, and `cell_stale` / a warning say why;
+    state with no hash is reused as it is. A file a dataset reads is not in it.
+
     `no_cache=True` drops every per-dataset cache before starting — use
-    it when the model list or any dataset's reward / metric set changed.
-    It is also what makes a run un-resumable, so a resume must never set it.
+    it to redo cells the hash cannot tell changed (a rows file edited in
+    place) or whose rows scored 0. It is also what makes a run un-resumable,
+    so a resume must never set it.
     `verbose` is forwarded to `Program.evaluate` (0 silent,
     1 progress bar, 2 per-batch).
     """
     cfg = Config.load(config_path)
+    written = _written(config_path)
     trials = Path(state_dir) / "harbor" / TRIALS_LOG
     if no_cache and trials.is_file():
         # Starting over replays no Harbor trial of an earlier run either (ABC-258): its lines are set aside, kept.
@@ -1089,6 +1203,11 @@ async def run_sweep(
             # `overwrite=no_cache` above wiped the project when the caller asked
             # for a clean run; otherwise the tuner has just reloaded whatever the
             # previous attempt left behind, and this decides what is left to do.
+            # A cell cached under another config (its model, dataset or reward changed) runs again: said, a line each.
+            for model, parts in _follow_config(tuner, _fingerprints(written, ds_name, model_ids), Path(state_dir), ds_name).items():
+                why = f"{ds_name} · {model}: its {' and '.join(parts)} changed since it last ran, so it runs again (not served from the cache)"
+                warnings.warn(why)
+                emit({"event": "cell_stale", "dataset": ds_name, "model": model, "changed": parts, "why": why})
             scored, retrying = _resume_grid(tuner.oracle)
             pending = [m for m in model_ids if m not in scored]
             if scored or retrying:

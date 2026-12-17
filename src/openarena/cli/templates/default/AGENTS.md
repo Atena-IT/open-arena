@@ -52,7 +52,7 @@ environments/<name>/environment/   an environment's build context
 openarena check configs                         # validate every registry: problems, lines, fixes
 openarena evaluations list                      # what can run
 openarena evaluations run <name>                # sweep into .open-arena/<name>/; resumes if run again
-openarena evaluations run <name> --no-cache     # start over after changing what a cell depends on
+openarena evaluations run <name> --no-cache     # start over: every cell runs again (a changed config alone reruns its cells)
 openarena leaderboards run <name>               # rank every result.json by a saved leaderboard
 openarena <registry> list                       # models, rewards, datasets, mcp-servers, a2a-agents,
                                                 # environments, evaluations, leaderboards

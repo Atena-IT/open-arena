@@ -182,8 +182,9 @@ flowchart LR
 A finished cell is kept. Run the same evaluation again and it resumes: cells
 that completed are read back, cells that failed or never ran are run. This is
 what makes a long sweep cheap to fix: correct a key or a template, run again.
-When you change something finished cells depend on (the model list, a
-dataset's reward or metrics), add `--no-cache` to start over. See
+When you change something finished cells depend on (a model, a dataset's
+config, a reward), the cells it changed run again, and say why; after editing
+a rows file in place, add `--no-cache` to start over. See
 [Running evaluations](guides/evaluations.md) and
 [Reading results](guides/results.md).
 
