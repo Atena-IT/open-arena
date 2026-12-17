@@ -317,7 +317,8 @@ class _NoAnswerGuard(synalinks.callbacks.Callback):
 
     def on_test_end(self, logs=None):
         if self.unanswered and not self.answered:
-            why = masking.mask(" ".join(str(self.first_error or "see the warnings above").split()), masking.secrets_of())  # before the cut: a key at it is not left half shown
+            # Masked first, then made one line: a secret that holds a newline, a tab or two spaces is spelled as the environment holds it.
+            why = " ".join(masking.mask(str(self.first_error or "see the warnings above"), masking.secrets_of()).split())  # before the cut: a key at it is not left half shown
             raise keras_tuner.errors.FailedTrialError(
                 f"no row got an answer: all {self.unanswered} row(s) failed; the first error: {why[:MAX_FIRST_ERROR]}"
             )

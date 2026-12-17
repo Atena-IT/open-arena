@@ -72,6 +72,22 @@ def test_a_key_the_guards_cut_would_split_is_masked_before_the_cut(tmp_path, mon
     assert SECRET[:8] not in _kept(result, events, tmp_path / "state")
 
 
+@pytest.mark.parametrize("secret", ["line-one-abcdefgh\nline-two-ijklmnop", "two  spaces  secret", "tab\tsecret-xyz"])
+def test_a_secret_that_holds_whitespace_is_masked_as_the_environment_spells_it(tmp_path, monkeypatch, secret):
+    """The guard shortens the error to one line: it masks first, or a secret with a newline, a tab or a double space is no longer found."""
+    monkeypatch.setenv("SIGNING_PRIVATE_KEY", secret)
+
+    async def refused(self, messages, **kwargs):
+        raise _Refused(f"401 the key {secret} is refused")
+
+    monkeypatch.setattr(synalinks.LanguageModel, "_acompletion", refused)
+    result, events, _ = _run(_config(tmp_path), tmp_path / "state")
+    assert all("the key *** is refused" in e for e in _errors(events).values())  # in the guard's message
+    kept = _kept(result, events, tmp_path / "state")
+    # and in what the state folder kept, `trial.json` among it: as it is, as JSON writes it, and collapsed
+    assert not any(form in kept for form in (secret, json.dumps(secret)[1:-1], " ".join(secret.split())))
+
+
 def _a2a_config(tmp_path, url):
     rows = tmp_path / "rows.jsonl"
     rows.write_text("\n".join(json.dumps(r) for r in ROWS) + "\n")
