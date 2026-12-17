@@ -38,7 +38,7 @@ _NAME = TypeAdapter(Name)
 def is_name(value: Any) -> bool:
     """Whether `value` is a registry key, by the very rule every `Name` of the schema applies."""
     try:
-        _NAME.validate_python(value)
+        _NAME.validate_python(value, strict=True)
     except ValueError:
         return False
     return True

@@ -635,6 +635,8 @@ def test_a_name_has_one_length_rule_for_check_and_the_run():
             assert accepted
         except ValueError:
             assert not accepted
+    assert check_registry("models", {b"abc": {"model": "a/b"}}).errors  # a key that is not text is not a name
+
 
 
 def test_an_evaluation_naming_a_dataset_or_a_model_twice_is_refused():
