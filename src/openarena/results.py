@@ -46,7 +46,7 @@ class SweepResults:
             self.metric_directions.setdefault(alias, direction)
         self.errors[dataset] = {}
         for trial in oracle.trials.values():
-            model = trial.hyperparameters.get("language_model")
+            model = trial.hyperparameters.values.get("language_model")
             if model is None:
                 continue  # a trial of another search space, left in the cache
             self.statuses[model, dataset] = trial.status
