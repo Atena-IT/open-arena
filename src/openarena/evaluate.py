@@ -823,6 +823,41 @@ def _resume_grid(oracle):
     return scored, retrying
 
 
+# What a sweep sets for the whole process and puts back: the framework's default models (the instance and the
+# identifier it was made from) and the seed. The first sweep running keeps what was there, the last one to end restores it.
+_DEFAULTS = ("_DEFAULT_LANGUAGE_MODEL", "_DEFAULT_LANGUAGE_MODEL_IDENTIFIER", "_DEFAULT_EMBEDDING_MODEL", "_DEFAULT_EMBEDDING_MODEL_IDENTIFIER")
+_running = {"sweeps": 0, "defaults": {}, "lock": threading.Lock()}
+
+
+def _restoring_framework_defaults(run):
+    """Wrap `run_sweep` so the framework's process-wide defaults it sets are put back when it ends, however it ends.
+
+    Sweeps that overlap in a process share these globals and are not isolated from each other: this only makes
+    sure that, once the last one ends, the process is as it was before the first (not left on a run's default model).
+    The framework also writes a default model's id into its config file; that is left as it is.
+    """
+    from synalinks.src.backend import config as framework
+
+    @functools.wraps(run)
+    async def wrapper(*args, **kwargs):
+        with _running["lock"]:
+            if not _running["sweeps"]:
+                _running["defaults"] = {**{name: getattr(framework, name) for name in _DEFAULTS}, "seed": framework.get_seed()}
+            _running["sweeps"] += 1
+        try:
+            return await run(*args, **kwargs)
+        finally:
+            with _running["lock"]:
+                _running["sweeps"] -= 1
+                if not _running["sweeps"]:
+                    for name in _DEFAULTS:
+                        setattr(framework, name, _running["defaults"][name])
+                    synalinks.set_seed(_running["defaults"]["seed"])
+
+    return wrapper
+
+
+@_restoring_framework_defaults
 async def run_sweep(
     config_path: str,
     *,
