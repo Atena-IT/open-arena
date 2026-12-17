@@ -70,3 +70,43 @@ def test_an_evaluation_that_is_not_there_is_refused_with_the_reason(tmp_path):
     with pytest.raises(Refused, match="smoke"):
         LocalExecutor(tmp_path / "configs", tmp_path / "state").run("nope")
     assert not (tmp_path / "state" / "nope").exists()
+
+
+def _harbor_workspace(tmp_path, path, monkeypatch):
+    """The init workspace with its `hello-tasks` dataset reading `path`, and a sweep that only records it ran."""
+    import openarena.evaluate as evaluate
+
+    async def fake_sweep(config_path, **kwargs):
+        return RESULT
+
+    monkeypatch.setattr(evaluate, "run_sweep", fake_sweep)
+    init(tmp_path)
+    datasets = tmp_path / "configs" / "datasets.yaml"
+    datasets.write_text(
+        datasets.read_text().replace("path: tasks ", f"path: {path} ", 1)
+    )
+    return LocalExecutor(tmp_path / "configs", tmp_path / ".open-arena")
+
+
+def test_a_harbor_tasks_folder_is_copied_into_the_run(tmp_path, monkeypatch):
+    executor = _harbor_workspace(tmp_path, "tasks", monkeypatch)
+
+    executor.run("harbor")
+
+    assert (tmp_path / ".open-arena/harbor/tasks/hello-world/task.toml").is_file()
+
+
+@pytest.mark.parametrize("path", ["..", "../other-run", ".", "tasks/../.."])
+def test_a_harbor_tasks_path_that_leaves_the_run_folder_is_refused_before_anything_is_deleted(
+    tmp_path, monkeypatch, path
+):
+    executor = _harbor_workspace(tmp_path, path, monkeypatch)
+    other = tmp_path / ".open-arena/other-run/result.json"
+    other.parent.mkdir(parents=True)
+    other.write_text("{}")
+
+    with pytest.raises(Refused, match="leaves the run folder"):
+        executor.run("harbor")
+
+    assert other.is_file()
+    assert (tmp_path / ".open-arena/harbor/config.yaml").is_file()
