@@ -379,11 +379,21 @@ class _Metrics:
         return self.values[key]
 
 
+def _hyperparameters(model):
+    """A real tuner `HyperParameters` holding a trial's model, none for `None`: its `.get` raises `KeyError` for a name it does not hold."""
+    import keras_tuner  # after the engine, which sets the Keras backend
+
+    hyperparameters = keras_tuner.HyperParameters()
+    if model is not None:
+        hyperparameters.Fixed("language_model", model)
+    return hyperparameters
+
+
 def _oracle(**trials):
     """A dataset's tuner: `model=(status, values, message)` per trial, plus one of another search space."""
-    stale = SimpleNamespace(hyperparameters={}, status="COMPLETED", metrics=_Metrics({"reward": 1.0}), message=None)
+    stale = SimpleNamespace(hyperparameters=_hyperparameters(None), status="COMPLETED", metrics=_Metrics({"reward": 1.0}), message=None)
     return SimpleNamespace(trials={
-        **{model: SimpleNamespace(hyperparameters={"language_model": model}, status=status, metrics=_Metrics(values), message=message) for model, (status, values, message) in trials.items()},
+        **{model: SimpleNamespace(hyperparameters=_hyperparameters(model), status=status, metrics=_Metrics(values), message=message) for model, (status, values, message) in trials.items()},
         "stale": stale,
     })
 
