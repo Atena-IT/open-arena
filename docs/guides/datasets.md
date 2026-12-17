@@ -293,7 +293,9 @@ part, whatever it holds:
 - a Hugging Face `Image` or `Audio` column, read undecoded: the file's own
   bytes, sent inline;
 - a URL, or a path inside a `folder` dataset (`images/1.png`), read when its
-  batch is sent.
+  batch is sent. A file is read only from inside the folder: an absolute path,
+  a `file:` URL or a `../` that leaves it is refused, as is any local path in
+  a dataset that is not a `folder`.
 
 The input is then chat messages, so leave `input_schema` out (keep an
 `output_schema` for the answer):

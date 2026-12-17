@@ -223,6 +223,36 @@ def test_a_folder_datasets_relative_image_is_read_from_the_folder(tmp_path):
     assert x["messages"][0]["content"][1]["image_url"]["url"] == f"file://{tmp_path / 'images' / '1.png'}"
 
 
+def _folder_part(tmp_path, media, filter="as_image"):
+    """The media part for a row of a folder dataset (`tmp_path / "ds"`) whose column `m` holds `media`."""
+    (tmp_path / "ds").mkdir(exist_ok=True)
+    (tmp_path / "ds" / "1.json").write_text(json.dumps({"q": "What is shown?", "m": media}))
+    [x] = _json(next(iter(FolderDataset(tmp_path / "ds", input_template=WITH_MEDIA % filter))))[0]
+    return x["messages"][0]["content"][1]
+
+
+@pytest.mark.parametrize("filter", ["as_image", "as_audio"])
+@pytest.mark.parametrize("where", ["absolute", "file_url", "parent", "climbs_out"])
+def test_a_row_cannot_make_media_read_a_file_outside_the_datasets_folder(tmp_path, filter, where):
+    secret = tmp_path / "secret.png"
+    media = {"absolute": str(secret), "file_url": secret.as_uri(), "parent": "../secret.png", "climbs_out": "images/../../secret.png"}[where]
+    with pytest.raises(ValueError, match="outside the dataset's folder"):
+        _folder_part(tmp_path, media, filter)
+
+
+def test_media_inside_the_datasets_folder_is_read_by_path_or_file_url(tmp_path):
+    inside = tmp_path / "ds" / "images" / "1.png"
+    for media in ("images/1.png", "images/../images/1.png", str(inside), inside.as_uri()):
+        assert _folder_part(tmp_path, media)["image_url"]["url"] == f"file://{inside}"
+
+
+def test_a_local_file_is_refused_where_the_dataset_has_no_folder():
+    with pytest.raises(ValueError, match="`folder` dataset"):
+        _part("/etc/hostname")
+    with pytest.raises(ValueError, match="`folder` dataset"):
+        _part("file:///etc/hostname", "as_audio")
+
+
 def test_hugging_face_images_and_audio_are_read_undecoded():
     import datasets
 
