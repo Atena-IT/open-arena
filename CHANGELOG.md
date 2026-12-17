@@ -10,6 +10,13 @@ change the configuration or the API.
 
 ### Added
 
+- `openarena <registry> list --remote`, `runs list`, `runs show NAME/N`, `runs cancel NAME/N` and `leaderboards show NAME`
+  read what the platform you signed in to holds, in the workspace `--workspace` chooses: the registries with the prices
+  and row counts that help pick, the runs newest first with status, score and cost, a run's result and cost, and a
+  saved leaderboard's ranking as its page ranks it. `--json FILE` writes the platform's own answer, `runs cancel` asks
+  first (`--yes` for a script), and a platform that is unreachable, refuses, is older than the CLI or sends a shape the
+  CLI cannot print is said in one sentence, never a traceback. A signed-in `<registry> list` without `--remote` stays
+  local and says once that `--remote` lists the platform's; `list --json` also works on a configs folder.
 - `openarena login`, `whoami` and `logout`: sign this terminal in to an Open Arena platform by approving
   a code in its web app, with no API key copied by hand. The API key is kept in the system keyring (a file in the
   user's config folder, mode 0600, when there is none, with one warning), an API key past its expiry is refused
@@ -37,6 +44,14 @@ change the configuration or the API.
 
 ### Fixed
 
+- Following a run on the platform now says so every minute while nothing changes (`Still following: the run is
+  running, 2/5 cells done.`), so a quiet run, after a redeploy say, cannot be taken for a command that stopped, and a
+  status this version does not know ends the command with that status and `runs follow NAME/N`, exit 1, never silently.
+- Results, `runs show` and `leaderboards show` write numbers by the kind of metric (tokens as `150,732`, cost as
+  `$0.1806`, latency as `12.1 s`), keep the model column whole, wrap long headings, and print the run's total cost under
+  the table; the per-model cost table is shown only when it splits the cost. `leaderboards show` counts the models it left
+  out in one line unless `--verbose`, and registry lists keep a row to one line.
+- On Windows, a character a legacy console code page cannot write (`→`, `★`) prints `?` instead of a traceback.
 - `openarena init` writes `CLAUDE.md` as the one line `@AGENTS.md` on every system. The template held it
   as a git link, which a wheel built from a Windows checkout shipped as a broken file reading `AGENTS.md`.
 - A Harbor trial's trace sums to what the trial cost when its agent's steps leave usage out
@@ -50,6 +65,9 @@ change the configuration or the API.
 
 ### Changed
 
+- `openarena login` prints the code first, alone on its own line, then `Check that your browser shows the same code,
+  then approve.`, and only then opens the browser, so the code is seen before the browser covers the terminal. The
+  address is printed only when no browser is opened (`--no-browser`, or none available).
 - The README, the docs site and a missing SDK's message install the package
   from PyPI (`uv tool install open-arena`), not from the repository
   ([#209](https://github.com/Atena-IT/open-arena/pull/209)).

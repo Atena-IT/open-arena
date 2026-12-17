@@ -4,11 +4,14 @@
 
     openarena init [DIR] [--template NAME] [--force]
     openarena check [PATH] [--configs DIR]
-    openarena evaluations list [--configs DIR]
+    openarena models|rewards|datasets|mcp-servers|a2a-agents|environments|evaluations|leaderboards list [--configs DIR | --remote [--workspace NAME]] [--json FILE]
     openarena evaluations run NAME [--configs DIR] [--state-dir DIR] [--no-cache] [--batch-size N] [--json FILE]
     openarena evaluations run NAME --remote [--dry-run] [--json FILE]
     openarena runs follow NAME/N [--json FILE]
-    openarena leaderboards list [--configs DIR]
+    openarena runs list [EVALUATION] [--limit N] [--json FILE] [--workspace NAME]
+    openarena runs show NAME/N [--json FILE] [--workspace NAME]
+    openarena runs cancel NAME/N [--yes] [--workspace NAME]
+    openarena leaderboards show NAME [--json FILE] [--verbose] [--workspace NAME]
     openarena leaderboards run NAME [--configs DIR] [--state-dir DIR] [--no-eol] [--json FILE]
     openarena login [--url URL] [--name NAME] [--scope read|run|manage|full] [--no-browser]
     openarena whoami
@@ -49,6 +52,9 @@ with the platform's own models, datasets and keys (`remote.py`): it prints the r
 follows the run until it ends and prints the same results. `--dry-run` prints the plan and queues nothing.
 Ctrl-C stops following, never the run, and `runs follow NAME/N` follows it again.
 
+`<registry> list --remote`, `runs list|show|cancel` and `leaderboards show` read what the platform `login` signed in to holds
+(`remote.py`, in the workspace `--workspace` chooses): a table for people, `--json FILE` for the platform's own answer.
+
 `leaderboards run` reads the leaderboard saved as NAME (`leaderboards.yaml`:
 a scope of datasets and models, and each metric's share of the score) over
 every `result.json` under the state dir, newest first per cell, and prints
@@ -73,6 +79,7 @@ import os
 from datetime import timedelta
 import shutil
 import socket
+import sys
 import webbrowser
 from pathlib import Path
 from urllib.parse import quote
@@ -227,26 +234,76 @@ def _safe(value) -> str:
     return escape(signin.plain(value))
 
 
-def _value(value) -> str:
-    """A metric value as the table shows it: four decimals for a number, a dash for none, the platform's text otherwise."""
-    if value is None:
-        return "—"
-    return f"{value:.4f}" if isinstance(value, (int, float)) and not isinstance(value, bool) else _safe(value)
+def _kind(name) -> str:
+    """What a metric measures, from its name: the one place that decides how its values are written."""
+    n = str(name).lower()
+    if n.endswith("_ms"):
+        return "ms"
+    if "per_second" in n or "throughput" in n:
+        return "rate"
+    if n.endswith("cost"):
+        return "money"
+    if "token" in n:
+        return "count"
+    if "latency" in n:
+        return "seconds"
+    return "score"
 
 
-def _results(result: dict) -> None:
-    """One table per dataset: a row per model, a column per metric."""
+def _label(name) -> str:
+    """A metric's column heading: its name with spaces, which a narrow table can wrap."""
+    return _safe(str(name).replace("_", " "))
+
+
+def _column(name, values: list, *, ints: bool = False) -> list[str]:
+    """One metric's values written alike: tokens and rates as whole numbers with separators, cost as `$0.1806`,
+    latency with its unit, anything else four decimals (a column of whole numbers, as a count of days, whole)."""
+    kind = _kind(name)
+    numbers = [v for v in values if _number(v)]
+    whole = kind == "score" and bool(numbers) and all(v == int(v) and abs(v) >= 2 for v in numbers)
+    # `ints`: rows of a shape no table knows, where a whole number a platform sent as one (a rank) stays one.
+    whole = whole or (ints and kind == "score" and bool(numbers) and all(isinstance(v, int) for v in numbers))
+
+    def one(v) -> str:
+        if v is None:
+            return "—"
+        if not _number(v):
+            return _safe(v)
+        if kind == "money":
+            return _money(v)
+        if kind == "ms":
+            return f"{v:,.0f} ms"
+        if kind == "seconds":
+            return f"{v:,.1f} s"
+        if kind in ("count", "rate") or whole:
+            return f"{v:,.0f}"
+        return f"{v:.4f}"
+
+    return [one(v) for v in values]
+
+
+def _results(result: dict, total: float | None = None) -> None:
+    """One table per dataset: a row per model, a column per metric, then what the run cost in all (`total`, else what
+    the cost metrics of the rows add up to)."""
+    from openarena.remote import COST_METRICS
+
     metrics = result["meta"]["metrics"]
+    models = result["meta"]["models"]
     for dataset in result["meta"]["datasets"]:
         table = Table(title=_safe(dataset))
-        table.add_column("model", style="cyan")
+        table.add_column("model", style="cyan", no_wrap=True)
         for metric in metrics:
-            table.add_column(_safe(metric), justify="right")
-        for model in result["meta"]["models"]:
-            cells = {r["metric"]: r for r in result["rows"] if r["dataset"] == dataset and r["model"] == model}
-            values = [cells.get(m, {}).get("value") for m in metrics]
-            table.add_row(_safe(model), *(_value(v) for v in values))
+            table.add_column(_label(metric), justify="right")
+        found = {(r["model"], r["metric"]): r.get("value") for r in result["rows"] if r["dataset"] == dataset}
+        columns = [_column(m, [found.get((model, m)) for model in models]) for m in metrics]
+        for i, model in enumerate(models):
+            table.add_row(_safe(model), *(column[i] for column in columns))
         console.print(table)
+    if total is None:
+        costs = [r["value"] for r in result["rows"] if r["metric"] in COST_METRICS and _number(r.get("value"))]
+        total = sum(costs) if costs else None
+    if total is not None:
+        console.print(f"Total cost: [bold]{_money(total)}[/]")
 
 
 def _finish(result: dict, json_out: Path | None, unfinished: list[tuple[str, str]] = ()) -> None:
@@ -261,53 +318,84 @@ def _finish(result: dict, json_out: Path | None, unfinished: list[tuple[str, str
         raise SystemExit(1)
 
 
-def _fmt(value: float) -> str:
-    """Four decimals, as the results table has; a whole count (days, tokens) as one, never a reward's 0 or 1."""
-    if value == int(value) and abs(value) >= 2:
-        return f"{int(value):,}"
-    return f"{value:.4f}"
+# More than this many models left out of a ranking are one line, unless asked for.
+LEFT_OUT = 3
 
 
-def _ranking(name: str, leaderboard: dict, ranking: dict) -> None:
-    """The ranked table, then the models in scope that could not be ranked and why."""
+def _ranking(name: str, leaderboard: dict, ranking: dict, verbose: bool = True) -> None:
+    """The ranked table, then the models in scope that could not be ranked and why (a line each, or with more than
+    `LEFT_OUT` of them one line for all, unless `verbose`)."""
     from openarena.leaderboard import whole_shares
 
     title = leaderboard.get("title") or name
-    console.print(f"[bold]{title}[/]" + (f" — {leaderboard['description']}" if leaderboard.get("description") else ""))
-    console.print(f"Datasets: {', '.join(ranking['datasets']) or '(none)'}")
-    console.print("Shares: " + ", ".join(f"{m} {share}%" for m, share in whole_shares(ranking["shares"]).items()))
+    console.print(f"[bold]{_safe(title)}[/]" + (f" — {_safe(leaderboard['description'])}" if leaderboard.get("description") else ""))
+    console.print("Datasets: " + (", ".join(_safe(d) for d in ranking["datasets"]) or "(none)"), soft_wrap=True)
+    console.print("Shares: " + ", ".join(f"{_safe(m)} {share}%" for m, share in whole_shares(ranking["shares"]).items()))
     table = Table()
     table.add_column("#", justify="right")
-    table.add_column("model", style="cyan")
+    table.add_column("model", style="cyan", no_wrap=True)
     table.add_column("score", justify="right", style="bold")
     for axis in ranking["axes"]:
         arrow = "↑" if axis["direction"] == "max" else "↓"
-        table.add_column(f"{axis['name']} {arrow}", justify="right")
+        table.add_column(f"{_label(axis['name'])} {arrow}", justify="right")
     table.add_column("frontier", justify="center")
-    for row in ranking["rows"]:
+    rows = ranking["rows"]
+    axes = [_column(a["name"], [row["values"][a["name"]] for row in rows]) for a in ranking["axes"]]
+    for i, row in enumerate(rows):
         table.add_row(
-            str(row["rank"]),
-            row["model"],
+            _safe(row["rank"]),
+            _safe(row["model"]),
             f"{row['score']:.4f}",
-            *(_fmt(row["values"][a["name"]]) for a in ranking["axes"]),
+            *(axis[i] for axis in axes),
             "★" if row["on_frontier"] else "",
         )
     console.print(table)
-    for model in ranking["skipped"]:
+    skipped = ranking["skipped"]
+    if not verbose and len(skipped) > LEFT_OUT:
+        console.print(
+            f"[yellow]{len(skipped)} models not ranked[/]: each lacks a score the board needs on a dataset or a metric. `--verbose` lists them, with why.",
+            soft_wrap=True,
+        )
+        skipped = []
+    for model in skipped:
         reasons = [
-            f"not scored on {g['dataset']}" if g["missing"] is None else f"{g['dataset']} lacks {', '.join(g['missing'])}"
+            f"not scored on {_safe(g['dataset'])}" if g["missing"] is None else f"{_safe(g['dataset'])} lacks {_safe(', '.join(g['missing']))}"
             for g in ranking["gaps"].get(model, [])
         ]
-        console.print(f"[yellow]Not ranked[/] {model}: {'; '.join(reasons) or 'not scored in scope'}")
-    for out in ranking.get("excluded") or []:
+        console.print(f"[yellow]Not ranked[/] {_safe(model)}: {'; '.join(reasons) or 'not scored in scope'}", soft_wrap=True)
+    excluded = ranking.get("excluded") or []
+    if not verbose and len(excluded) > LEFT_OUT:
+        console.print(f"[yellow]{len(excluded)} models over budget[/]: `--verbose` lists them, with the limit each broke.", soft_wrap=True)
+        excluded = []
+    for out in excluded:
         broken = "; ".join(f"{b['metric']} {'at most' if b['op'] == 'lte' else 'at least'} {b['value']:g}" for b in out["failed"])
-        console.print(f"[yellow]Over budget[/] {out['model']}: {broken}")
+        console.print(f"[yellow]Over budget[/] {_safe(out['model'])}: {_safe(broken)}")
 
 
-def _write_json(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n")
-    console.print(f"Wrote [bold]{path}[/]")
+def _write_json(path: Path, data) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + "\n")
+    except OSError as e:
+        raise click.ClickException(f"could not write {path}: {e.strerror or e}") from None
+    console.print(f"Wrote [bold]{escape(str(path))}[/]")
+
+
+def _show(data, render, what: str, json_out: Path | None) -> None:
+    """Print what a platform sent with `render`; `--json` writes it as received whether or not it could be printed.
+
+    A shape `render` cannot read (a platform newer than this openarena) is one sentence, never a traceback."""
+    try:
+        try:
+            render()
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+            raise click.ClickException(
+                f"The platform's {what} is not in a shape this openarena can print: the platform may be newer than it "
+                "(`uv tool upgrade open-arena`). `--json FILE` writes what it sent."
+            ) from None
+    finally:
+        if json_out is not None:
+            _write_json(json_out, data)
 
 
 configs_option = click.option(
@@ -324,6 +412,11 @@ state_dir_option = click.option(
     type=click.Path(file_okay=False, path_type=Path),
     help="Where runs keep their config, trial state and result, one folder per evaluation.",
 )
+def json_option(what: str):
+    """`--json FILE`: also write `what` as JSON, the way the platform sent it where it is the platform's."""
+    return click.option("--json", "json_out", type=click.Path(dir_okay=False, path_type=Path), help=f"Also write {what} as JSON.")
+
+
 workspace_option = click.option(
     "--workspace",
     metavar="NAME",
@@ -331,38 +424,132 @@ workspace_option = click.option(
 )
 
 
-def _listing(configs: Path, section: str, columns: list[str], *, scopes: tuple[str, ...] = ()) -> None:
-    """One row per entry of `section`; an empty list in a `scopes` column reads as `all`, as a saved scope means."""
-    try:
-        entries = _section(configs, section)
-    except FileNotFoundError as e:
-        raise click.ClickException(str(e)) from None
+# A column that is not its key's own name, or not text: what the platform's lists add to the registries' own.
+HEADS = {"input_price": "input $/M tokens", "output_price": "output $/M tokens"}
+# The columns that help pick, where the platform's list has more to say than the configs folder's.
+REMOTE_COLUMNS = {
+    "models": ["model", "type", "input_price", "output_price"],
+    "datasets": ["type", "rows", "reward", "description"],
+}
+
+
+def _brief(value, limit: int = 80) -> str:
+    """A cell of a long list, cut where it would make a row of several lines: a description at `limit` characters."""
+    value = str(value)
+    return value if len(value) <= limit else value[: limit - 1] + "…"
+
+
+def _table(entries: dict[str, dict], columns: list[str], scopes: tuple[str, ...], text=str, *, brief: bool = False) -> Table:
+    """One row per entry; an empty list in a `scopes` column reads as `all`, as a saved scope means. `text` makes a value
+    printable (`_safe` for what a platform sent); `brief` keeps a row to one line, as a long list of them needs."""
     table = Table()
-    table.add_column("name", style="cyan")
+    table.add_column("name", style="cyan", no_wrap=brief)
     for column in columns:
-        table.add_column(column)
+        table.add_column(HEADS.get(column, column), justify="right" if column in ("rows", *HEADS) else "left", no_wrap=brief and column not in ("rows", *HEADS))
+    # A cell is `(value, cuttable)`: a value to make printable with `text` (a name, a list, a description), or markup
+    # that is already printable and stays as it is.
+    rows: list[list[tuple[str, bool]]] = []
     for name, entry in entries.items():
-        cells = []
+        cells: list[tuple[str, bool]] = [(str(name), True)]
         for column in columns:
             value = entry.get(column)
             if column == "datasets" and isinstance(entry.get("dataset_tags"), dict):
                 try:
-                    cells.append(f"tagged {_scope_line(entry['dataset_tags'])}")
+                    cells.append((f"tagged {text(_scope_line(entry['dataset_tags']))}", False))
                 except ValueError:
-                    cells.append(f"tagged {entry['dataset_tags']} [red](does not read)[/]")
+                    cells.append((f"tagged {text(entry['dataset_tags'])} [red](does not read)[/]", False))
+            elif column in HEADS:
+                cells.append((_price(value), False))
+            elif column == "rows":
+                cells.append((f"{value:,}" if isinstance(value, int) and not isinstance(value, bool) else "—", False))
             elif column in scopes and not value:
-                cells.append("[dim]all[/]")
+                cells.append(("[dim]all[/]", False))
             elif isinstance(value, list):
-                cells.append(", ".join(map(str, value)))
+                shown = value[:3] if brief and len(value) > 3 else value
+                cells.append((", ".join(map(str, shown)) + (f" +{len(value) - 3} more" if shown is not value else ""), True))
             else:
-                cells.append(str(value or ""))
-        table.add_row(name, *cells)
-    console.print(table)
+                cells.append((str(value or ""), True))
+        rows.append(cells)
+    if brief:
+        _fit(table, rows, columns.index("description") + 1 if "description" in columns else None)
+    for cells in rows:
+        table.add_row(*(text(value) if cuttable else value for value, cuttable in cells))
+    return table
+
+
+def _fit(table: Table, rows: list[list[tuple[str, bool]]], description: int | None) -> None:
+    """Cut the text of `rows` so that each is one line on this terminal: the description gives way first, then the widest column, down to a
+    floor (20 characters for the description, 14 for a name or a list), and a short column (a price, a count) keeps
+    its width. A cut cell ends in `…`; `--json` has the whole."""
+    count = len(table.columns)
+    floors, widths = [], []
+    for col in range(count):
+        cut = any(cells[col][1] for cells in rows)
+        words = max([len(w) for w in str(table.columns[col].header).split()] or [0])
+        natural = max([Text.from_markup(cells[col][0]).cell_len if not cells[col][1] else min(len(cells[col][0]), 80 if col == description else 40) for cells in rows] + [words])
+        widths.append(natural)
+        floors.append(min(natural, 20 if col == description else 14) if cut else natural)
+    room = console.width - 3 * count - 1
+    while sum(widths) > room:
+        # The description gives way first: a name or a model id says which one it is, a description only what it is.
+        col = max(range(count), key=lambda c: (c == description and widths[c] > floors[c], widths[c] - floors[c]))
+        if widths[col] <= floors[col]:
+            break
+        widths[col] -= 1
+    for cells in rows:
+        for col, (value, cuttable) in enumerate(cells):
+            if cuttable:
+                cells[col] = (_brief(value, widths[col]), True)
+
+
+def _listing(configs: Path, section: str, columns: list[str], *, scopes: tuple[str, ...] = (), json_out: Path | None = None) -> None:
+    """One row per entry of `section` in the configs folder."""
+    try:
+        entries = _section(configs, section)
+    except FileNotFoundError as e:
+        raise click.ClickException(str(e)) from None
+    console.print(_table(entries, columns, scopes))
+    if json_out is not None:
+        _write_json(json_out, [{"name": name, **entry} for name, entry in entries.items()])
+
+
+def _list_remote(section: str, columns: list[str], scopes: tuple[str, ...], *, json_out: Path | None, workspace: str | None) -> None:
+    """`<registry> list --remote`: what the workspace holds on the platform, the same columns beside its prices and rows."""
+    remote, listed = _on_platform(lambda remote: remote.list_registry(section), workspace)
+    noun = section.replace("_", " ")
+
+    def render() -> None:
+        entries = {e["name"]: e for e in listed if isinstance(e, dict) and isinstance(e.get("name"), str)}
+        console.print(_table(entries, REMOTE_COLUMNS.get(section, columns), scopes, _safe, brief=True))
+        where = f"workspace [bold]{escape(remote.workspace)}[/] of {escape(remote.credentials.url)}"
+        console.print(f"{len(entries)} {noun} in {where}." if entries else f"No {noun} in {where}.", soft_wrap=True)
+
+    _show(listed, render, f"list of {noun}", json_out)
+
+
+def _platform_hint(noun: str) -> None:
+    """A person signed in who lists a configs folder is told once that the platform's list is one flag away."""
+    url = signin.known_url()
+    if url:
+        console.print(f"[dim]Signed in to {_safe(url)}: add --remote to list the platform's {noun} instead.[/]", soft_wrap=True)
+
+
+def _printable_streams() -> None:
+    """A stream whose encoding cannot write a character of ours (→ ★ …, on a Windows console set to cp1252 or output
+    redirected there) prints `?` for it instead of failing with a traceback."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(errors="replace")
+            except (OSError, ValueError):
+                pass
 
 
 @click.group()
 def cli() -> None:
     """Open arena: evaluate models on datasets, and rank them on leaderboards."""
+    _printable_streams()
 
 
 def _report(report) -> None:
@@ -419,10 +606,18 @@ def _registry_group(section: str) -> click.Group:
 
     @group.command("list")
     @configs_option
-    def list_command(configs: Path) -> None:
-        _listing(configs, section, columns, scopes=scopes)
+    @click.option("--remote", is_flag=True, help="List what the platform you signed in to holds (`openarena login`), not the configs folder.")
+    @json_option("the list")
+    @workspace_option
+    def list_command(configs: Path, remote: bool, json_out: Path | None, workspace: str | None) -> None:
+        if remote:
+            return _list_remote(section, columns, scopes, json_out=json_out, workspace=workspace)
+        if workspace is not None:
+            raise click.UsageError("--workspace goes with --remote: a configs folder is the one given by --configs.")
+        _listing(configs, section, columns, scopes=scopes, json_out=json_out)
+        _platform_hint(command.replace("-", " "))
 
-    list_command.help = f"List the {command.replace('-', ' ')} saved in the configs folder."
+    list_command.help = f"List the {command.replace('-', ' ')} saved in the configs folder, or with --remote those on the platform."
 
     cli.add_command(group)
     return group
@@ -581,6 +776,9 @@ def _remote_progress(event: dict) -> None:
             console.print(f"[yellow]Connection to the platform lost ({escape(event['why'])}), {again}. The run goes on there.[/]", soft_wrap=True)
         else:
             console.print(f"[yellow]Still no answer, {again}.[/]")
+    elif kind == "still_following":
+        counts = f", {event['done']}/{event['total']} cells done" if isinstance(event.get("done"), int) and isinstance(event.get("total"), int) else ""
+        console.print(f"[dim]Still following: the run is {escape(str(event.get('status')))}{counts}.[/]")
     elif kind == "connection_back":
         console.print("[green]Connection to the platform is back.[/]")
     elif kind == "cell_start":
@@ -692,17 +890,247 @@ def runs() -> None:
     """Runs on the platform you signed in to."""
 
 
+def _run_ref(run: str) -> tuple[str, int]:
+    """`(NAME, N)` of a run written NAME/N."""
+    name, _, number = run.rpartition("/")
+    if not name or not number.isdecimal() or int(number) < 1:
+        raise click.UsageError(f"{run!r} is not a run: write it as NAME/N, like smoke/3 (the platform prints it when it queues one; `openarena runs list` lists them).")
+    return name, int(number)
+
+
 @runs.command("follow")
 @click.argument("run", metavar="NAME/N")
 @click.option("--json", "json_out", type=click.Path(dir_okay=False, path_type=Path), help="Also write the result as JSON.")
 @workspace_option
 def runs_follow(run: str, json_out: Path | None, workspace: str | None) -> None:
     """Follow the run NAME/N on the platform until it ends, as `evaluations run --remote` does (a finished one prints its results)."""
-    name, _, number = run.rpartition("/")
-    if not name or not number.isdecimal() or int(number) < 1:
-        raise click.UsageError(f"{run!r} is not a run: write it as NAME/N, like smoke/3 (the platform prints it when it queues one).")
-    remote, result = _on_platform(lambda remote: remote.follow(name, int(number), on_event=_remote_progress), workspace)
+    name, number = _run_ref(run)
+    remote, result = _on_platform(lambda remote: remote.follow(name, number, on_event=_remote_progress), workspace)
     _finish(result, json_out, remote.unfinished)
+
+
+def _said(call):
+    """`call()`; a refusal of the platform, or a failure to reach it, as one `Error:` line (exit 1)."""
+    from openarena.executors import Refused
+
+    try:
+        return call()
+    except (Refused, signin.LoginError) as e:
+        raise click.ClickException(str(e)) from None
+
+
+def _cells(run: dict) -> list[dict]:
+    """The cells a run reports, as dicts."""
+    cells = (run.get("progress") or {}).get("cells") or []
+    return [c for c in cells if isinstance(c, dict)]
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _spent(cells: list[dict]) -> float | None:
+    """What cells spent, USD: their cost metrics added up; None when none recorded any."""
+    from openarena.remote import COST_METRICS
+
+    amounts = [u[m] for c in cells if isinstance(u := c.get("usage"), dict) for m in COST_METRICS if _number(u.get(m))]
+    return sum(amounts) if amounts else None
+
+
+def _score(run: dict) -> float | None:
+    """The mean final reward of the cells that succeeded (what a running or failed cell has is no score); None with none."""
+    rewards = [c["reward"] for c in _cells(run) if c.get("status") == "succeeded" and _number(c.get("reward"))]
+    return sum(rewards) / len(rewards) if rewards else None
+
+
+def _when(value) -> str:
+    """An instant of the platform as `2026-12-17 10:03`; what is not one, as text."""
+    from datetime import datetime
+
+    try:
+        return f"{datetime.fromisoformat(str(value).replace('Z', '+00:00')):%Y-%m-%d %H:%M}"
+    except ValueError:
+        return _safe(value) if value else "—"
+
+
+def _duration(run: dict) -> str | None:
+    """How long the run worked: its earlier attempts, and the last one when it has ended; None while it has not."""
+    from datetime import datetime
+
+    try:
+        began, ended = (datetime.fromisoformat(str(run[k]).replace("Z", "+00:00")) for k in ("started_at", "finished_at"))
+    except (KeyError, ValueError):
+        return None
+    seconds = int((ended - began).total_seconds() + (run["elapsed_s"] if _number(run.get("elapsed_s")) else 0))
+    minutes, seconds = divmod(max(seconds, 0), 60)
+    return f"{minutes}m{seconds:02d}s" if minutes else f"{seconds}s"
+
+
+def _money(value) -> str:
+    return f"${value:.4f}" if _number(value) else "—"
+
+
+def _progress_of(run: dict) -> str:
+    """`done/total` cells."""
+    progress = run.get("progress") or {}
+    return f"{progress['done']}/{progress['total']}" if _number(progress.get("done")) and _number(progress.get("total")) else "—"
+
+
+STATUS_STYLE = {"succeeded": "green", "failed": "red", "cancelled": "yellow", "interrupted": "yellow", "running": "cyan", "queued": "cyan"}
+
+
+def _status(run: dict) -> str:
+    status = _safe(run.get("status"))
+    known = isinstance(run.get("status"), str) and run["status"] in STATUS_STYLE
+    return f"[{STATUS_STYLE[run['status']]}]{status}[/]" if known else status
+
+
+@runs.command("list")
+@click.argument("evaluation", required=False)
+@click.option("--limit", type=click.IntRange(min=1), default=20, show_default=True, help="How many runs to show, newest first.")
+@json_option("every run listed, not only the ones shown,")
+@workspace_option
+def runs_list(evaluation: str | None, limit: int, json_out: Path | None, workspace: str | None) -> None:
+    """List the runs on the platform, newest first: the runs of EVALUATION when it is named, else all."""
+    remote, listed = _on_platform(lambda remote: remote.runs(evaluation), workspace)
+
+    def render() -> None:
+        runs = [r for r in listed if isinstance(r, dict)]
+        table = Table()
+        for column, right in (("run", False), ("status", False), ("cells", True), ("score", True), ("cost", True), ("started", False)):
+            table.add_column(column, justify="right" if right else "left", style="cyan" if column == "run" else None)
+        for r in runs[:limit]:
+            table.add_row(
+                _safe(r.get("id")),
+                _status(r),
+                _progress_of(r),
+                f"{score:.4f}" if (score := _score(r)) is not None else "—",
+                _money(_spent(_cells(r))),
+                _when(r.get("started_at") or r.get("created_at")),
+            )
+        console.print(table)
+        where = f"workspace [bold]{escape(remote.workspace)}[/]"
+        of = f" of {_safe(evaluation)}" if evaluation else ""
+        if not runs:
+            console.print(f"No runs{of} in {where}.")
+        else:
+            more = " (--limit shows more)" if len(runs) > limit else ""
+            console.print(f"{min(limit, len(runs))} of {len(runs)} runs{of} in {where}{more}. `openarena runs show NAME/N` prints one.", soft_wrap=True)
+
+    _show(listed, render, "list of runs", json_out)
+
+
+COST_LABELS = {
+    "cost": "models",
+    "reward_cost": "judges",
+    "embedding_cost": "embeddings",
+    "reward_embedding_cost": "reward embeddings",
+    "sandbox_cost": "sandboxes",
+}
+
+
+def _costs(run: dict) -> None:
+    """What the run spent, USD: a row per model, a column per kind of spend that was any."""
+    spent: dict[str, dict[str, float]] = {}
+    for c in _cells(run):
+        usage = c.get("usage")
+        for metric in COST_LABELS:
+            if isinstance(usage, dict) and _number(usage.get(metric)):
+                row = spent.setdefault(str(c.get("model")), {})
+                row[metric] = row.get(metric, 0) + usage[metric]
+    kinds = [m for m in COST_LABELS if any(m in row for row in spent.values())]
+    if len(kinds) < 2:  # one kind of spend is the results table's own cost column
+        return
+    table = Table(title="cost (USD)")
+    table.add_column("model", style="cyan")
+    for metric in kinds:
+        table.add_column(COST_LABELS[metric], justify="right")
+    table.add_column("total", justify="right", style="bold")
+    for model, row in spent.items():
+        table.add_row(_safe(model), *(_money(row.get(m)) for m in kinds), _money(sum(row.values())))
+    console.print(table)
+
+
+def _run_header(run: dict) -> None:
+    parts = [f"[bold]{_safe(run.get('id'))}[/] {_status(run)}", f"{_progress_of(run)} cells"]
+    if (score := _score(run)) is not None:
+        parts.append(f"score {score:.4f}")
+    if (spent := _spent(_cells(run))) is not None:
+        parts.append(f"cost {_money(spent)}")
+    parts.append(_when(run.get("started_at") or run.get("created_at")))
+    if took := _duration(run):
+        parts.append(took)
+    console.print(" · ".join(parts), soft_wrap=True)
+    if run.get("error"):
+        console.print(f"[red]error[/]: {_safe(run['error'])}", soft_wrap=True)
+    for c in _cells(run):
+        # The run's own error says it already when it is the cell's.
+        if c.get("status") == "failed" and (c.get("error") != run.get("error") or not c.get("error")):
+            console.print(f"  {_safe(c.get('model'))} × {_safe(c.get('dataset'))} [red]failed[/]: {_safe(c.get('error') or 'no reason given')}", soft_wrap=True)
+
+
+def _cell_table(run: dict) -> None:
+    """A run with no result yet: where each cell is."""
+    table = Table()
+    for column in ("model", "dataset", "status", "score", "cost"):
+        table.add_column(column, justify="right" if column in ("score", "cost") else "left")
+    for c in _cells(run):
+        table.add_row(
+            _safe(c.get("model")),
+            _safe(c.get("dataset")),
+            _status(c),
+            _column("reward", [c["reward"]])[0] if c.get("status") == "succeeded" and "reward" in c else "—",
+            _money(_spent([c])),
+        )
+    console.print(table)
+
+
+@runs.command("show")
+@click.argument("run", metavar="NAME/N")
+@json_option("the result, as the platform sent it,")
+@workspace_option
+def runs_show(run: str, json_out: Path | None, workspace: str | None) -> None:
+    """Print the run NAME/N: how it went, its result table per dataset and what it cost."""
+    name, number = _run_ref(run)
+    remote, state = _on_platform(lambda remote: remote.get_run(name, number), workspace)
+    result = _said(lambda: remote.get_result(name, number)) if state.get("status") == "succeeded" else None
+
+    def render() -> None:
+        _run_header(state)
+        if result is not None:
+            _results(result, _spent(_cells(state)))
+            _costs(state)
+        else:
+            _cell_table(state)
+
+    # A run with no result has none to write: said after the table, and the exit status says so.
+    _show(result, render, "run", json_out if result is not None else None)
+    if json_out is not None and result is None:
+        raise click.ClickException(f"nothing was written to {json_out}: {name}/{number} is {_safe(state.get('status'))}, so it has no result yet.")
+
+
+@runs.command("cancel")
+@click.argument("run", metavar="NAME/N")
+@click.option("--yes", "-y", is_flag=True, help="Cancel without asking first.")
+@workspace_option
+def runs_cancel(run: str, yes: bool, workspace: str | None) -> None:
+    """Cancel the run NAME/N on the platform: a queued run is dropped, a running one is stopped and its result discarded. Needs the permission to manage evaluations."""
+    from openarena.remote import ACTIVE
+
+    name, number = _run_ref(run)
+    remote, state = _on_platform(lambda remote: remote.get_run(name, number), workspace)
+    here = f" in workspace {signin.plain(remote.workspace)}" if remote.workspace != signin.DEFAULT_WORKSPACE else ""
+    if state.get("status") not in ACTIVE:
+        console.print(f"{_safe(state.get('id') or run)} is already {_status(state)}: nothing to cancel.")
+        return
+    if not yes and not click.confirm(
+        f"Cancel {signin.plain(state.get('id') or run)}{here} ({signin.plain(state.get('status'))}, {_progress_of(state)} cells done)? What a running run scored so far is lost",
+        default=False,
+    ):
+        console.print("Not cancelled.")
+        return
+    after = _said(lambda: remote.cancel(name, number))
+    console.print(f"Cancelled [bold]{_safe(after.get('id') or run)}[/]: the platform says it is now {_status(after)}.", soft_wrap=True)
 
 
 @cli.command("workspaces")
@@ -778,6 +1206,39 @@ def leaderboards_run(name: str, configs: Path, state_dir: Path, no_eol: bool, js
         _write_json(json_out, {"leaderboard": {"name": name, **saved}, **ranking})
 
 
+def _plain_rows(rows: list) -> None:
+    """Rows of a shape this openarena does not know (a Harbor board ranks by pass rate): their plain columns, as sent."""
+    rows = [r for r in rows if isinstance(r, dict)]
+    keys = [k for k in (rows[0] if rows else {}) if not any(isinstance(r.get(k), (dict, list)) for r in rows)]
+    table = Table()
+    for key in keys:
+        table.add_column(_label(key), no_wrap=key == "model")
+    columns = [_column(k, [r.get(k) for r in rows], ints=True) for k in keys]
+    for i in range(len(rows)):
+        table.add_row(*(column[i] for column in columns))
+    console.print(table)
+
+
+@leaderboards.command("show")
+@click.argument("name")
+@json_option("the ranking, as the platform sent it,")
+@click.option("--verbose", "-v", is_flag=True, help="List every model left out of the ranking, with why, not one line for them all.")
+@workspace_option
+def leaderboards_show(name: str, json_out: Path | None, verbose: bool, workspace: str | None) -> None:
+    """Print the ranking of the leaderboard saved as NAME on the platform, as its page ranks it (`leaderboards run` ranks finished runs in a state dir)."""
+    _, view = _on_platform(lambda remote: remote.ranking(name), workspace)
+
+    def render() -> None:
+        if "axes" in view and "shares" in view:
+            _ranking(name, {"title": view.get("title")}, view, verbose)
+        else:
+            console.print(f"[bold]{_safe(view.get('title') or name)}[/]")
+            _plain_rows(view["rows"])
+            console.print("[dim]This board ranks in a way `show` only tabulates: the platform's page has the full view.[/]")
+
+    _show(view, render, "ranking", json_out)
+
+
 def _print_scope(credentials: signin.Credentials, scopes: list[str] | None) -> None:
     name = signin.scope_name(scopes, {} if scopes is None else signin.presets(credentials))
     if name == "full":
@@ -812,9 +1273,16 @@ def login_command(url: str | None, name: str | None, scope: str, no_browser: boo
         started = signin.start(url, name or f"openarena on {socket.gethostname()}", scope)
         code = started["user_code"]
         link = f"{url}/device?code={quote(code)}"
-        console.print(f"Open [bold]{escape(link)}[/] and type the code [bold cyan]{escape(code)}[/].")
-        if not no_browser:
-            webbrowser.open(link)
+        # The code first, alone on its line, so it is read before the browser covers the terminal.
+        console.print()
+        console.print(f"    [bold cyan reverse] {escape(code)} [/]")
+        console.print()
+        if no_browser:
+            console.print(f"Open [bold]{escape(link)}[/]", soft_wrap=True)
+        console.print("Check that your browser shows the same code, then approve.")
+        # Opened last: the browser may cover the terminal, and everything above is already printed.
+        if not no_browser and not webbrowser.open(link):  # none to open: the link is the way in
+            console.print(f"No browser could be opened. Open [bold]{escape(link)}[/]", soft_wrap=True)
         console.print("Waiting for your approval (Ctrl-C to stop)...")
         token = signin.wait(url, started)
     except signin.LoginError as e:

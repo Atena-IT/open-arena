@@ -80,7 +80,9 @@ openarena leaderboards run overall   # rank every finished run
 at `gpt-4o-mini` in `configs/evaluations.yaml` to use `OPENAI_API_KEY`
 instead. The package is `open-arena` on [PyPI](https://pypi.org/project/open-arena/);
 the command it installs is `openarena`. It runs on macOS and Linux, with
-Python 3.12 to 3.14; on Windows, run it inside WSL2.
+Python 3.12 to 3.14; on Windows, run it inside WSL2 (only the commands that talk
+to a platform you signed in to also run natively in PowerShell: see
+[On Windows](docs/cli.md#on-windows)).
 The [quickstart](https://atena-it.github.io/open-arena/) has the steps for
 each system.
 

@@ -1,6 +1,7 @@
 # License Apache 2.0: (c) 2026 Atena-Reply
 
-"""A run on an Open Arena platform: `openarena evaluations run NAME --remote`, and `openarena runs follow NAME/N`.
+"""An Open Arena platform from the terminal: `openarena evaluations run NAME --remote`, `openarena runs follow NAME/N`,
+and what the platform holds, read with `list_registry`, `runs`, `get_run`, `get_result`, `cancel` and `ranking`.
 
 `RemoteExecutor` is an `Executor` (`executors.py`) whose sweep is the platform's: it asks `POST /runs` to run the
 evaluation saved under NAME in the workspace chosen with `--workspace`, `OPENARENA_WORKSPACE` or `openarena login
@@ -18,6 +19,9 @@ What can go wrong on the way is said in plain sentences, each with what to do (`
 - The workspace is sent as `X-Arena-Workspace` on every call, and named wherever a link or a command is printed for a
   workspace that is not `default`.
 - Everything the platform says goes through `login.plain` before it reaches the terminal.
+- The reads (`_call`) answer in the same plain sentences: what the platform sends back is returned as received, and
+  anything else, a refusal, an answer that is not what was asked for, an older platform without the endpoint, is a
+  `Refused` with what to do.
 """
 
 from __future__ import annotations
@@ -35,6 +39,9 @@ from openarena.executors import Event, Refused
 
 # Seconds between two looks at a run.
 POLL = 3.0
+# Seconds of silence (no cell changed, no connection event) after which following says it is still there, so a quiet
+# run is never taken for a command that has stopped.
+HEARTBEAT = 60.0
 # Seconds waited after each failed look at a run before the next, then it is given up: about five minutes in all,
 # for a platform that is being redeployed.
 BACKOFF = (3, 3, 5, 5, 10, 10, 15, 15) + (30,) * 8
@@ -46,6 +53,19 @@ SUBMIT_TIMEOUT = 60
 # Answers that say "try again": the platform failing, not the request.
 TRANSIENT = (500, 502, 503, 504)
 ACTIVE = ("queued", "running")
+# Where the platform lists each registry of a workspace.
+REGISTRY_PATHS = {
+    "models": "/models",
+    "rewards": "/rewards",
+    "datasets": "/datasets",
+    "mcp_servers": "/mcp-servers",
+    "a2a_agents": "/a2a-agents",
+    "environments": "/environments",
+    "evaluations": "/evaluations",
+    "leaderboards": "/leaderboards",
+}
+# The cost metrics a cell's `usage` records, in USD: what a run spent is their sum.
+COST_METRICS = ("cost", "reward_cost", "embedding_cost", "reward_embedding_cost", "sandbox_cost")
 # Seconds a submit that got no answer is remembered, so the same command again asks with the same key.
 REMEMBER = 900
 
@@ -157,8 +177,17 @@ def _unknown_workspace(status: int, answer) -> bool:
     return status == 404 and _reason(answer).startswith("No workspace named")
 
 
-def refusal(status: int, answer, url: str, retry_after=None, workspace: str = signin.DEFAULT_WORKSPACE) -> str:
-    """What to tell the person when the platform said no: one plain sentence, with the platform's own reason."""
+def refusal(
+    status: int,
+    answer,
+    url: str,
+    retry_after=None,
+    workspace: str = signin.DEFAULT_WORKSPACE,
+    off: str | None = None,
+) -> str:
+    """What to tell the person when the platform said no: one plain sentence, with the platform's own reason.
+
+    `off` is what a bare 404 or 405 means for the request (default: remote runs are off)."""
     reason = _reason(answer)
     if _unknown_workspace(status, answer):
         return no_workspace(workspace, url)
@@ -175,7 +204,7 @@ def refusal(status: int, answer, url: str, retry_after=None, workspace: str = si
             "or ask an admin for the permission."
         )
     if status in (404, 405) and reason in ("", "Not Found", "Method Not Allowed"):
-        return f"Remote runs are off on {url}: ask whoever runs it to turn them on, or check the address."
+        return off or f"Remote runs are off on {url}: ask whoever runs it to turn them on, or check the address."
     if status == 422:
         return f"The platform would not run it: {reason or 'the request was refused'}"
     if status == 429:
@@ -328,7 +357,7 @@ class RemoteExecutor:
             time.sleep(PAUSE * attempt)
         raise AssertionError("unreachable")  # pragma: no cover
 
-    def _refused(self, status, answer, got) -> Refused:
+    def _refused(self, status, answer, got, off: str | None = None) -> Refused:
         return Refused(
             refusal(
                 status,
@@ -336,8 +365,98 @@ class RemoteExecutor:
                 self.credentials.url,
                 got.get("Retry-After") if got else None,
                 self.workspace,
+                off,
             )
         )
+
+    def _call(self, method: str, path: str, what: str, *, missing: str | None = None):
+        """The JSON the platform answers `method path` with, as received; anything else is a `Refused` in plain words.
+
+        `what` is the thing asked for with its article ("a list of models"), `missing` the sentence for a 404 that names
+        no workspace (the thing is not there)."""
+        url = self.credentials.url
+        try:
+            status, answer, got = self._send(method, path, attempts=ATTEMPTS)
+        except signin.Unreachable as e:
+            raise Refused(unreachable(e, url)) from None
+        except signin.LoginError as e:  # a redirect
+            raise Refused(signin.plain(e)) from None
+        if status in TRANSIENT:
+            raise Refused(_down(status, got, url))
+        if status == 200:
+            if answer is None:
+                raise Refused(
+                    f"{url} sent something that is not {what}: is it an Open Arena platform's web app?"
+                    + (" It sent a web page." if _html(got) else "")
+                )
+            return answer
+        if status == 404 and missing and not _unknown_workspace(status, answer):
+            raise Refused(missing)
+        if status == 422 and _reason(answer):
+            raise Refused(_reason(answer))
+        off = f"{url} does not serve {what}: it may be an older platform than this openarena, or the address is wrong."
+        raise self._refused(status, answer, got, off)
+
+    @staticmethod
+    def _run_path(name: str, number: int) -> str:
+        return f"/runs/{urllib.parse.quote(name, safe='')}/{number}"
+
+    def _where(self) -> str:
+        return "" if self.workspace == signin.DEFAULT_WORKSPACE else f" in workspace {self.workspace!r}"
+
+    def list_registry(self, section: str) -> list:
+        """What the workspace holds in one registry (`REGISTRY_PATHS`), as the platform lists it."""
+        what = f"a list of {section.replace('_', ' ')}"
+        answer = self._call("GET", REGISTRY_PATHS[section], what)
+        if not isinstance(answer, list):
+            raise Refused(f"{self.credentials.url} sent something that is not {what}: is it an Open Arena platform's web app?")
+        return answer
+
+    def runs(self, evaluation: str | None = None) -> list:
+        """The workspace's runs, newest first; those of one evaluation when it is named."""
+        path = "/runs" if evaluation is None else f"/evaluations/{urllib.parse.quote(evaluation, safe='')}/runs"
+        answer = self._call("GET", path, "a list of runs")
+        runs = answer.get("runs") if isinstance(answer, dict) else None
+        if not isinstance(runs, list):
+            raise Refused(f"{self.credentials.url} sent something that is not a list of runs: is it an Open Arena platform's web app?")
+        return runs
+
+    def _no_run(self, name: str, number: int) -> str:
+        return (
+            f"The platform has no run {name}/{number}{self._where()}: it was deleted, or the name or number is wrong. "
+            "`openarena runs list` lists the runs there."
+        )
+
+    def get_run(self, name: str, number: int) -> dict:
+        """One run as the platform has it now."""
+        answer = self._call("GET", self._run_path(name, number), "a run", missing=self._no_run(name, number))
+        if not isinstance(answer, dict):
+            raise Refused(f"{self.credentials.url} sent something that is not a run: is it an Open Arena platform's web app?")
+        return answer
+
+    def get_result(self, name: str, number: int) -> dict:
+        """The result matrix of a run that has succeeded, as the platform sent it."""
+        answer = self._call("GET", self._run_path(name, number) + "/result", "a result", missing=self._no_run(name, number))
+        if not isinstance(answer, dict) or "meta" not in answer or "rows" not in answer:
+            raise Refused(f"{self.credentials.url} sent something that is not a result: is it an Open Arena platform's web app?")
+        return answer
+
+    def cancel(self, name: str, number: int) -> dict:
+        """Cancel a queued or running run (the platform leaves a finished one as it is); the run as it is after."""
+        answer = self._call("POST", self._run_path(name, number) + "/cancel", "a run", missing=self._no_run(name, number))
+        if not isinstance(answer, dict):
+            raise Refused(f"{self.credentials.url} sent something that is not a run: is it an Open Arena platform's web app?")
+        return answer
+
+    def ranking(self, name: str) -> dict:
+        """A saved leaderboard ranked by the platform, as its page ranks it."""
+        missing = (
+            f"The platform has no leaderboard {name!r}{self._where()}. `openarena leaderboards list --remote` lists them."
+        )
+        answer = self._call("GET", f"/leaderboards/{urllib.parse.quote(name, safe='')}/ranking", "a ranking", missing=missing)
+        if not isinstance(answer, dict) or not isinstance(answer.get("rows"), list):
+            raise Refused(f"{self.credentials.url} sent something that is not a ranking: is it an Open Arena platform's web app?")
+        return answer
 
     def plan(self, name: str) -> dict:
         """What running NAME would run and cost, as the platform sizes it; nothing is queued."""
@@ -443,16 +562,33 @@ class RemoteExecutor:
 
     def _follow(self, state: dict | None, say) -> dict:
         seen: dict[tuple[str, str], str] = {}
+        last = time.monotonic()
+
+        def spoken(event: dict) -> None:
+            nonlocal last
+            last = time.monotonic()
+            say(event)
+
         while True:
             if state is not None:
-                self._announce(state, seen, say)
+                self._announce(state, seen, spoken)
                 status = state.get("status")
                 if status not in ACTIVE and not (
                     status == "interrupted" and state.get("resume_on_start")
                 ):
                     break
+                if time.monotonic() - last >= HEARTBEAT:
+                    progress = state.get("progress") if isinstance(state.get("progress"), dict) else {}
+                    spoken(
+                        {
+                            "event": "still_following",
+                            "status": _clean(status),
+                            "done": progress.get("done"),
+                            "total": progress.get("total"),
+                        }
+                    )
                 time.sleep(POLL)
-            state = self._look(say)
+            state = self._look(spoken)
 
         self.unfinished = [
             (c.get("model"), c.get("dataset"))
@@ -468,8 +604,13 @@ class RemoteExecutor:
             )
         if status == "cancelled":
             raise Refused(f"The run was cancelled on the platform: {self.page}")
-        raise Refused(
-            f"The platform restarted under the run and has not resumed it; resume it from {self.page}"
+        if status == "interrupted":
+            raise Refused(
+                f"The platform restarted under the run and has not resumed it; resume it from {self.page}"
+            )
+        # Never a quiet end: a status this openarena does not know is said, with how to follow the run again.
+        raise self._stopped(
+            f"The platform reports the run as {signin.plain(str(status))!r}, which this openarena does not know how to follow."
         )
 
     def _look(self, say) -> dict:
