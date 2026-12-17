@@ -19,7 +19,7 @@ import pytest
 import synalinks
 
 from openarena.datasets import get, load_dataset_from_config
-from openarena.datasets.dataset import Dataset, _close_objects, _coerce_schema
+from openarena.datasets.dataset import MEDIA_DIR, Dataset, _close_objects, _coerce_schema
 from openarena.datasets.folder_dataset import FolderDataset
 from openarena.datasets.huggingface_dataset import HuggingFaceDataset
 from openarena.datasets.local_dataset import LocalDataset
@@ -238,6 +238,17 @@ def test_a_row_cannot_make_media_read_a_file_outside_the_datasets_folder(tmp_pat
     media = {"absolute": str(secret), "file_url": secret.as_uri(), "parent": "../secret.png", "climbs_out": "images/../../secret.png"}[where]
     with pytest.raises(ValueError, match="outside the dataset's folder"):
         _folder_part(tmp_path, media, filter)
+
+
+@pytest.mark.parametrize("filter", ["as_image", "as_audio"])
+def test_a_row_cannot_set_the_media_folder_itself(tmp_path, filter):
+    (tmp_path / "ds").mkdir()
+    (tmp_path / "ds" / "1.json").write_text(json.dumps({"q": "?", "m": "/etc/hostname", MEDIA_DIR: "/"}))
+    with pytest.raises(ValueError, match="outside the dataset's folder"):
+        _json(next(iter(FolderDataset(tmp_path / "ds", input_template=WITH_MEDIA % filter))))
+    ds = Rows(rows=[{"q": "?", "m": "/etc/hostname", MEDIA_DIR: "/"}], input_template=WITH_MEDIA % filter, input_schema=None)
+    with pytest.raises(ValueError, match="`folder` dataset"):
+        _json(next(iter(ds)))
 
 
 def test_a_symlink_in_the_datasets_folder_cannot_lead_out_of_it(tmp_path):

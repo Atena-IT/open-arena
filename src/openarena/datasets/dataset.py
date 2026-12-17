@@ -103,7 +103,8 @@ class RowTemplate:
         self.template = JINJA.from_string(source)
 
     def render(self, **row) -> str:
-        return self.template.render({"row": row, **row})
+        # The media folder is the dataset's, never a column's: a row must not be able to move or switch off the check.
+        return self.template.render({"row": row, **row, MEDIA_DIR: self.template.globals.get(MEDIA_DIR)})
 
 
 class ToolsTemplate(RowTemplate):
