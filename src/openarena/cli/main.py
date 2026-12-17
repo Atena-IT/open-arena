@@ -324,6 +324,11 @@ state_dir_option = click.option(
     type=click.Path(file_okay=False, path_type=Path),
     help="Where runs keep their config, trial state and result, one folder per evaluation.",
 )
+workspace_option = click.option(
+    "--workspace",
+    metavar="NAME",
+    help=f"With --remote or on the platform: the workspace to use [default: ${signin.ENV_WORKSPACE}, else the one `openarena login --workspace` kept, else `default`].",
+)
 
 
 def _listing(configs: Path, section: str, columns: list[str], *, scopes: tuple[str, ...] = ()) -> None:
@@ -513,6 +518,7 @@ def check_command(path: Path, configs: Path | None) -> None:
 @click.option("-v", "--verbose", count=True, help="Show progress (-v bar, -vv per batch).")
 @click.option("--remote", is_flag=True, help="Run it on the platform you signed in to (`openarena login`), as it is saved there.")
 @click.option("--dry-run", is_flag=True, help="With --remote: print what would run and its estimated cost, and queue nothing.")
+@workspace_option
 def evaluations_run(
     name: str,
     configs: Path,
@@ -523,16 +529,19 @@ def evaluations_run(
     verbose: int,
     remote: bool,
     dry_run: bool,
+    workspace: str | None,
 ) -> None:
     """Run the evaluation saved as NAME."""
     from openarena.executors import LocalExecutor, Refused
 
     if dry_run and not remote:
         raise click.UsageError("--dry-run goes with --remote: a local run has no plan to print.")
+    if workspace is not None and not remote:
+        raise click.UsageError("--workspace goes with --remote: a local run uses the folder given by --configs.")
     if remote:
         if no_cache or batch_size is not None:
             raise click.UsageError("--no-cache and --batch-size are for a local run: the platform runs the evaluation as it is saved.")
-        return _run_remote(name, dry_run=dry_run, json_out=json_out)
+        return _run_remote(name, dry_run=dry_run, json_out=json_out, workspace=workspace)
     # The workspace's keys and endpoints, before anything reads them (a provider client, tracing).
     if load_env(configs.parent):
         console.print(f"Read [bold]{configs.parent / '.env'}[/]")
@@ -545,16 +554,25 @@ def evaluations_run(
     _finish(result, json_out)
 
 
+def _in_workspace(event: dict) -> str:
+    """What follows a run's address when the run is in a workspace the web app may not be showing; the name is one the
+    platform's rule allows (`login.clean_workspace`)."""
+    workspace = event.get("workspace")
+    if not workspace or workspace == signin.DEFAULT_WORKSPACE:
+        return ""
+    return f" (workspace [bold]{escape(workspace)}[/]: choose it in the web app's sidebar to see the page)"
+
+
 def _remote_progress(event: dict) -> None:
     """What a run on the platform reports as it goes: `RemoteExecutor`'s events, already stripped of control characters."""
     kind = event.get("event")
     cell = f"[cyan]{escape(event.get('model', ''))}[/] × [bold]{escape(event.get('dataset', ''))}[/]"
     if kind == "run_queued":
         said = "Already queued by an earlier try of this command" if event["replayed"] else "Queued"
-        console.print(f"{said}: [bold]{escape(event['id'])}[/] at {escape(event['link'])}", soft_wrap=True)
-        console.print(f"Following it. Ctrl-C stops following, not the run: `openarena runs follow {escape(event['id'])}` follows it again.", soft_wrap=True)
+        console.print(f"{said}: [bold]{escape(event['id'])}[/] at {escape(event['link'])}{_in_workspace(event)}", soft_wrap=True)
+        console.print(f"Following it. Ctrl-C stops following, not the run: `{escape(event['again'])}` follows it again.", soft_wrap=True)
     elif kind == "run_following":
-        console.print(f"Following [bold]{escape(event['id'])}[/] at {escape(event['link'])}. Ctrl-C stops following, not the run.", soft_wrap=True)
+        console.print(f"Following [bold]{escape(event['id'])}[/] at {escape(event['link'])}{_in_workspace(event)}. Ctrl-C stops following, not the run.", soft_wrap=True)
     elif kind == "key_reused":
         console.print("[yellow]The last try of this command got no answer from the platform. Asking again with the same key, so it makes at most one run.[/]", soft_wrap=True)
     elif kind == "connection_lost":
@@ -623,8 +641,9 @@ def _warn_expiry(credentials: signin.Credentials) -> None:
         )
 
 
-def _on_platform(action):
-    """`(remote, what action(remote) returns)`, for the signed-in platform: its refusals and failures as one `Error:` line
+def _on_platform(action, workspace: str | None = None):
+    """`(remote, what action(remote) returns)`, for the signed-in platform and the workspace `workspace` (the flag) or the
+    environment or the sign-in chooses: its refusals and failures as one `Error:` line
     (exit 1), Ctrl-C as what is left to do about the run (exit 130)."""
     from openarena.executors import Refused
     from openarena.remote import RemoteExecutor
@@ -635,7 +654,7 @@ def _on_platform(action):
         if credentials is None:
             raise click.ClickException("not signed in; run `openarena login`")
         _warn_expiry(credentials)
-        remote = RemoteExecutor(credentials)
+        remote = RemoteExecutor(credentials, signin.choose_workspace(workspace, credentials.workspace)[0])
         return remote, action(remote)
     except (Refused, signin.LoginError) as e:
         raise click.ClickException(str(e)) from None
@@ -656,15 +675,15 @@ def _on_platform(action):
         raise SystemExit(130) from None
 
 
-def _run_remote(name: str, *, dry_run: bool, json_out: Path | None) -> None:
+def _run_remote(name: str, *, dry_run: bool, json_out: Path | None, workspace: str | None) -> None:
     """`evaluations run --remote`: the credentials `whoami` uses, the run on the platform, the results as a local run prints them."""
     if dry_run:
-        _, plan = _on_platform(lambda remote: remote.plan(name))
+        _, plan = _on_platform(lambda remote: remote.plan(name), workspace)
         _plan(plan)
         if json_out is not None:
             _write_json(json_out, plan)
         return
-    remote, result = _on_platform(lambda remote: remote.run(name, on_event=_remote_progress))
+    remote, result = _on_platform(lambda remote: remote.run(name, on_event=_remote_progress), workspace)
     _finish(result, json_out, remote.unfinished)
 
 
@@ -676,13 +695,36 @@ def runs() -> None:
 @runs.command("follow")
 @click.argument("run", metavar="NAME/N")
 @click.option("--json", "json_out", type=click.Path(dir_okay=False, path_type=Path), help="Also write the result as JSON.")
-def runs_follow(run: str, json_out: Path | None) -> None:
+@workspace_option
+def runs_follow(run: str, json_out: Path | None, workspace: str | None) -> None:
     """Follow the run NAME/N on the platform until it ends, as `evaluations run --remote` does (a finished one prints its results)."""
     name, _, number = run.rpartition("/")
     if not name or not number.isdecimal() or int(number) < 1:
         raise click.UsageError(f"{run!r} is not a run: write it as NAME/N, like smoke/3 (the platform prints it when it queues one).")
-    remote, result = _on_platform(lambda remote: remote.follow(name, int(number), on_event=_remote_progress))
+    remote, result = _on_platform(lambda remote: remote.follow(name, int(number), on_event=_remote_progress), workspace)
     _finish(result, json_out, remote.unfinished)
+
+
+@cli.command("workspaces")
+@workspace_option
+def workspaces_command(workspace: str | None) -> None:
+    """List the workspaces of your organisation on the platform you signed in to, and mark the one commands use."""
+    from openarena.remote import no_workspace
+
+    remote, listed = _on_platform(lambda remote: remote.workspaces(), workspace)
+    table = Table(title="workspaces")
+    for column in ("", "name", "datasets", "models", "evaluations", "runs"):
+        table.add_column(column, justify="left" if column in ("", "name") else "right")
+    names = []
+    for w in listed:
+        names.append(w["name"])
+        counts = (str(w[k]) if isinstance(w.get(k), int) else "—" for k in ("datasets", "models", "evaluations", "runs"))
+        table.add_row("→" if w["name"] == remote.workspace else "", _safe(w["name"]), *counts)
+    console.print(table)
+    if remote.workspace in names:
+        console.print(f"Commands use [bold]{escape(remote.workspace)}[/] (→). Choose another with --workspace, {signin.ENV_WORKSPACE}, or `openarena login --workspace`.", soft_wrap=True)
+    else:
+        console.print(f"[yellow]{escape(no_workspace(remote.workspace, remote.credentials.url))}[/]", soft_wrap=True)
 
 
 @leaderboards.command("run")
@@ -755,11 +797,18 @@ def _print_scope(credentials: signin.Credentials, scopes: list[str] | None) -> N
     help="What to ask the API key be limited to: the person approving decides.",
 )
 @click.option("--no-browser", is_flag=True, help="Print the address to open instead of opening it.")
-def login_command(url: str | None, name: str | None, scope: str, no_browser: bool) -> None:
+@click.option("--workspace", metavar="NAME", help="The workspace commands use when they name none, kept with the sign-in (`default` clears it) [default: the one kept now, if you sign in to the same platform].")
+def login_command(url: str | None, name: str | None, scope: str, no_browser: bool, workspace: str | None) -> None:
     """Sign in to an Open Arena platform: type a code in its web app, and this terminal is handed an API key."""
     saved = signin.load()
     try:
+        # Checked before the sign-in, so a typo is not found after a code was typed.
+        kept = signin.clean_workspace(workspace, "--workspace") if workspace else None
         url = signin.clean_url(url or (saved.url if saved else None) or click.prompt("The platform's web app address"))
+        if kept is None and saved and saved.url == url:
+            kept = saved.workspace  # signing in again keeps the choice made before
+        if kept == signin.DEFAULT_WORKSPACE:
+            kept = None
         started = signin.start(url, name or f"openarena on {socket.gethostname()}", scope)
         code = started["user_code"]
         link = f"{url}/device?code={quote(code)}"
@@ -772,9 +821,11 @@ def login_command(url: str | None, name: str | None, scope: str, no_browser: boo
         raise click.ClickException(str(e)) from None
     who = token.get("email") or token.get("user_name")
     organisation = (token.get("tenant") or {}).get("slug")
-    where = signin.save(signin.Credentials(url, token["secret"], token.get("expires_at"), who, organisation))
+    where = signin.save(signin.Credentials(url, token["secret"], token.get("expires_at"), who, organisation, kept))
     console.print(f"Signed in to [bold]{escape(url)}[/] as {escape(who or 'you')} in {escape(organisation or 'the arena')}.")
     console.print(f"The API key is in {escape(str(where))}; `openarena logout` revokes it.")
+    if kept:
+        console.print(f"Commands use workspace [bold]{escape(kept)}[/] unless they name another (--workspace, {signin.ENV_WORKSPACE}).")
     if "scopes" in token:  # a platform before scopes does not say
         _print_scope(signin.Credentials(url, token["secret"]), token["scopes"])
     # Signing in again replaces the token on this machine: the one it replaces is no use to anyone.
@@ -792,6 +843,7 @@ def whoami_command() -> None:
         credentials = signin.current()
         if credentials is None:
             raise click.ClickException("not signed in; run `openarena login`")
+        signin.choose_workspace(None, credentials.workspace)  # a bad name is said before anything is asked of the platform
         me = signin.who(credentials)
     except signin.LoginError as e:
         raise click.ClickException(str(e)) from None
@@ -799,6 +851,12 @@ def whoami_command() -> None:
     console.print(f"[bold]{escape(name)}[/] ({escape(me.get('email') or 'no email')}) in [bold]{escape(me['tenant']['slug'])}[/] on {escape(credentials.url)}")
     if "scopes" in me:  # a platform before scopes does not say
         _print_scope(credentials, me["scopes"])
+    chosen, where = signin.choose_workspace(None, credentials.workspace)
+    console.print(
+        f"Commands use workspace [bold]{escape(chosen)}[/]"
+        + {"env": f" (from {signin.ENV_WORKSPACE})", "saved": " (kept by `openarena login --workspace`)", "default": " (none chosen)"}.get(where, "")
+        + ". `openarena workspaces` lists them."
+    )
     if credentials.expires_at:
         console.print(f"The API key expires {escape(credentials.expires_at)}.")
 

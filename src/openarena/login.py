@@ -23,6 +23,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import socket
 import ssl
 import time
@@ -39,6 +40,13 @@ import click
 
 ENV_URL = "OPENARENA_URL"
 ENV_API_KEY = "OPENARENA_API_KEY"
+ENV_WORKSPACE = "OPENARENA_WORKSPACE"
+# The workspace a call is for, within the organisation of the API key: the platform reads it from this header, and a
+# call without it is for `default`.
+WORKSPACE_HEADER = "X-Arena-Workspace"
+DEFAULT_WORKSPACE = "default"
+# The platform's rule for a workspace's name (`NAME_RE` of its `services/workspaces/manager.py`).
+WORKSPACE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 TOKEN_PREFIX = "arena_"
 BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 # An API key made with a checksum: `arena_<12 hex>_<43 base62><6 base62 CRC32 of what precedes>`. One made before it is
@@ -95,6 +103,8 @@ class Credentials:
     expires_at: str | None = None
     user: str | None = None
     organisation: str | None = None
+    # The workspace `openarena login --workspace` chose, for the commands that name none; None is `default`.
+    workspace: str | None = None
 
 
 def clean_url(url: str) -> str:
@@ -116,6 +126,32 @@ def clean_url(url: str) -> str:
     if parts.scheme == "http" and parts.hostname not in LOOPBACK:
         raise LoginError(f"{url} would send your API key in the clear; use https://")
     return url
+
+
+def clean_workspace(name: str, source: str) -> str:
+    """A workspace name as the platform accepts it, or a `LoginError` saying where the bad one came from."""
+    name = name.strip() if isinstance(name, str) else name
+    if not isinstance(name, str) or not WORKSPACE_NAME.fullmatch(name):
+        raise LoginError(
+            f"{plain(name)!r} (from {source}) is not a workspace name: it is letters, digits, `-` and `_`, "
+            "starts with a letter or a digit and is at most 64 characters. `openarena workspaces` lists the platform's."
+        )
+    return name
+
+
+def choose_workspace(flag: str | None, saved: str | None = None) -> tuple[str, str]:
+    """`(name, where it came from)` of the workspace a command is for: `--workspace`, else `OPENARENA_WORKSPACE`,
+    else the one `login --workspace` saved, else `default`. `where` is `flag`, `env`, `saved` or `default`."""
+    for where, value, source in (
+        ("flag", flag, "--workspace"),
+        ("env", os.environ.get(ENV_WORKSPACE), ENV_WORKSPACE),
+        ("saved", saved, "the saved sign-in"),
+    ):
+        if isinstance(value, str) and not value.strip():
+            continue
+        if value is not None:
+            return clean_workspace(value, source), where
+    return DEFAULT_WORKSPACE, "default"
 
 
 def credentials_path() -> Path:
