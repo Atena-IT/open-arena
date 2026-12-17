@@ -387,17 +387,22 @@ its dataset's entry (with the `metrics` every dataset gets) and its reward's
 entry, each with the entries they name (a judge model, an MCP server, an
 environment), as written. A key counts unless it is known not to change a
 score: `description` and `tags` of an entry, and a dataset's `batch_size`, do
-not, and editing them runs nothing again. The evaluation's
+not, and editing them runs nothing again. One exception: with a `pass_at_k`,
+`pass_hat_k` or `gap_k` metric, which gives one value per batch, changing
+`batch_size` changes the score, so use `--no-cache`. The evaluation's
 `default_language_model` and `default_embedding_model` count only for a reward
 or a metric that takes a model and is not given one of its own. The hash is
 read from the config as written, so the value behind a `${NAME}` is not part of
-it: rotating a key runs nothing again, and neither does pointing `${NAME}` at
-another model. When one of them changed, the cell runs again and
+it: rotating a key runs nothing again, and a model id passed through an
+environment variable and then changed is not seen: use `--no-cache`. When one of them changed, the cell runs again and
 the run says so in one line
 (`qa · right: its model changed since it last ran, so it runs again`). State
 saved before the hash existed, or by a version of the engine that hashes
 differently, is reused as it is and takes the config of that run: a change
 made on the first run after an upgrade is not noticed, the next one is.
+The engine's own version is not in the hash, so upgrading it runs nothing
+again: after a release whose notes say a score is computed differently, use
+`--no-cache`. The score a rerun cell had is not kept.
 What the hash does not see
 is what a file holds, so use `--no-cache` to start over after those:
 

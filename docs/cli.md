@@ -482,7 +482,8 @@ or were never reached. So:
   reward, a model's `model` or params): run the same command again. Each
   finished cell is saved with a hash of that config, so the cells it changed
   run again, one line each says why, and the others are kept. Editing only a
-  `description`, `tags` or a dataset's `batch_size` changes nothing. The hash
+  `description`, `tags` or a dataset's `batch_size` changes nothing (with a
+  pass@k metric, `batch_size` does change the score: add `--no-cache`). The hash
   does not see what a file holds, nor the value behind a `${NAME}`: after
   editing a dataset's rows file in place, add `--no-cache`.
 
