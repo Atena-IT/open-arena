@@ -368,7 +368,7 @@ rewards:
 
 | field | what it does | when to set it |
 |---|---|---|
-| `config.path` | the folder holding the tasks | always. Relative to the workspace (the parent of `configs/`), and copied beside the run's config at every run. An absolute path is read in place |
+| `config.path` | the folder holding the tasks | always. Relative to the workspace (the parent of `configs/`), and copied beside the run's config at every run, so a relative path that leaves the run's folder (`..`), or names what the run keeps there (`harbor`, `environments`, a dataset's name), is refused. An absolute path is read in place |
 | `config.tasks` | only these task folders, by name | to run a subset. A name without a `task.toml` stops the run. Left out, every task under `path` runs, sorted by name |
 | `config.limit` | at most this many tasks | a first run on a few tasks |
 | `config.repeat` | each task this many times | to measure how often a model succeeds, not whether it did once |

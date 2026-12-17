@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -18,6 +19,7 @@ from typing import Protocol
 
 import yaml
 
+from openarena.config.entries import NAME_PATTERN
 from openarena.config.files import evaluation_config, expand
 
 Event = Callable[[dict], None]
@@ -58,6 +60,12 @@ class LocalExecutor:
 
         say = on_event or (lambda _event: None)
         configs = self.configs
+        # The name is the run's folder under the state folder: a key such as `..` would make the run's folder another one.
+        if not re.fullmatch(NAME_PATTERN, name) or len(name) > 128:
+            raise Refused(
+                f"evaluation {name!r} cannot run: its name is the run's folder, and a name starts with a letter or digit "
+                "and holds at most 128 letters, digits, `_`, `.` and `-`. Rename its key in evaluations.yaml."
+            )
         try:
             raw = evaluation_config(configs, name)
             # As the run will read it, `${NAME}`s replaced: validated, and what the folders below are copied from.
@@ -84,6 +92,9 @@ class LocalExecutor:
             if source.is_dir():
                 shutil.copytree(source, copy)
         # A `harbor_tasks` dataset's task folders, read from its `path` relative to the config, as the app copies them.
+        # The sweep reads them from that same place, so the copy cannot go elsewhere: it must not be on the run's own state.
+        reserved = {"config.yaml", "result.json", "harbor", "environments", *(resolved.get("datasets") or {})}
+        reserved = {part.casefold() for part in reserved}
         for dataset_name, dataset in (resolved.get("datasets") or {}).items():
             tasks = (
                 (dataset.get("config") or {}).get("path")
@@ -97,6 +108,12 @@ class LocalExecutor:
                     raise Refused(
                         f"dataset {dataset_name!r}: `path: {tasks}` leaves the run folder when copied. "
                         "Use a path inside the project, such as `tasks/my-dataset`, or an absolute path."
+                    )
+                if copy.resolve().relative_to(run_dir.resolve()).parts[0].casefold() in reserved:
+                    raise Refused(
+                        f"dataset {dataset_name!r}: `path: {tasks}` is where the run keeps its own state "
+                        "(its config, result, Harbor trials, environments, or a dataset's cells). "
+                        "Name the folder otherwise, such as `tasks`."
                     )
                 shutil.rmtree(copy, ignore_errors=True)
                 if source.is_dir():
