@@ -947,6 +947,19 @@ class EvaluationSpec(BaseModel):
     def _readable_metrics(cls, metrics: list[Any]) -> list[Any]:
         return _metrics(metrics)
 
+    @model_validator(mode="after")
+    def _each_name_once(self) -> EvaluationSpec:
+        # A repeat is a cell run, and paid for, twice.
+        repeated = {}
+        for key in ("language_models", "datasets"):
+            names = getattr(self, key)
+            if again := sorted({n for n in names if names.count(n) > 1}):
+                repeated[key] = again
+        if repeated:
+            said = "; ".join(f"`{key}:` lists {', '.join(map(repr, found))} more than once" for key, found in repeated.items())
+            raise Invalid(said, "remove the repeats: the sweep runs each model and each dataset once")
+        return self
+
 
 class EvaluationEntry(EvaluationSpec):
     """An `evaluations.<name>:` entry: a saved sweep."""

@@ -634,15 +634,6 @@ def _evaluations(ctx: _Context, name: str, entry: dict, where: str) -> None:
     datasets = ctx.registry("datasets")
     for i, ds in enumerate(names("datasets")):
         ctx.ref("datasets", ds, f"{where}.datasets[{i}]")
-    # A sweep runs each dataset and each model once: a name listed again is a cell paid for twice.
-    for key in ("datasets", "language_models"):
-        seen: set[str] = set()
-        for i, item in enumerate(names(key)):
-            if not isinstance(item, str):
-                continue
-            if item in seen:
-                ctx.report.error(f"{where}.{key}[{i}]", f"{item!r} is listed twice in `{key}:`", f"remove the repeat of {item!r}; the sweep runs each once")
-            seen.add(item)
     # An `a2a` sweep's axis is A2A agents, not `models` keys.
     selected = [ds for ds in names("datasets") if datasets is not None and ds in datasets]
     only_a2a = bool(selected) and all(isinstance((datasets.get(ds) or {}).get("a2a"), dict) for ds in selected)
@@ -826,6 +817,8 @@ def _check_entries(
         report.names.append(str(name))
         if not is_name(name):
             fixed = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(name))[:NAME_MAX_LENGTH].strip("-_.") or "entry"
+            if not isinstance(name, str):
+                fixed = f'"{fixed}"'  # quoted, or YAML reads it as the number or the date again
             report.error(
                 where,
                 f"a name starts with a letter or a digit, then letters, digits, `_`, `.` or `-`, and has at most {NAME_MAX_LENGTH} characters",

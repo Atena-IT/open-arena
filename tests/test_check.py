@@ -642,14 +642,16 @@ def test_a_name_has_one_length_rule_for_check_and_the_run():
 def test_an_evaluation_naming_a_dataset_or_a_model_twice_is_refused():
     assert not _evaluation(datasets=["qa", "qb"], language_models=["m"]).errors
     report = _evaluation(datasets=["qa", "qb", "qa"])
-    assert [(p.where, "'qa'" in p.message) for p in report.errors] == [("evaluations.e.datasets[2]", True)]
-    assert "remove the repeat" in report.errors[0].fix
-    report = _evaluation(language_models=["m", "m"])
-    assert [(p.where, "'m'" in p.message) for p in report.errors] == [("evaluations.e.language_models[1]", True)]
+    assert [(p.where, "`datasets:` lists 'qa' more than once" in p.message) for p in report.errors] == [("evaluations.e", True)]
+    assert "remove the repeats" in report.errors[0].fix
+    report = _evaluation(language_models=["m", "m"], datasets=["qa", "qa"])
+    assert "`language_models:` lists 'm' more than once; `datasets:` lists 'qa' more than once" in report.errors[0].message
 
 
-def test_an_evaluation_key_is_a_name():
-    """The run makes the key a folder name: `..` or a path never reaches it."""
+def test_an_evaluation_key_is_a_name_regression():
+    """Already true before ABC-349 (every registry's keys go through the name rule); kept so it stays true.
+
+    The run makes the key a folder name: `..` or a path never reaches it."""
     from openarena.config import check_registry
 
     for key in ("..", "../x", "a/b"):
@@ -695,3 +697,14 @@ def test_the_fix_of_a_whole_error_travels_with_the_error(overrides):
     cause = error["ctx"]["error"]
     assert isinstance(cause, Invalid) and cause.fix
 
+
+def test_the_rename_suggested_for_a_key_that_is_not_text_is_quoted():
+    """`1:` or a date is a number or a date to YAML: the suggestion is the quoted text, which reads as a name."""
+    import datetime
+
+    from openarena.config import check_registry
+
+    for key, quoted in ((1, '"1"'), (datetime.date(2026, 1, 5), '"2026-01-05"')):
+        (problem,) = check_registry("models", {key: {"model": "a/b"}}).errors
+        assert f"e.g. `{quoted}:`" in problem.fix
+        assert yaml.safe_load(f"{quoted}: x") == {quoted.strip('"'): "x"}
