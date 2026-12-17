@@ -291,3 +291,141 @@ def test_openrouter_unreachable_leaves_the_other_sources_answering(monkeypatch):
     assert model_eol("openrouter/openai/gpt-4.1-mini") == model_eol(
         "openai/gpt-4.1-mini"
     )
+
+
+# -- Azure's schedule: found by its header, downloaded outside the shared lock ------------------
+
+KNOWN = """\
+### Azure OpenAI
+
+| Model | Version | Lifecycle | Retirement date | Replacement |
+|-------|---------|-----------|-----------------|-------------|
+| gpt-4o | 2024-05-13 | Deprecated | 2027-01-14 | gpt-5.1 |
+| gpt-4o | 2024-08-06 | Deprecated | 2027-04-14 | gpt-5.1 |
+| gpt-9 | 2030-01-01 | GA | 2031-07-01 | — |
+
+### Fine-tuned models
+
+| Model | Version | Training retirement date | Deployment retirement date |
+|-------|---------|--------------------------|----------------------------|
+| gpt-9 | 2030-01-01 | 2035-01-01 | 2036-01-01 |
+"""
+KNOWN_DATES = ({"gpt-4o": "2027-04-14", "gpt-9": "2031-07-01"}, {("gpt-4o", "2024-05-13"): "2027-01-14", ("gpt-4o", "2024-08-06"): "2027-04-14", ("gpt-9", "2030-01-01"): "2031-07-01"})
+# The same rows, a column moved and one added before it: the date is no longer the fourth cell.
+MOVED = """\
+### Azure OpenAI
+
+| Model | Region | Version | Retirement date | Lifecycle | Replacement |
+|-------|--------|---------|-----------------|-----------|-------------|
+| gpt-4o | eu | 2024-05-13 | 2027-01-14 | Deprecated | gpt-5.1 |
+| gpt-4o | eu | 2024-08-06 | 2027-04-14 | Deprecated | gpt-5.1 |
+| gpt-9 | eu | 2030-01-01 | 2031-07-01 | GA | — |
+"""
+NO_DATE_COLUMN = """\
+### Azure OpenAI
+
+| Model | Version | Lifecycle | End of support | Replacement |
+|-------|---------|-----------|----------------|-------------|
+| gpt-4o | 2024-05-13 | Deprecated | 2027-01-14 | gpt-5.1 |
+"""
+
+
+@pytest.fixture(autouse=True)
+def azure_page(monkeypatch):
+    """The schedule download, as the test sets it (`page["text"]`); offline by default, with nothing cached."""
+    page = {"text": None, "downloads": 0}
+
+    def fetch():
+        page["downloads"] += 1
+        return page["text"]
+
+    monkeypatch.setattr(eol_module, "_fetch_schedule", fetch)
+    monkeypatch.setattr(eol_module, "_cache", None)
+    return page
+
+
+def test_the_date_column_is_found_by_its_header_wherever_it_is():
+    assert eol_module.parse_azure_schedule(KNOWN) == KNOWN_DATES
+    assert eol_module.parse_azure_schedule(MOVED) == KNOWN_DATES
+
+
+def test_a_table_without_a_date_column_gives_no_date_and_one_warning(azure_page, caplog):
+    assert eol_module.parse_azure_schedule(NO_DATE_COLUMN) == ({}, {})
+    caplog.clear()
+    azure_page["text"] = NO_DATE_COLUMN
+    shipped = eol_module.parse_azure_schedule(eol_module._SNAPSHOT.read_text(encoding="utf-8"))
+    with caplog.at_level("WARNING", logger="uvicorn.error"):
+        for _ in range(3):
+            assert eol_module.azure_retirements() == shipped  # the unreadable page is passed over for the shipped copy
+    assert len([r for r in caplog.records if "azure retirement schedule" in r.getMessage()]) == 1
+
+
+def test_a_page_in_a_known_layout_is_read_and_cached(azure_page):
+    azure_page["text"] = MOVED
+    assert eol_module.azure_retirements() == KNOWN_DATES
+    assert eol_module.azure_retirements() == KNOWN_DATES and azure_page["downloads"] == 1
+    assert model_eol("azure/gpt-9") == ("2031-07-01", "azure")
+
+
+def test_two_threads_asking_at_once_download_once_and_never_inside_the_shared_lock(monkeypatch):
+    import threading
+    import time
+
+    downloads, lock_free = [], []
+
+    def slow_fetch():
+        downloads.append(1)
+        free = eol_module._lock.acquire(blocking=False)  # the lock the other lookups share
+        lock_free.append(free)
+        if free:
+            eol_module._lock.release()
+        time.sleep(0.2)
+        return KNOWN
+
+    monkeypatch.setattr(eol_module, "_fetch_schedule", slow_fetch)
+    answers = []
+    threads = [threading.Thread(target=lambda: answers.append(eol_module.azure_retirements())) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(downloads) == 1 and lock_free == [True]
+    assert answers == [KNOWN_DATES, KNOWN_DATES]
+
+
+PAGE = """\
+<h2 id="foundry-models-sold-by-azure">Sold by Azure</h2>
+<h3 id="azure-openai">Azure OpenAI</h3>
+<table><thead><tr><th>Model</th><th>Version</th><th>Lifecycle</th><th>Retirement date</th><th>Replacement</th></tr></thead>
+<tbody><tr><td>gpt-4o</td><td>2024-08-06</td><td>Deprecated</td><td>2027-04-14<sup>3</sup></td><td>gpt-5.1 <sup>2</sup></td></tr></tbody></table>
+<h3 id="fine-tuned-models">Fine-tuned models</h3>
+<table><tr><th>Model</th><th>Version</th></tr><tr><td>other</td><td>1</td></tr></table>
+"""
+
+
+def test_the_schedule_page_becomes_the_markdown_the_parser_reads():
+    markdown = eol_module.schedule_markdown(PAGE)
+    assert "other" not in markdown and "2027-04-14 |" in markdown  # the footnote number is not part of the date
+    assert eol_module.parse_azure_schedule(markdown) == ({"gpt-4o": "2027-04-14"}, {("gpt-4o", "2024-08-06"): "2027-04-14"})
+    with pytest.raises(ValueError, match="no Azure OpenAI table"):
+        eol_module.schedule_markdown("<h3 id='other'>x</h3><table><tr><td>1</td></tr></table>")
+
+
+def test_the_refresh_script_rewrites_the_shipped_copy_only_from_a_page_it_can_read(monkeypatch, tmp_path, capsys):
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / "scripts" / "refresh_azure_schedule.py"
+    spec = importlib.util.spec_from_file_location("refresh_azure_schedule", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    snapshot = tmp_path / "schedule.md"
+    snapshot.write_text("old", encoding="utf-8")
+    monkeypatch.setattr(eol_module, "_SNAPSHOT", snapshot)
+    monkeypatch.setattr(eol_module, "download_schedule", lambda: NO_DATE_COLUMN)
+    assert script.main() == 1 and snapshot.read_text(encoding="utf-8") == "old"
+    monkeypatch.setattr(eol_module, "download_schedule", lambda: MOVED)
+    assert script.main() == 0
+    assert eol_module.parse_azure_schedule(snapshot.read_text(encoding="utf-8")) == KNOWN_DATES
+    monkeypatch.setattr(eol_module, "download_schedule", lambda: (_ for _ in ()).throw(OSError("offline")))
+    assert script.main() == 1 and "offline" in capsys.readouterr().err
