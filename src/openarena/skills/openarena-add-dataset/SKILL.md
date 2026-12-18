@@ -85,7 +85,16 @@ escapes them; never write `"{{ question }}"`.
 - **Images and audio.** `{{ image | as_image | tojson }}` and
   `{{ audio | as_audio | tojson }}` make a column a part of the message: a
   Hugging Face image or audio column, a URL, or a path inside a `folder`
-  dataset (a path that leaves its folder is refused). The input is then `{"messages": [{"role": "user", "content":
+  dataset (a path that leaves its folder is refused). A local file is read into
+  the message when its row is rendered, and over 20 MB is refused (a URL is downloaded by the engine when
+  the request is made, with no size limit);
+  a row's own `image_url` or `input_audio` part with a local path or `file:`
+  URL is refused, so always go through the filters. A missing, outside or
+  oversized file fails the cell at the row where it is met; a batch's files
+  are in memory together (a `folder` batch is 1 unless `batch_size` is set),
+  so keep it low for large files.
+  Samples show an inlined file as its kind and size, MLflow traces carry its
+  bytes whole. The input is then `{"messages": [{"role": "user", "content":
   [{"type": "text", "text": ...}, <the parts>]}]}`, with no `input_schema`.
 - **Strict.** A variable the row lacks is an error, not an empty string. For
   an optional column write `{{ hint | default("") | tojson }}`.

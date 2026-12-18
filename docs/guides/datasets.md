@@ -299,6 +299,31 @@ part, whatever it holds:
   path to a local file, with no bytes, is a local path too: keep such files in
   a `folder` dataset.
 
+A local file is read into the message, as base64, when its row is rendered
+(one batch at a time), not when the request is made. A file over 20 MB is
+refused, with its name and size. A URL is not read by the dataset: the engine
+downloads it when the request is made, whole and with no size limit, and sends
+it as base64.
+The image type comes from the file's extension, else from its first bytes
+(`image/png` when neither is known); the audio format is the extension (`wav`,
+`mp3`, `flac`), else read from the header. Write the file's path through
+`as_image` or `as_audio`: a whole `image_url` or `input_audio` part in a row
+that names a local path or a `file:` URL is refused, even inside the folder.
+
+What to know about a file that is sent inline:
+
+- A file that is missing, outside the folder or over the limit fails the cell
+  at the row where it is met, not only that row; the other cells go on.
+- The files of one batch are in memory together, as base64. A `folder`
+  dataset's batch is 1 unless you set a `batch_size`, and a Harbor cell renders
+  every row in one batch: keep `batch_size` low when the files are large.
+- A row given to `on_sample` shows an inlined file, in its input and in an
+  output that echoes the input, as its kind and size
+  (`<image/png, 20480 bytes>`), not its bytes; the message the model gets
+  keeps them, and a URL stays as it is.
+- MLflow traces carry the inlined bytes whole, because the framework's monitor
+  stores every call's inputs. OpenTelemetry and Harbor traces do not.
+
 The input is then chat messages, so leave `input_schema` out (keep an
 `output_schema` for the answer):
 

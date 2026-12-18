@@ -6,6 +6,7 @@ import json as _json
 import mimetypes
 import os
 import re
+import stat
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -20,12 +21,18 @@ MEDIA_DIR = "__media_dir__"
 # The first bytes of the image formats providers take, for an image that comes without a file name.
 _IMAGE_MAGIC = ((b"\x89PNG", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
 _URL = re.compile(r"(https?|data):")
+# The most a local image or audio file may weigh. It goes into the message as base64 (a third larger), for every row of
+# a batch: 20 MB is what OpenAI takes for an image and Gemini for a whole inline request; Anthropic's image limit is lower,
+# and its provider says so. A URL is not read here, and the framework downloads one whole, with no limit.
+MAX_MEDIA_BYTES = 20 * 1024 * 1024
 
 
 def _media(context, value) -> tuple[bytes | None, str]:
     """An image or audio value as `(bytes, file name)` when it holds the file, Hugging Face's undecoded
-    `{bytes, path}`; else `(None, where it is)`, a URL, or a path made absolute against the dataset's folder.
-    A row can come from someone else's dataset: a local path, or a `file:` URL, is read only from inside that folder."""
+    `{bytes, path}`, or a local file of the dataset's folder, read here; else `(None, the URL)`.
+    A row can come from someone else's dataset: a local path, or a `file:` URL, is read only from inside that folder.
+    It is read here, and not left to synalinks (`allow_media_root`): that allowance is process-wide, so one dataset's
+    folder would stay readable to every other dataset's rows, through a whole `image_url` part that skips this check."""
     if isinstance(value, dict):
         if isinstance(value.get("bytes"), (bytes, bytearray)) and value["bytes"]:
             return bytes(value["bytes"]), value.get("path") or ""
@@ -40,21 +47,35 @@ def _media(context, value) -> tuple[bytes | None, str]:
     if value.startswith("file:"):
         value = urllib.request.url2pathname(urllib.parse.urlparse(value).path)
     path = os.path.abspath(os.path.join(folder, value))
-    if not Path(os.path.realpath(path)).is_relative_to(os.path.realpath(folder)):
+    # Resolved once: the path that is checked is the path that is read, so a link repointed in between changes nothing.
+    real = os.path.realpath(path)
+    if not Path(real).is_relative_to(os.path.realpath(folder)):
         raise ValueError(f"{value!r} is outside the dataset's folder {folder}; an image or audio file is read only from inside it")
-    return None, path
+    # shortcut: O_NOFOLLOW (refuse a link at the last part of the path) is not on Windows, where only the single resolution guards.
+    fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"{value!r} ({path}) is not a file")
+    except BaseException:
+        os.close(fd)
+        raise
+    with os.fdopen(fd, "rb") as file:
+        size = info.st_size
+        raw = file.read(MAX_MEDIA_BYTES + 1) if size <= MAX_MEDIA_BYTES else b""
+    if size > MAX_MEDIA_BYTES or len(raw) > MAX_MEDIA_BYTES:
+        raise ValueError(f"{value!r} ({path}) is {max(size, len(raw)):,} bytes, over the {MAX_MEDIA_BYTES:,}-byte limit for an image or audio file read into a message; use a smaller file")
+    return raw, path
 
 
 @jinja2.pass_context
 def as_image(context, value) -> dict:
-    """An image column's value as a chat message's `image_url` part: the file's bytes inlined, a URL or a file
-    left for synalinks to read, one batch at a time."""
+    """An image column's value as a chat message's `image_url` part: the file's bytes inlined, a URL left for
+    synalinks to read, one batch at a time."""
     raw, where = _media(context, value)
     if raw is not None:
         mime = mimetypes.guess_type(where)[0] or next((m for magic, m in _IMAGE_MAGIC if raw.startswith(magic)), "image/png")
         where = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
-    elif not _URL.match(where):
-        where = f"file://{where}"
     return {"type": "image_url", "image_url": {"url": where}}
 
 
@@ -72,12 +93,12 @@ def _audio_format(raw: bytes) -> str:
 @jinja2.pass_context
 def as_audio(context, value) -> dict:
     """An audio column's value as an `input_audio` part in its file's `format` (`wav`, `mp3`, `flac`): the
-    file's bytes inlined, a URL or a file left for synalinks to read, one batch at a time."""
+    file's bytes inlined, a URL left for synalinks to read, one batch at a time."""
     raw, where = _media(context, value)
     format = os.path.splitext(where.split("?")[0])[1].lstrip(".").lower() or (_audio_format(raw) if raw else "wav")
     if raw is not None:
         return {"type": "input_audio", "input_audio": {"data": base64.b64encode(raw).decode("ascii"), "format": format}}
-    return {"type": "input_audio", "input_audio": {"url" if _URL.match(where) else "path": where, "format": format}}
+    return {"type": "input_audio", "input_audio": {"url": where, "format": format}}
 
 
 # The templates' Jinja environment: an unknown variable is an error, as in synalinks. `fromjson` reads a column

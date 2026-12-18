@@ -217,10 +217,14 @@ def test_an_audio_part_keeps_its_files_format():
 
 
 def test_a_folder_datasets_relative_image_is_read_from_the_folder(tmp_path):
+    import base64
+
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images" / "1.png").write_bytes(PNG)
     (tmp_path / "1.json").write_text(json.dumps({"q": "What is shown?", "image": "images/1.png"}))
     ds = FolderDataset(tmp_path, input_template=WITH_MEDIA.replace("m |", "image |") % "as_image")
     [x] = _json(next(iter(ds)))[0]  # inputs only: no expected answer
-    assert x["messages"][0]["content"][1]["image_url"]["url"] == f"file://{tmp_path / 'images' / '1.png'}"
+    assert x["messages"][0]["content"][1]["image_url"]["url"] == f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
 
 
 def _folder_part(tmp_path, media, filter="as_image"):
@@ -262,10 +266,135 @@ def test_a_symlink_in_the_datasets_folder_cannot_lead_out_of_it(tmp_path):
         _folder_part(tmp_path, "link.png")
 
 
+def _swap_after_resolving(monkeypatch, name, swap):
+    """Run `swap()` right after the engine resolves the path of a file called `name`: a link repointed between the
+    check and the read, as another process could do it."""
+    resolve = os.path.realpath
+
+    def realpath(path, *args, **kwargs):
+        out = resolve(path, *args, **kwargs)
+        if os.path.basename(str(path)) == name:
+            swap()
+        return out
+
+    monkeypatch.setattr(os.path, "realpath", realpath)
+
+
+def _folder_with_link(tmp_path):
+    """`ds/media/link.png`, a link to the folder's own `ok.png`; `secret.png` outside it holds other bytes."""
+    media = tmp_path / "ds" / "media"
+    media.mkdir(parents=True)
+    (media / "ok.png").write_bytes(PNG)
+    (tmp_path / "secret.png").write_bytes(PNG + b"secret")
+    try:
+        (media / "link.png").symlink_to(media / "ok.png")
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+    return media
+
+
+def test_a_link_repointed_after_the_check_does_not_read_what_was_not_checked(tmp_path, monkeypatch):
+    import base64
+
+    media = _folder_with_link(tmp_path)
+
+    def repoint():
+        (media / "link.png").unlink()
+        (media / "link.png").symlink_to(tmp_path / "secret.png")
+
+    _swap_after_resolving(monkeypatch, "link.png", repoint)
+    url = _folder_part(tmp_path, "media/link.png")["image_url"]["url"]
+    assert url == f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
+
+
+@pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="Windows has no O_NOFOLLOW: a file swapped for a link after the check is read")
+def test_a_file_swapped_for_a_link_after_the_check_is_not_followed(tmp_path, monkeypatch):
+    media = _folder_with_link(tmp_path)
+
+    def swap():
+        (media / "ok.png").unlink()
+        (media / "ok.png").symlink_to(tmp_path / "secret.png")
+
+    _swap_after_resolving(monkeypatch, "ok.png", swap)
+    with pytest.raises(OSError):
+        _folder_part(tmp_path, "media/ok.png")
+
+
+def test_a_directory_named_as_media_is_refused_by_name_and_its_descriptor_is_closed(tmp_path, monkeypatch):
+    (tmp_path / "ds" / "media" / "dir.png").mkdir(parents=True)
+    opened = []
+    open_ = os.open
+    monkeypatch.setattr(os, "open", lambda *a, **k: opened.append(open_(*a, **k)) or opened[-1])
+    with pytest.raises(ValueError, match=r"dir\.png.* is not a file"):
+        _folder_part(tmp_path, "media/dir.png")
+    [fd] = opened
+    with pytest.raises(OSError):
+        os.fstat(fd)  # closed
+
+
+def test_a_media_file_over_the_size_limit_is_refused_before_it_is_read(tmp_path):
+    from openarena.datasets.dataset import MAX_MEDIA_BYTES
+
+    (tmp_path / "ds" / "media").mkdir(parents=True)
+    with open(tmp_path / "ds" / "media" / "big.png", "wb") as big:
+        big.truncate(MAX_MEDIA_BYTES + 1)  # sparse: no 20 MB on disk, and the check never reads it
+    with pytest.raises(ValueError, match=rf"big\.png.*{MAX_MEDIA_BYTES + 1:,} bytes, over the {MAX_MEDIA_BYTES:,}-byte limit"):
+        _folder_part(tmp_path, "media/big.png")
+
+
+def test_a_media_file_exactly_at_the_size_limit_is_read(tmp_path, monkeypatch):
+    monkeypatch.setattr("openarena.datasets.dataset.MAX_MEDIA_BYTES", len(PNG))
+    (tmp_path / "ds" / "media").mkdir(parents=True)
+    (tmp_path / "ds" / "media" / "1.png").write_bytes(PNG)
+    assert _folder_part(tmp_path, "media/1.png")["image_url"]["url"].startswith("data:image/png;base64,")
+    (tmp_path / "ds" / "media" / "2.png").write_bytes(PNG + b"x")
+    with pytest.raises(ValueError, match="over the"):
+        _folder_part(tmp_path, "media/2.png")
+
+
 def test_media_inside_the_datasets_folder_is_read_by_path_or_file_url(tmp_path):
+    import base64
+
     inside = tmp_path / "ds" / "images" / "1.png"
+    inside.parent.mkdir(parents=True)
+    inside.write_bytes(PNG)
     for media in ("images/1.png", "images/../images/1.png", str(inside), inside.as_uri()):
-        assert _folder_part(tmp_path, media)["image_url"]["url"] == f"file://{inside}"
+        assert _folder_part(tmp_path, media)["image_url"]["url"] == f"data:image/png;base64,{base64.b64encode(PNG).decode()}"
+
+
+def _sent(part):
+    """`part` as the language model sends it: through synalinks' per-batch resolver, which reads a local file only
+    under a root given to `synalinks.allow_media_root`. The engine gives none, so only an inlined file passes."""
+    import asyncio
+
+    from synalinks.src.backend.pydantic.media import resolve_content_media
+
+    messages = [{"role": "user", "content": [part]}]
+    asyncio.run(resolve_content_media(messages))
+    return messages[0]["content"][0]
+
+
+def test_a_folder_datasets_image_and_audio_reach_the_provider_as_inline_data(tmp_path):
+    (tmp_path / "ds" / "media").mkdir(parents=True)
+    (tmp_path / "ds" / "media" / "1.png").write_bytes(PNG)
+    (tmp_path / "ds" / "media" / "1.flac").write_bytes(b"fLaC")
+    assert _sent(_folder_part(tmp_path, "media/1.png"))["image_url"]["url"].startswith("data:image/png;base64,")
+    audio = _sent(_folder_part(tmp_path, "media/1.flac", "as_audio"))["input_audio"]
+    assert audio == {"data": "ZkxhQw==", "format": "flac"}  # b"fLaC"
+
+
+def test_a_whole_media_part_in_a_row_cannot_read_a_file_even_from_a_datasets_own_folder(tmp_path):
+    # A row that holds the whole part never passes through `as_image`, so nothing but synalinks stands between it and
+    # the file. The engine allows no folder to synalinks (the allowance is process-wide, and would let one dataset's
+    # rows read another's folder), so the part is refused whatever the folders loaded before it.
+    (tmp_path / "ds" / "media").mkdir(parents=True)
+    (tmp_path / "ds" / "media" / "1.png").write_bytes(PNG)
+    assert _folder_part(tmp_path, "media/1.png")["image_url"]["url"].startswith("data:")  # the folder dataset has been read
+    (tmp_path / "secret.png").write_bytes(PNG)
+    for target in (tmp_path / "ds" / "media" / "1.png", tmp_path / "secret.png"):
+        part = {"type": "image_url", "image_url": {"url": target.as_uri()}}
+        with pytest.raises(PermissionError, match="outside the allowed media roots"):
+            _sent(part)
 
 
 def test_a_local_file_is_refused_where_the_dataset_has_no_folder():
