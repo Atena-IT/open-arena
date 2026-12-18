@@ -28,9 +28,11 @@ import functools
 import hashlib
 import inspect
 import json
+import os
 import sys
 import threading
 import traceback
+import urllib.parse
 import warnings
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -329,6 +331,30 @@ class _NoAnswerGuard(synalinks.callbacks.Callback):
 
 # How much of the first row's error a failed cell quotes: a Harbor trial's keeps the end of what the command printed.
 MAX_FIRST_ERROR = 2000
+
+# Where litellm calls an `ollama/` id when `OLLAMA_API_BASE` is not set, and how long a connection to it may take.
+OLLAMA_DEFAULT_BASE = "http://localhost:11434"
+OLLAMA_CONNECT_S = 3.0
+
+
+async def ollama_down(model_id: str) -> str | None:
+    """Why an `ollama/` (or `ollama_chat/`) model cannot be called, when no Ollama answers at its address; else None.
+
+    Every row's call would fail to connect, each after the framework's retries: minutes before the cell fails, with
+    LiteLLM's text that names neither the address nor the fix (ABC-377). Asked once, as the cell is built.
+    """
+    provider, _, name = model_id.partition("/")
+    if provider not in ("ollama", "ollama_chat") or not name:
+        return None
+    base = os.environ.get("OLLAMA_API_BASE") or OLLAMA_DEFAULT_BASE
+    url = urllib.parse.urlsplit(base if "://" in base else f"http://{base}")
+    try:
+        port = url.port or (443 if url.scheme == "https" else 80)
+        _, writer = await asyncio.wait_for(asyncio.open_connection(url.hostname, port), OLLAMA_CONNECT_S)
+    except (OSError, ValueError, asyncio.TimeoutError):
+        return f"cannot reach Ollama at {base}. Start it (ollama serve), pull the model (ollama pull {name}), or set OLLAMA_API_BASE."
+    writer.close()
+    return None
 
 
 def _num_batches(ds):
@@ -1358,6 +1384,11 @@ async def run_sweep(
                 reward_spec=reward_spec, target=target, beside=beside, trace=trace, programs=programs, broken=broken,
             ):
                 """Build the cell's program, as the cell starts: one cell's program (and its judge's sandbox) is open at a time."""
+                # No Ollama at the model's address fails the cell at once, saying so, not after every row's retries.
+                # A Harbor agent calls the model from its sandbox, where the address may mean another machine.
+                if kind not in ("a2a", "harbor") and (down := await ollama_down(cfg.model_id(model_id))):
+                    broken[model_id] = keras_tuner.errors.FailedTrialError(down)
+                    return
                 # What this builds is its to close until a program holds it: a build that fails or is
                 # cancelled, or a metric an alias of the dataset's overrides, would otherwise leave an
                 # agent judge's sandbox open.

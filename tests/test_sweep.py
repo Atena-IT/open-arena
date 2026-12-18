@@ -878,11 +878,15 @@ def test_a_cells_error_keeps_every_line_of_its_exceptions_message():
     # What a refused field looks like in pydantic's own words: the field is on a line before the last one.
     refused = "none of the 1 Harbor task(s) got an answer; the first: 1 validation error for X\nfield\n  Extra inputs are not permitted [type=extra_forbidden]\n    For further information visit https://errors.pydantic.dev/2.14/v/extra_forbidden"
     said = _last_line(failed(refused))
-    assert said.startswith("keras_tuner.src.errors.FailedTrialError: none of the 1 Harbor task(s) got an answer; the first: 1 validation error for X field Extra inputs are not permitted")
+    assert said.startswith("none of the 1 Harbor task(s) got an answer; the first: 1 validation error for X field Extra inputs are not permitted")
     assert "\n" not in said and said.endswith("extra_forbidden")
     # The value pydantic quotes is left out: a row's text, or a secret, is not the cell's error.
     leaked = failed("1 validation error for X\nfield\n  Extra inputs are not permitted [type=extra_forbidden, input_value='hunter2, and more', input_type=str]")
     assert "hunter2" not in _last_line(leaked) and "[type=extra_forbidden, input_type=str]" in _last_line(leaked)
-    # A one-line message reads as it did, and a long one is cut.
-    assert _last_line(failed("no row got an answer")) == "keras_tuner.src.errors.FailedTrialError: no row got an answer"
+    # A one-line message reads as `<model> failed: <why>` does, without the exception's path (ABC-377), and a long one is cut.
+    assert _last_line(failed("no row got an answer")) == "no row got an answer"
+    try:
+        raise ValueError("bad")
+    except ValueError:
+        assert _last_line(traceback.format_exc()) == "ValueError: bad"  # any other exception keeps its name
     assert len(_last_line(failed("x" * 5000))) == MAX_ERROR
