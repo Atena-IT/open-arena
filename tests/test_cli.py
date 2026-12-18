@@ -119,6 +119,49 @@ def test_run_by_name(tmp_path, monkeypatch):
     assert unknown.exit_code == 1 and "smoke" in unknown.output
 
 
+def _workspace(tmp_path, datasets):
+    """A configs folder of one model, one reward, the given `datasets.yaml` text and an evaluation `e` on `base` and `copy`."""
+    configs = tmp_path / "configs"
+    configs.mkdir(exist_ok=True)
+    files = {
+        "models": "models:\n  m: {model: ollama/qwen3}\n",
+        "rewards": "rewards:\n  exact: {type: exact_match}\n",
+        "datasets": datasets,
+        "evaluations": "evaluations:\n  e: {language_models: [m], datasets: [base, copy]}\n",
+    }
+    for section, text in files.items():
+        (configs / f"{section}.yaml").write_text(text)
+    return configs
+
+
+_BASE = (
+    "datasets:\n  base: &base\n    type: local\n    reward: exact\n"
+    "    config: {path: rows.jsonl, input_template: '{\"q\": 1}'}\n"
+)
+
+
+def test_a_run_reads_a_merge_key_and_says_in_a_sentence_when_a_file_does_not_read(tmp_path, monkeypatch):
+    import openarena.evaluate as evaluate
+
+    async def fake_sweep(config_path, **kwargs):
+        return {"meta": {"models": ["m"], "datasets": [], "metrics": []}, "rows": []}
+
+    monkeypatch.setattr(evaluate, "run_sweep", fake_sweep)
+
+    def run(configs):
+        return CliRunner().invoke(cli, ["evaluations", "run", "e", "--configs", str(configs), "--state-dir", str(tmp_path / "state")])
+
+    merged = run(_workspace(tmp_path, _BASE + "  copy:\n    <<: *base\n"))
+    assert merged.exit_code == 0, merged.output
+    assert set(yaml.safe_load((tmp_path / "state" / "e" / "config.yaml").read_text())["datasets"]) == {"base", "copy"}
+
+    # A key written twice, and a syntax error, are what `openarena check` says: the file, the line, the fix; no traceback.
+    for bad, said in ((_BASE + "  copy:\n    type: local\n    type: local\n", "'type' is written twice"), (_BASE + "  copy: [\n", "not valid YAML")):
+        out = run(_workspace(tmp_path, bad))
+        assert out.exit_code == 1 and isinstance(out.exception, SystemExit), out.output
+        assert "datasets.yaml" in out.output and "line " in out.output and said in out.output and "Traceback" not in out.output
+
+
 def test_a_harbor_run_takes_its_environments_folder(tmp_path, monkeypatch):
     import openarena.evaluate as evaluate
 
@@ -219,7 +262,70 @@ def test_leaderboards_run(tmp_path):
     assert empty.exit_code == 1 and "evaluations run" in empty.output
 
 
-def test_values_read_like_the_results_table():
+def _fail(state, name, cells):
+    """Add to the run `name` a row for each `(model, dataset)` of `cells` as a failed cell writes it: no value, status FAILED."""
+    path = state / name / "result.json"
+    result = json.loads(path.read_text())
+    result["rows"] += [{"model": m, "dataset": d, "metric": "reward", "value": None, "direction": "max", "status": "FAILED"} for m, d in cells]
+    path.write_text(json.dumps(result))
+
+
+def test_a_leaderboard_names_the_models_it_left_out_because_their_cell_failed(tmp_path):
+    configs, state = tmp_path / "configs", tmp_path / "state"
+    init(tmp_path)
+    boards = {"board": {"title": "Board", "models": ["a", "dead", "half"], "datasets": ["gsm8k-5", "other"]}, "narrow": {"title": "Narrow", "datasets": ["gsm8k-5"]}}
+    (configs / "leaderboards.yaml").write_text(yaml.safe_dump({"leaderboards": boards}))
+    cells = {("a", "gsm8k-5"): {"reward": 0.9}, ("a", "other"): {"reward": 0.5}, ("half", "gsm8k-5"): {"reward": 0.4}}
+    _save_run(state, "both", cells, ["a", "dead", "half"], 2_000)
+    _fail(state, "both", [("dead", "gsm8k-5"), ("dead", "other"), ("half", "other")])
+    args = ["--configs", str(configs), "--state-dir", str(state), "--no-eol"]
+    out = tmp_path / "board.json"
+    ok = CliRunner().invoke(cli, ["leaderboards", "run", "board", *args, "--json", str(out)])
+    assert ok.exit_code == 0, ok.output
+    # A model with only failed cells has no row to be skipped from, and a model with one failed cell has a gap: both are said, with why.
+    assert "Not ranked dead: failed on gsm8k-5; failed on other" in ok.output and "Not ranked half: failed on other" in ok.output
+    ranking = json.loads(out.read_text())
+    assert [r["model"] for r in ranking["rows"]] == ["a"] and ranking["skipped"] == ["half", "dead"]
+    assert ranking["gaps"]["dead"] == [{"dataset": "gsm8k-5", "missing": None}, {"dataset": "other", "missing": None}]
+    # A board that names no model says it too; one that scores none of its models prints the empty table and the lines, as ever.
+    assert "Not ranked dead: failed on gsm8k-5" in CliRunner().invoke(cli, ["leaderboards", "run", "narrow", *args]).output
+    only_failed = tmp_path / "only-failed"
+    _save_run(only_failed, "dead", {}, ["dead"], 3_000)
+    _fail(only_failed, "dead", [("dead", "gsm8k-5")])
+    none = CliRunner().invoke(cli, ["leaderboards", "run", "board", "--configs", str(configs), "--state-dir", str(only_failed), "--no-eol"])
+    assert none.exit_code == 0 and "Not ranked dead: failed on gsm8k-5" in none.output
+
+
+def test_a_failed_cell_is_named_only_on_a_dataset_the_board_counts(tmp_path):
+    configs, state = tmp_path / "configs", tmp_path / "state"
+    init(tmp_path)
+    boards = {
+        "everything": {"title": "Everything"},
+        "weighed": {"title": "Weighed", "datasets": ["gsm8k-5", "other"], "dataset_shares": {"other": 0}},
+    }
+    (configs / "leaderboards.yaml").write_text(yaml.safe_dump({"leaderboards": boards}))
+    _save_run(state, "run", {("a", "gsm8k-5"): {"reward": 0.9}}, ["a", "z"], 2_000)
+    _fail(state, "run", [("z", "other")])
+    runner = CliRunner()
+    for name in boards:
+        out = tmp_path / f"{name}.json"
+        ok = runner.invoke(cli, ["leaderboards", "run", name, "--configs", str(configs), "--state-dir", str(state), "--no-eol", "--json", str(out)])
+        # `z` has no cell on a dataset the board ranks on: `other` is no dataset of the scope (nobody scored it, or it weighs 0).
+        assert ok.exit_code == 0 and "Not ranked" not in ok.output, ok.output
+        ranking = json.loads(out.read_text())
+        assert ranking["skipped"] == [] and ranking["gaps"] == {}
+
+
+def test_a_run_config_that_does_not_read_is_named_by_its_file(tmp_path):
+    configs, state = tmp_path / "configs", tmp_path / "state"
+    init(tmp_path)
+    _save_run(state, "cut", {("a", "gsm8k-5"): {"reward": 0.9}}, ["a"], 2_000)
+    (state / "cut" / "config.yaml").write_text("models: {a: [\n")
+    ok = CliRunner().invoke(cli, ["leaderboards", "run", "math", "--configs", str(configs), "--state-dir", str(state), "--no-eol"])
+    assert ok.exit_code == 1 and "config.yaml" in ok.output and "line " in ok.output and "<unicode string>" not in ok.output
+
+
+
     from openarena.cli.main import _column
 
     assert _column("score", [0.0, 1.0, 0.125, 2.5]) == ["0.0000", "1.0000", "0.1250", "2.5000"]

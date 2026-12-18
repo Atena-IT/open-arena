@@ -587,8 +587,8 @@ newest score of each cell, applies the leaderboard's scope, weights and
 budgets, and prints the datasets in scope, the share of each metric, and a
 table: rank, model, score, each metric with ↑ or ↓ for which way is better,
 and ★ on the Pareto frontier. Then a line for each model it left out:
-`Not ranked <model>: <why>` (not scored on a dataset in scope, or a metric
-missing) or `Over budget <model>: <limit>`.
+`Not ranked <model>: <why>` (not scored on a dataset in scope, failed on it, or
+a metric missing) or `Over budget <model>: <limit>`.
 
 | exit | when |
 |---|---|

@@ -768,6 +768,14 @@ def _yaml_problem(report: Report, e: yaml.YAMLError) -> None:
     line = mark.line + 1 if mark is not None else None
     problem = str(getattr(e, "problem", None) or e).strip()
     twice = re.match(r"found (.+) twice", problem)
+    if twice and twice.group(1) == "'<<'":
+        report.error(
+            report.section,
+            "'<<' is written twice in one mapping; only the last is read as the merge key",
+            "write one `<<` with a list of the mappings: `<<: [*first, *second]`",
+            line=line,
+        )
+        return
     if twice:
         first = getattr(e, "context_mark", None)
         in_mapping = f" (in the mapping at line {first.line + 1})" if first is not None else ""
@@ -786,6 +794,16 @@ def _yaml_problem(report: Report, e: yaml.YAMLError) -> None:
         "and quote text that holds `: ` or starts with `{`, `[`, `*`, `&` or `#`",
         line=line,
     )
+
+
+def describe_yaml_error(e: yaml.YAMLError) -> str:
+    """What `check` says of a registry file that does not read, as one message: its file and line, the problem, the fix."""
+    report = Report(None, "registry")
+    _yaml_problem(report, e)
+    problem = report.problems[0]
+    mark = getattr(e, "problem_mark", None)
+    where = ", ".join(str(part) for part in (getattr(mark, "name", None), f"line {problem.line}" if problem.line else None) if part)
+    return f"{where + ': ' if where else ''}{problem.message}" + (f"\n  fix: {problem.fix}" if problem.fix else "")
 
 
 def _lines(root: yaml.Node | None) -> dict[tuple, int]:

@@ -463,6 +463,7 @@ frontier shows the models worth considering under some weighting. With
 | one model in scope | each metric normalizes to 1, so its score is 1 |
 | every model has the same value on a metric | that metric gives 1 to every model and doesn't change the order |
 | a model has no cell on a dataset in scope | `Not ranked <model>: not scored on <dataset>`. It still counts when other models are normalized on the datasets it does have |
+| a model's cell on a dataset in scope failed (`FAILED` or `INVALID`, no score in any run) | `Not ranked <model>: failed on <dataset>`, also when the model has no other cell, and in `skipped` and `gaps` of the `--json` file (`missing: null`). A failed cell has no score, so it shapes no scale; what the model scored on other datasets still does |
 | a model breaks a budget on one dataset | `Over budget <model>: ...`. It is left out of normalization on that dataset only, and still counts on the others |
 | no finished runs in the state folder | the command stops with `no finished runs under <dir>` |
 
