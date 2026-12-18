@@ -527,6 +527,9 @@ def test_a_jsonl_row_count_follows_the_file(tmp_path):
     path.write_text("\n".join(json.dumps(r) for r in ROWS) + "\n")
     assert len(ds) == 3  # recounted: the file changed
     assert len(LocalDataset(path, limit=2, **TEMPLATES)) == 2
+    assert len(LocalDataset(path, limit=5, **TEMPLATES)) == 3  # a limit over the rows counts the rows
+    path.write_text("")
+    assert len(LocalDataset(path, limit=5, **TEMPLATES)) == 0  # an empty file is no batch, whatever its limit (ABC-375)
 
 
 # -- folders ---------------------------------------------------------------------
@@ -552,6 +555,7 @@ def test_each_file_is_a_row_in_name_order_with_its_fields_or_its_text(tmp_path):
     assert rows[1]["question"] == "B?" and rows[2]["text"] == "plain text"
     assert rows[3]["record"] == [1, 2]  # parsed, not a mapping: exposed whole
     assert len(ds) == 4 and len(FolderDataset(root, limit=2, input_template="{}")) == 2
+    assert len(FolderDataset(root, limit=9, input_template="{}")) == 4  # a limit over the files counts the files
 
 
 def test_a_pattern_and_recursion_pick_the_files_and_the_path_is_relative_posix(tmp_path):

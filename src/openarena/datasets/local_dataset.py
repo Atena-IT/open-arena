@@ -205,4 +205,5 @@ class LocalDataset(Dataset):
         return self._counted[1]
 
     def __len__(self):
-        return self._total_batches(self.limit if self.limit is not None else self._row_count())
+        rows = self._row_count()  # with a `limit` too: an empty file is 0 batches, not `limit`
+        return self._total_batches(rows if self.limit is None else min(self.limit, rows))
