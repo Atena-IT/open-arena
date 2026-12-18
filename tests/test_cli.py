@@ -262,6 +262,40 @@ def test_leaderboards_run(tmp_path):
     assert empty.exit_code == 1 and "evaluations run" in empty.output
 
 
+def _fail(state, name, cells):
+    """Add to the run `name` a row for each `(model, dataset)` of `cells` as a failed cell writes it: no value, status FAILED."""
+    path = state / name / "result.json"
+    result = json.loads(path.read_text())
+    result["rows"] += [{"model": m, "dataset": d, "metric": "reward", "value": None, "direction": "max", "status": "FAILED"} for m, d in cells]
+    path.write_text(json.dumps(result))
+
+
+def test_a_leaderboard_names_the_models_it_left_out_because_their_cell_failed(tmp_path):
+    configs, state = tmp_path / "configs", tmp_path / "state"
+    init(tmp_path)
+    boards = {"board": {"title": "Board", "models": ["a", "dead", "half"], "datasets": ["gsm8k-5", "other"]}, "narrow": {"title": "Narrow", "datasets": ["gsm8k-5"]}}
+    (configs / "leaderboards.yaml").write_text(yaml.safe_dump({"leaderboards": boards}))
+    cells = {("a", "gsm8k-5"): {"reward": 0.9}, ("a", "other"): {"reward": 0.5}, ("half", "gsm8k-5"): {"reward": 0.4}}
+    _save_run(state, "both", cells, ["a", "dead", "half"], 2_000)
+    _fail(state, "both", [("dead", "gsm8k-5"), ("dead", "other"), ("half", "other")])
+    args = ["--configs", str(configs), "--state-dir", str(state), "--no-eol"]
+    out = tmp_path / "board.json"
+    ok = CliRunner().invoke(cli, ["leaderboards", "run", "board", *args, "--json", str(out)])
+    assert ok.exit_code == 0, ok.output
+    # A model with only failed cells has no row to be skipped from, and a model with one failed cell has a gap: both are said, with why.
+    assert "Not ranked dead: failed on gsm8k-5; failed on other" in ok.output and "Not ranked half: failed on other" in ok.output
+    ranking = json.loads(out.read_text())
+    assert [r["model"] for r in ranking["rows"]] == ["a"] and ranking["skipped"] == ["half", "dead"]
+    assert ranking["gaps"]["dead"] == [{"dataset": "gsm8k-5", "missing": None}, {"dataset": "other", "missing": None}]
+    # A board that names no model says it too; one that scores none of its models stops, as with no finished runs.
+    assert "Not ranked dead: failed on gsm8k-5" in CliRunner().invoke(cli, ["leaderboards", "run", "narrow", *args]).output
+    only_failed = tmp_path / "only-failed"
+    _save_run(only_failed, "dead", {}, ["dead"], 3_000)
+    _fail(only_failed, "dead", [("dead", "gsm8k-5")])
+    none = CliRunner().invoke(cli, ["leaderboards", "run", "board", "--configs", str(configs), "--state-dir", str(only_failed), "--no-eol"])
+    assert none.exit_code == 1 and "Not ranked dead: failed on gsm8k-5" in none.output and "no model of the leaderboard" in none.output
+
+
 def test_values_read_like_the_results_table():
     from openarena.cli.main import _column
 

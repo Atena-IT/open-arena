@@ -330,9 +330,35 @@ def _finish(result: dict, json_out: Path | None, unfinished: list[tuple[str, str
 LEFT_OUT = 3
 
 
-def _ranking(name: str, leaderboard: dict, ranking: dict, verbose: bool = True) -> None:
+def _failed_cells(runs: list[dict], data: dict, datasets: list[str] | None) -> dict[str, list[str]]:
+    """Per model, the datasets (of `datasets`, else any) on which a cell gave no score and no run has one: `FAILED` or `INVALID`,
+    as `_finish` counts them. `board` keeps only scored cells, so a model with only these is in none of its entries."""
+    scored = {(e["model"], d) for e in data["entries"] for d in e["scores"]}
+    failed: dict[str, list[str]] = {}
+    for run in runs:
+        for row in run["result"].get("rows", []):
+            model, dataset = row["model"], row["dataset"]
+            if row.get("value") is None and str(row.get("status")) in ("FAILED", "INVALID") and (model, dataset) not in scored and (datasets is None or dataset in datasets):
+                if dataset not in failed.setdefault(model, []):
+                    failed[model].append(dataset)
+    return failed
+
+
+def _name_failed(ranking: dict, failed: dict[str, list[str]], models: list[str] | None) -> None:
+    """Name in `ranking`, in `skipped` and `gaps` as they are, each model of the board a failed cell left out."""
+    ranked = {r["model"] for r in ranking["rows"]} | {o["model"] for o in ranking["excluded"]}
+    for model, datasets in failed.items():
+        if model in ranked or (models and model not in models):
+            continue
+        if model not in ranking["skipped"]:
+            ranking["skipped"].append(model)
+        gaps = ranking["gaps"].setdefault(model, [])
+        gaps += [{"dataset": d, "missing": None} for d in datasets if d not in {g["dataset"] for g in gaps}]
+
+
+def _ranking(name: str, leaderboard: dict, ranking: dict, verbose: bool = True, failed: dict[str, list[str]] | None = None) -> None:
     """The ranked table, then the models in scope that could not be ranked and why (a line each, or with more than
-    `LEFT_OUT` of them one line for all, unless `verbose`)."""
+    `LEFT_OUT` of them one line for all, unless `verbose`). `failed` is the datasets each model has a failed cell on."""
     from openarena.leaderboard import whole_shares
 
     title = leaderboard.get("title") or name
@@ -367,7 +393,9 @@ def _ranking(name: str, leaderboard: dict, ranking: dict, verbose: bool = True) 
         skipped = []
     for model in skipped:
         reasons = [
-            f"not scored on {_safe(g['dataset'])}" if g["missing"] is None else f"{_safe(g['dataset'])} lacks {_safe(', '.join(g['missing']))}"
+            (f"failed on {_safe(g['dataset'])}" if g["dataset"] in (failed or {}).get(model, ()) else f"not scored on {_safe(g['dataset'])}")
+            if g["missing"] is None
+            else f"{_safe(g['dataset'])} lacks {_safe(', '.join(g['missing']))}"
             for g in ranking["gaps"].get(model, [])
         ]
         console.print(f"[yellow]Not ranked[/] {_safe(model)}: {'; '.join(reasons) or 'not scored in scope'}", soft_wrap=True)
@@ -1240,9 +1268,14 @@ def leaderboards_run(name: str, configs: Path, state_dir: Path, no_eol: bool, js
         group_shares=saved.get("group_shares") or None,
         dataset_shares=saved.get("dataset_shares") or None,
     )
-    _ranking(name, saved, ranking)
+    # A cell that failed is in no entry of `data`: the models it left out are named here, as `rank` names the others.
+    failed = _failed_cells(runs, data, datasets)
+    _name_failed(ranking, failed, saved.get("models"))
+    _ranking(name, saved, ranking, failed=failed)
     if json_out is not None:
         _write_json(json_out, {"leaderboard": {"name": name, **saved}, **ranking})
+    if not ranking["models"]:
+        raise click.ClickException(f"no model of the leaderboard {name!r} has a score under {state_dir}; run or rerun its cells with `openarena evaluations run`")
 
 
 def _plain_rows(rows: list) -> None:

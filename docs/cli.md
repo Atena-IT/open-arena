@@ -587,13 +587,13 @@ newest score of each cell, applies the leaderboard's scope, weights and
 budgets, and prints the datasets in scope, the share of each metric, and a
 table: rank, model, score, each metric with ↑ or ↓ for which way is better,
 and ★ on the Pareto frontier. Then a line for each model it left out:
-`Not ranked <model>: <why>` (not scored on a dataset in scope, or a metric
-missing) or `Over budget <model>: <limit>`.
+`Not ranked <model>: <why>` (not scored on a dataset in scope, failed on it, or
+a metric missing) or `Over budget <model>: <limit>`.
 
 | exit | when |
 |---|---|
 | `0` | a ranking was printed, even if some models were not ranked |
-| `1` | no configs folder; no leaderboard `NAME`; the entry does not validate; no `result.json` under `--state-dir` |
+| `1` | no configs folder; no leaderboard `NAME`; the entry does not validate; no `result.json` under `--state-dir`; no model of the leaderboard has a score (the `Not ranked` lines say why) |
 
 **About `--no-eol`.** End-of-life dates come from litellm's pricing table,
 Azure's published retirement schedule, and OpenRouter for `openrouter/...` ids.
