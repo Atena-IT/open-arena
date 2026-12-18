@@ -119,6 +119,49 @@ def test_run_by_name(tmp_path, monkeypatch):
     assert unknown.exit_code == 1 and "smoke" in unknown.output
 
 
+def _workspace(tmp_path, datasets):
+    """A configs folder of one model, one reward, the given `datasets.yaml` text and an evaluation `e` on `base` and `copy`."""
+    configs = tmp_path / "configs"
+    configs.mkdir(exist_ok=True)
+    files = {
+        "models": "models:\n  m: {model: ollama/qwen3}\n",
+        "rewards": "rewards:\n  exact: {type: exact_match}\n",
+        "datasets": datasets,
+        "evaluations": "evaluations:\n  e: {language_models: [m], datasets: [base, copy]}\n",
+    }
+    for section, text in files.items():
+        (configs / f"{section}.yaml").write_text(text)
+    return configs
+
+
+_BASE = (
+    "datasets:\n  base: &base\n    type: local\n    reward: exact\n"
+    "    config: {path: rows.jsonl, input_template: '{\"q\": 1}'}\n"
+)
+
+
+def test_a_run_reads_a_merge_key_and_says_in_a_sentence_when_a_file_does_not_read(tmp_path, monkeypatch):
+    import openarena.evaluate as evaluate
+
+    async def fake_sweep(config_path, **kwargs):
+        return {"meta": {"models": ["m"], "datasets": [], "metrics": []}, "rows": []}
+
+    monkeypatch.setattr(evaluate, "run_sweep", fake_sweep)
+
+    def run(configs):
+        return CliRunner().invoke(cli, ["evaluations", "run", "e", "--configs", str(configs), "--state-dir", str(tmp_path / "state")])
+
+    merged = run(_workspace(tmp_path, _BASE + "  copy:\n    <<: *base\n"))
+    assert merged.exit_code == 0, merged.output
+    assert set(yaml.safe_load((tmp_path / "state" / "e" / "config.yaml").read_text())["datasets"]) == {"base", "copy"}
+
+    # A key written twice, and a syntax error, are what `openarena check` says: the file, the line, the fix; no traceback.
+    for bad, said in ((_BASE + "  copy:\n    type: local\n    type: local\n", "'type' is written twice"), (_BASE + "  copy: [\n", "not valid YAML")):
+        out = run(_workspace(tmp_path, bad))
+        assert out.exit_code == 1 and isinstance(out.exception, SystemExit), out.output
+        assert "datasets.yaml" in out.output and "line " in out.output and said in out.output and "Traceback" not in out.output
+
+
 def test_a_harbor_run_takes_its_environments_folder(tmp_path, monkeypatch):
     import openarena.evaluate as evaluate
 

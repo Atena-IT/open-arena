@@ -788,6 +788,16 @@ def _yaml_problem(report: Report, e: yaml.YAMLError) -> None:
     )
 
 
+def describe_yaml_error(e: yaml.YAMLError) -> str:
+    """What `check` says of a registry file that does not read, as one message: its file and line, the problem, the fix."""
+    report = Report(None, "registry")
+    _yaml_problem(report, e)
+    problem = report.problems[0]
+    mark = getattr(e, "problem_mark", None)
+    where = ", ".join(str(part) for part in (getattr(mark, "name", None), f"line {problem.line}" if problem.line else None) if part)
+    return f"{where + ': ' if where else ''}{problem.message}" + (f"\n  fix: {problem.fix}" if problem.fix else "")
+
+
 def _lines(root: yaml.Node | None) -> dict[tuple, int]:
     """The line each key and item starts on, by its path from the top of the document."""
     out: dict[tuple, int] = {}

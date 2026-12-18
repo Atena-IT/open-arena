@@ -30,12 +30,15 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 def _mapping(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False) -> dict:
     seen: set = set()
     for key_node, _ in node.value:
-        key = loader.construct_object(key_node, deep=deep)
-        if key in seen:
+        # A merge key (`<<: *base`) has no constructor of its own: `construct_mapping` below merges it, and what the entry
+        # writes wins over what it merges, so only the keys written here are counted.
+        merge = key_node.tag == "tag:yaml.org,2002:merge"
+        key = "<<" if merge else loader.construct_object(key_node, deep=deep)
+        if (merge, key) in seen:
             raise yaml.constructor.ConstructorError(
                 "while reading a mapping", node.start_mark, f"found {key!r} twice", key_node.start_mark
             )
-        seen.add(key)
+        seen.add((merge, key))
     return loader.construct_mapping(node, deep=deep)
 
 

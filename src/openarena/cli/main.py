@@ -555,11 +555,16 @@ def _printable_streams() -> None:
 
 
 class _Arena(click.Group):
-    """The command group; a command that needs the engine on a system that cannot load it says so, not with a traceback."""
+    """The command group; a command that needs the engine on a system that cannot load it, or reads a YAML file that does not
+    read, says so, not with a traceback."""
 
     def invoke(self, ctx: click.Context):
         try:
             return super().invoke(ctx)
+        except yaml.YAMLError as e:
+            from openarena.config.check import describe_yaml_error
+
+            raise click.ClickException(describe_yaml_error(e)) from None
         except ModuleNotFoundError as e:
             from openarena.config.check import UNIX_ONLY_MODULES
 
