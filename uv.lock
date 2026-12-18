@@ -3335,7 +3335,7 @@ wheels = [
 
 [[package]]
 name = "open-arena"
-version = "1.0.0"
+version = "1.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "a2a-sdk" },

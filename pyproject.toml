@@ -1,6 +1,6 @@
 [project]
 name = "open-arena"
-version = "1.0.0"
+version = "1.1.0"
 description = "Compare language models and agents on datasets, score them, and rank them on leaderboards."
 readme = "README.md"
 license = "Apache-2.0"
