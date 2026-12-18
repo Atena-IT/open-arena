@@ -334,7 +334,8 @@ MAX_FIRST_ERROR = 2000
 def _num_batches(ds):
     try:
         return int(len(ds))
-    except (NotImplementedError, TypeError):
+    except (NotImplementedError, TypeError, ValueError):
+        # A row that does not parse (`ValueError`, a `JSONDecodeError` too) is the cell's to fail on, as it reads it.
         return None
 
 

@@ -11,6 +11,7 @@ reader off the file's extension, or the `format` given.
 from __future__ import annotations
 
 import csv
+import itertools
 import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -205,5 +206,8 @@ class LocalDataset(Dataset):
         return self._counted[1]
 
     def __len__(self):
-        rows = self._row_count()  # with a `limit` too: an empty file is 0 batches, not `limit`
-        return self._total_batches(rows if self.limit is None else min(self.limit, rows))
+        if self.limit is None:
+            return self._total_batches(self._row_count())
+        # Counted up to the limit, as the framework counts a source: an empty file is 0 batches, and the rows past
+        # the limit are not read.
+        return self._total_batches(sum(1 for _ in itertools.islice(self._iter_rows(), self.limit)))
