@@ -167,9 +167,10 @@ Two more details to know:
   `headers`) is written as `${NAME}` and set in `.env`
   ([Secrets in configs](workspace.md#secrets-in-configs)); `check` warns when
   a `${NAME}` is set nowhere.
-- **The cache does not notice config changes.** After changing a dataset, a
-  model's params or a reward, a rerun reuses old cells unless it gets
-  `--no-cache`. See [Running evaluations](guides/evaluations.md#resuming-and-starting-over).
+- **The cache notices config changes, not file changes.** After changing a
+  dataset's config, a model's params or a reward, a rerun runs the cells that
+  changed and keeps the rest; after editing a rows file in place it reuses old
+  cells unless it gets `--no-cache`. See [Running evaluations](guides/evaluations.md#resuming-and-starting-over).
 
 ## The loop
 
@@ -209,7 +210,7 @@ The agent picks the skills.
 
     The agent writes an evaluation, states the size, runs the small version,
     checks every cell's status, then raises the limit and runs again with
-    `--no-cache` (the limit changed what the cells depend on).
+    no `--no-cache`: the limit changed what the cells depend on, so they run again.
 
 === "Read results"
 
@@ -241,7 +242,7 @@ size on its first try can spend real money on a broken config.
 | a smoke evaluation | a second evaluation with one cheap or local model | before adding paid models to the sweep |
 | `batch_size` | on the evaluation, or `--batch-size N` for one run | lower it for a local model, a rate-limited key, or Harbor on a small machine |
 | ask for the size first | "tell me rows times models before you run" in the prompt or in `AGENTS.md` | any run with paid models or judges |
-| resume, do not restart | rerun the same name after a fix; `--no-cache` only when the config changed | after a missing key or a server that was down: those cells failed, and a plain rerun runs them again |
+| resume, do not restart | rerun the same name after a fix or a config change; `--no-cache` only to redo finished cells (rows scored 0, a rows file edited in place) | after a missing key or a server that was down: those cells failed, and a plain rerun runs them again |
 
 A dataset with a limit looks like this (other fields left out):
 

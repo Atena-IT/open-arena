@@ -484,9 +484,14 @@ or were never reached. So:
 - **Some rows scored 0** in a finished cell (a rate limit, a flaky call):
   the cell is kept as it is. To score those rows again, run with
   `--no-cache`.
-- **You changed what a finished cell depends on** (a dataset's rows or
-  templates, a reward, a model's params, the model list): add `--no-cache`.
-  Without it, the old cells are reused and the table mixes old and new.
+- **You changed what a finished cell depends on** (a dataset's config, a
+  reward, a model's `model` or params): run the same command again. Each
+  finished cell is saved with a hash of that config, so the cells it changed
+  run again, one line each says why, and the others are kept. Editing only a
+  `description`, `tags` or a dataset's `batch_size` changes nothing (with a
+  pass@k metric, `batch_size` does change the score: add `--no-cache`). The hash
+  does not see what a file holds, nor the value behind a `${NAME}`: after
+  editing a dataset's rows file in place, add `--no-cache`.
 
 !!! warning "`--no-cache` throws away finished work"
     It deletes the saved state before starting, so every cell is paid for
@@ -529,7 +534,8 @@ keep a history. Its format is in
 |---|---|
 | a first smoke run, on a few rows (`limit: 5` on the datasets) | `openarena evaluations run smoke -v` |
 | resume after an interruption or a fixed failure | `openarena evaluations run smoke` (the same command, no `--no-cache`) |
-| rerun after editing a dataset, reward or model | `openarena evaluations run smoke --no-cache` |
+| rerun after editing a dataset's config, a reward or a model | `openarena evaluations run smoke` (the cells it changed run again) |
+| rerun after editing a rows file in place | `openarena evaluations run smoke --no-cache` |
 | a fast run on a hosted API | `openarena evaluations run compare --batch-size 16` |
 | CI: a clean run with a result to archive | `openarena evaluations run nightly --no-cache --json out/nightly.json` |
 | keep two variants' runs apart | `openarena evaluations run smoke --state-dir .open-arena-b` |

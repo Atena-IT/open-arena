@@ -12,7 +12,10 @@ a tuner's trials, the metric merge, the grid hand-out.
 """
 
 import asyncio
+import copy
+import json
 import os
+import pathlib
 import threading
 from types import SimpleNamespace
 
@@ -369,6 +372,266 @@ def test_an_event_callback_can_cancel_the_sweep(tmp_path, monkeypatch):
 
 
 # -- the pieces ------------------------------------------------------------------
+
+
+def _edited(path, edit):
+    """The config at `path` read, `edit`ed (given the parsed mapping) and written back."""
+    config = yaml.safe_load(path.read_text())
+    edit(config)
+    path.write_text(yaml.safe_dump(config))
+
+
+def test_a_cell_whose_config_is_unchanged_is_served_from_the_cache(tmp_path, monkeypatch):
+    """ABC-345: the hash of what a cell is scored from is stored beside its state, and the same config is reused."""
+    calls, events = [], []
+    _fake_model(monkeypatch, calls)
+    config, state = str(_config(tmp_path)), tmp_path / "state"
+    asyncio.run(run_sweep(config, state_dir=state))
+    stored = json.loads((state / "qa" / "cells.json").read_text())
+    assert set(stored["cells"]) == {"right", "wrong"} and all(set(parts) == {"model", "dataset", "reward"} for parts in stored["cells"].values())
+    asyncio.run(run_sweep(config, state_dir=state, on_event=events.append))
+    assert len(calls) == 6 and not any(e["event"] in ("cell_start", "cell_stale") for e in events)
+    assert json.loads((state / "qa" / "cells.json").read_text()) == stored
+
+
+def test_a_cell_whose_model_changed_under_the_same_entry_name_runs_again_and_says_why(tmp_path, monkeypatch):
+    calls, events = [], []
+    _fake_model(monkeypatch, calls)
+    path, state = _config(tmp_path), tmp_path / "state"
+    first = asyncio.run(run_sweep(str(path), state_dir=state))
+    assert _cells(first)[("right", "reward")][0] == 1.0
+    _edited(path, lambda c: c["models"]["right"].update(model="openai/gpt-4o-mini-next"))
+    with pytest.warns(UserWarning, match="qa · right: its model changed since it last ran"):
+        again = asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append))
+    # Only the changed cell ran, and its score is the new model's alone: the old 1.0 is not averaged in.
+    assert calls[6:] == ["openai/gpt-4o-mini-next"] * 3
+    assert _cells(again)[("right", "reward")] == (0.0, "COMPLETED", "max") and _cells(again)[("wrong", "reward")] == (0.0, "COMPLETED", "max")
+    [stale] = [e for e in events if e["event"] == "cell_stale"]
+    assert (stale["dataset"], stale["model"], stale["changed"]) == ("qa", "right", ["model"])
+    assert [e["model"] for e in events if e["event"] == "cell_start"] == ["right"]
+    [resumed] = [e for e in events if e["event"] == "dataset_resumed"]
+    assert resumed["scored"] == ["wrong"] and resumed["retrying"] == ["right"]
+    # It is now cached under the new config.
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    assert len(calls) == 9
+
+
+def test_every_cell_of_a_dataset_runs_again_when_its_reward_or_dataset_changed(tmp_path, monkeypatch):
+    calls, events = [], []
+    _fake_model(monkeypatch, calls)
+    path, state = _config(tmp_path), tmp_path / "state"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    _edited(path, lambda c: c["rewards"]["exact"].update(config={"in_mask": ["answer"]}))
+    with pytest.warns(UserWarning):
+        asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append))
+    assert len(calls) == 12 and [(e["model"], e["changed"]) for e in events if e["event"] == "cell_stale"] == [("right", ["reward"]), ("wrong", ["reward"])]
+    events.clear()
+    _edited(path, lambda c: c["datasets"]["qa"]["config"].update(input_template='{"question": {{ question | tojson }}} '))
+    with pytest.warns(UserWarning):
+        asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append))
+    assert len(calls) == 18 and {tuple(e["changed"]) for e in events if e["event"] == "cell_stale"} == {("dataset",)}
+
+
+def test_a_judge_model_a_reward_names_is_part_of_what_the_reward_is_scored_from(tmp_path, monkeypatch):
+    calls = []
+    _fake_model(monkeypatch, calls)
+    path = _config(tmp_path)
+    _edited(path, lambda c: (c["models"].update(judge={"model": "openai/gpt-4o-mini"}), c["rewards"]["exact"].update(config={"language_model": "judge"})))
+    raw = yaml.safe_load(path.read_text())
+    before = evaluate._fingerprints(raw, "qa", ["right"])
+    raw["models"]["judge"]["model"] = "openai/gpt-4o"
+    after = evaluate._fingerprints(raw, "qa", ["right"])
+    assert before["right"]["reward"] != after["right"]["reward"] and before["right"]["model"] == after["right"]["model"] and before["right"]["dataset"] == after["right"]["dataset"]
+
+
+def test_state_from_before_the_hash_existed_is_reused_and_takes_the_current_config(tmp_path, monkeypatch):
+    calls, events = [], []
+    _fake_model(monkeypatch, calls)
+    path, state = _config(tmp_path), tmp_path / "state"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    (state / "qa" / "cells.json").unlink()  # what an earlier version left: trials, no hash
+    _edited(path, lambda c: c["models"]["right"].update(model="openai/gpt-4o-mini-next"))
+    again = asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append))
+    assert len(calls) == 6 and not any(e["event"] in ("cell_start", "cell_stale") for e in events)  # reused, as before
+    assert _cells(again)[("right", "reward")][0] == 1.0
+    # From then on a change is noticed.
+    _edited(path, lambda c: c["models"]["right"].update(model="openai/gpt-4o-mini"))
+    with pytest.warns(UserWarning):
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    assert len(calls) == 9
+
+
+def test_a_changed_cells_harbor_trials_are_set_aside_and_the_others_stay(tmp_path):
+    """The answered trials of an earlier attempt are replayed for a cell (ABC-258): not for one whose config changed."""
+    log = tmp_path / "harbor" / "trials.jsonl"
+    log.parent.mkdir()
+    lines = [
+        {"dataset": "qa", "model": "right", "trial": "1", "status": "answered"},
+        {"dataset": "qa", "model": "wrong", "trial": "2", "status": "answered"},
+        {"dataset": "other", "model": "right", "trial": "3", "status": "answered"},
+    ]
+    log.write_text("".join(json.dumps(line) + "\n" for line in lines) + '{"dataset": "qa", "mod')  # a crash cut the last one short
+    evaluate._set_aside_harbor_trials(tmp_path, "qa", "right")
+    assert [json.loads(t)["trial"] for t in log.read_text().splitlines()[:-1]] == ["2", "3"] and log.read_text().endswith('"mod')
+    [archive] = [p for p in log.parent.glob("trials.*.jsonl")]
+    assert [json.loads(t)["trial"] for t in archive.read_text().splitlines()] == ["1"]
+
+
+# Keys no score depends on: changing one reruns nothing. Anything not listed in `evaluate._NOT_SCORED` is hashed.
+_NOT_SCORED_EDITS = {
+    "model description": lambda c: c["models"]["right"].update(description="a note"),
+    "model tags": lambda c: c["models"]["right"].update(tags=["fast"]),
+    "reward description": lambda c: c["rewards"]["exact"].update(description="a note"),
+    "reward tags": lambda c: c["rewards"]["exact"].update(tags=["strict"]),
+    "dataset description": lambda c: c["datasets"]["qa"].update(description="a note"),
+    "dataset tags": lambda c: c["datasets"]["qa"].update(tags=["math"]),
+    "dataset config.batch_size": lambda c: c["datasets"]["qa"]["config"].update(batch_size=4),
+}
+
+
+def test_editing_what_no_score_depends_on_reruns_nothing(tmp_path, monkeypatch):
+    calls, events = [], []
+    _fake_model(monkeypatch, calls)
+    path, state = _config(tmp_path), tmp_path / "state"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    for edit in _NOT_SCORED_EDITS.values():
+        _edited(path, edit)
+    asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append))
+    assert len(calls) == 6 and not any(e["event"] in ("cell_start", "cell_stale") for e in events)
+
+
+@pytest.mark.parametrize("name", list(_NOT_SCORED_EDITS))
+def test_each_key_no_score_depends_on_is_out_of_the_hash(tmp_path, name):
+    raw = yaml.safe_load(_config(tmp_path).read_text())
+    before = evaluate._fingerprints(raw, "qa", ["right", "wrong"])
+    _NOT_SCORED_EDITS[name](raw)
+    assert evaluate._fingerprints(raw, "qa", ["right", "wrong"]) == before
+
+
+def test_a_key_the_hash_has_no_exclusion_for_is_in_it(tmp_path):
+    """A missed change is worse than a rerun: a `limit`, a metric's `direction` and a key nobody knows all count."""
+    raw = yaml.safe_load(_config(tmp_path).read_text())
+    before = evaluate._fingerprints(raw, "qa", ["right"])["right"]
+    for edit, part in (
+        (lambda c: c["datasets"]["qa"]["config"].update(limit=1), "dataset"),
+        (lambda c: c["datasets"]["qa"]["config"].update(fetch_batch_size=1), "dataset"),
+        (lambda c: c["datasets"]["qa"]["metrics"][0].update(direction="min"), "dataset"),
+        (lambda c: c["datasets"]["qa"].update(a_key_nobody_knows=1), "dataset"),
+        (lambda c: c["rewards"]["exact"].update(direction="min"), "reward"),
+        (lambda c: c["models"]["right"].update(modalities=["text", "image"]), "model"),
+    ):
+        changed = copy.deepcopy(raw)
+        edit(changed)
+        after = evaluate._fingerprints(changed, "qa", ["right"])["right"]
+        assert [k for k in before if before[k] != after[k]] == [part], edit
+
+
+def test_the_description_of_an_entry_a_model_names_is_out_of_the_hash_too(tmp_path):
+    raw = yaml.safe_load(_config(tmp_path).read_text())
+    raw["models"]["judge"] = {"model": "openai/gpt-4o-mini"}
+    raw["rewards"]["exact"]["config"] = {"language_model": "judge"}
+    before = evaluate._fingerprints(raw, "qa", ["right"])
+    raw["models"]["judge"]["description"] = "the judge"
+    assert evaluate._fingerprints(raw, "qa", ["right"]) == before
+
+
+def _with_default(raw, *, reward=None, metrics=None, **defaults):
+    """`raw` with a judge and an embedder in the registry, the evaluation's defaults, and optionally another reward or metrics."""
+    raw = copy.deepcopy(raw)
+    raw["models"]["judge"] = {"model": "openai/gpt-4o-mini"}
+    raw["models"]["embedder"] = {"model": "openai/text-embedding-3-small", "type": "embedding"}
+    raw["evaluation"].update(defaults)
+    if reward is not None:
+        raw["rewards"]["exact"] = reward
+    if metrics is not None:
+        raw["datasets"]["qa"]["metrics"] = metrics
+    return raw
+
+
+def _reward_hash(raw):
+    return evaluate._fingerprints(raw, "qa", ["right"])["right"]["reward"]
+
+
+def test_the_evaluations_default_models_are_in_the_reward_hash_only_when_the_reward_falls_back_to_them(tmp_path):
+    raw = yaml.safe_load(_config(tmp_path).read_text())
+    # A reward with no model, and a metric with none: neither default is read.
+    plain = _with_default(raw, default_language_model="judge", default_embedding_model="embedder")
+    assert _reward_hash(plain) == _reward_hash(_with_default(raw, default_language_model="right", default_embedding_model="wrong"))
+    assert _reward_hash(plain) == _reward_hash(raw)
+    # A judge that names no model takes the default language model, not the embedding one.
+    judge = {"type": "lm_as_judge"}
+    assert _reward_hash(_with_default(raw, reward=judge, default_language_model="judge")) != _reward_hash(_with_default(raw, reward=judge, default_language_model="right"))
+    assert _reward_hash(_with_default(raw, reward=judge, default_embedding_model="embedder")) == _reward_hash(_with_default(raw, reward=judge, default_embedding_model="wrong"))
+    # One that names its own does not.
+    own = {"type": "lm_as_judge", "config": {"language_model": "judge"}}
+    assert _reward_hash(_with_default(raw, reward=own, default_language_model="right")) == _reward_hash(_with_default(raw, reward=own, default_language_model="wrong"))
+    # An embedding reward that names none takes the default embedding model.
+    cosine = {"type": "cosine_similarity"}
+    assert _reward_hash(_with_default(raw, reward=cosine, default_embedding_model="embedder")) != _reward_hash(_with_default(raw, reward=cosine, default_embedding_model="wrong"))
+    assert _reward_hash(_with_default(raw, reward=cosine, default_language_model="judge")) == _reward_hash(_with_default(raw, reward=cosine, default_language_model="right"))
+
+
+def test_a_metric_that_falls_back_to_a_default_model_puts_it_in_the_hash(tmp_path):
+    raw = yaml.safe_load(_config(tmp_path).read_text())
+    counted = [{"class": "total_tokens"}, "cost"]
+    assert _reward_hash(_with_default(raw, metrics=counted, default_language_model="judge")) == _reward_hash(_with_default(raw, metrics=counted, default_language_model="right"))
+    judged = [{"class": "lm_as_judge"}]
+    assert _reward_hash(_with_default(raw, metrics=judged, default_language_model="judge")) != _reward_hash(_with_default(raw, metrics=judged, default_language_model="right"))
+    # A metric the engine cannot place may use either: the default stays in.
+    unknown = [{"class": "NotAMetricAnyoneKnows"}]
+    assert _reward_hash(_with_default(raw, metrics=unknown, default_language_model="judge")) != _reward_hash(_with_default(raw, metrics=unknown, default_language_model="right"))
+
+
+def test_cells_of_another_scheme_version_are_reused_and_take_the_current_config(tmp_path, monkeypatch):
+    calls, events = [], []
+    _fake_model(monkeypatch, calls)
+    path, state = _config(tmp_path), tmp_path / "state"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    cells = state / "qa" / "cells.json"
+    current = json.loads(cells.read_text())
+    assert current["version"] == evaluate.CELLS_VERSION and set(current["cells"]) == {"right", "wrong"}
+    # A version of the code to come, and the layout this one had before it was versioned: neither is read.
+    for stored in ({"version": evaluate.CELLS_VERSION + 1, "cells": {"right": {"model": "0"}}}, {"right": {"model": "0"}}, {"version": 1, "cells": []}, []):
+        cells.write_text(json.dumps(stored))
+        asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append))
+        assert json.loads(cells.read_text()) == current
+    assert len(calls) == 6 and not any(e["event"] in ("cell_start", "cell_stale") for e in events)
+    # The change made on the run that took the new version is not noticed, the one after it is.
+    cells.write_text(json.dumps({"version": 0, "cells": {}}))
+    _edited(path, lambda c: c["models"]["right"].update(model="openai/gpt-4o-mini-next"))
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    assert len(calls) == 6
+    _edited(path, lambda c: c["models"]["right"].update(model="openai/gpt-4o-mini"))
+    with pytest.warns(UserWarning):
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    assert len(calls) == 9
+
+
+def test_cells_json_is_put_in_place_whole_or_not_at_all(tmp_path, monkeypatch):
+    calls = []
+    _fake_model(monkeypatch, calls)
+    path, state = _config(tmp_path), tmp_path / "state"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    cells = state / "qa" / "cells.json"
+    stored = cells.read_text()
+    assert not list(cells.parent.glob("cells.json.*"))  # nothing left beside it
+    _edited(path, lambda c: c["models"]["right"].update(model="openai/gpt-4o-mini-next"))
+    replace = pathlib.Path.replace
+
+    def crash(self, target):
+        if self.name == "cells.json.new":
+            raise OSError("the disk went away")
+        return replace(self, target)
+
+    monkeypatch.setattr(pathlib.Path, "replace", crash)
+    with pytest.raises(OSError, match="the disk went away"):
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    assert cells.read_text() == stored  # the old one, whole: the next run finds the change again
+    monkeypatch.undo()
+    _fake_model(monkeypatch, calls)
+    with pytest.warns(UserWarning, match="its model changed"):
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    assert json.loads(cells.read_text())["cells"]["right"]["model"] != json.loads(stored)["cells"]["right"]["model"]
 
 
 class _Metrics:

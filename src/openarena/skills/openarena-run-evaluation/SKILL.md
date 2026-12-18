@@ -139,13 +139,18 @@ with a warning, and the cell goes on.
 Resume is the default: running the same name again reuses every finished
 cell and runs only the failed, interrupted or never-reached ones. So after
 fixing a missing key or starting a server that was down, a plain rerun is
-enough: those cells failed, and they run again. A finished cell is kept even
-when its inputs changed, and so is one where only some rows scored 0
-(throttling, a flaky server). So run with `--no-cache` after:
+enough: those cells failed, and they run again. A finished cell where only
+some rows scored 0 (throttling, a flaky server) is kept. Each finished cell
+is saved with a hash of the config it was computed from (its model's entry,
+its dataset's entry and `metrics`, its reward's entry, and the entries they
+name, as written), so after changing a dataset's config (templates, `limit`,
+`repeat`), a reward, the `metrics` or a model's `model`/`params` a plain
+rerun runs the cells that changed and says why in one line; the others are
+kept. The hash does not see a file's content, nor the value behind a `${NAME}`
+(a changed one runs nothing again). So run with `--no-cache` after:
 
 - fixing what made some rows score 0 in a cell that finished;
-- changing a dataset (rows, templates, `limit`, `repeat`), a reward, the
-  `metrics`, a model's `model`/`params`, or the `language_models` list.
+- editing in place the rows file a dataset reads, or a Harbor task folder.
 
 `--no-cache` wipes the saved cells of **every** dataset of the evaluation, so
 everything runs, and is paid for, again. To redo part of a sweep, write a
@@ -161,8 +166,8 @@ session in a sandbox. Before a full run:
 1. Smoke it: set a small `limit` (e.g. `limit: 5`) in the datasets' `config`,
    run one cheap model with `cost` as a metric, and read the answers, not only
    the scores (a reward of 0 everywhere usually means a template or a
-   reward that does not match the answers). Then raise `limit` and run with
-   `--no-cache`.
+   reward that does not match the answers). Then raise `limit` and run again:
+   the cells it changed run again.
 2. Before the real size, tell the user how many rows × models you are about
    to run when it is large or uses paid models.
 

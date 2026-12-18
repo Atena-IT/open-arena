@@ -505,7 +505,7 @@ only when you know what changed between them: diff their `config.yaml` first.
 | you want | do |
 |---|---|
 | the same evaluation after a fix | run it again; finished cells are kept, failed ones run again |
-| fresh numbers after changing a dataset, a model's params or a reward | run with `--no-cache`, or old cells are reused as they are |
+| fresh numbers after changing a dataset's config, a model's params or a reward | run it again: the cells it changed run again. After editing a rows file in place, run with `--no-cache` |
 | to keep each run | `--json results/2026-10-15-math-compare.json`, or a new evaluation name |
 | two setups side by side | two evaluations with different names: each has its own folder |
 | less noise between runs | `seed:` on the evaluation, and `temperature: 0` on the models; the provider's sampling can still vary |

@@ -673,7 +673,7 @@ scope. When a model shows up as `Not ranked`, you can:
 
 If a metric is missing from some cells, for example a judge metric added to
 one evaluation only, that metric loses its share for the whole board. Add it
-to every evaluation that feeds the board, and rerun them with `--no-cache`, or
+to every evaluation that feeds the board, and rerun them, or
 drop it from `shares`.
 
 ### Refreshing a leaderboard
@@ -687,12 +687,12 @@ as current as your runs. Keeping it honest means keeping the runs current:
   the other models' scores to move, since the scale now includes the new
   model.
 - **A model changed behind its name.** If you point a name at a new `model:`
-  id, or change its params, rerun **every** dataset on the board for it with
-  `--no-cache`. Otherwise the board mixes old and new cells under one name.
-  To compare the old and new versions side by side, give the new one a new
+  id, or change its params, rerun the evaluations on the board: that model's
+  cells run again, with a line each saying why, and the board does not mix old
+  and new cells under one name. To compare the old and new versions side by side, give the new one a new
   name instead.
-- **A changed dataset or reward.** Rerun with `--no-cache` for every model.
-  Old cells from the previous version aren't comparable with new ones.
+- **A changed dataset or reward.** Rerun the evaluations: every model's cells
+  on that dataset run again. Old cells from the previous version aren't comparable with new ones.
 - **End of life.** `eol_days` is shown, in the table and in `--json`, only
   when it has a share. Give it a small share on a board you depend on and run
   the board from time to time without `--no-eol`. A negative value means the

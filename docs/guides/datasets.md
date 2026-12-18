@@ -1008,11 +1008,12 @@ every dataset you publish or compare over time:
 | `mlflow` | nothing | export it to a `local` file to freeze it |
 
 !!! tip "Change the key with the version"
-    A run keeps finished cells by dataset key and reuses them when run
-    again. After changing a pinned version (or a template, or `limit`), give
-    the dataset a new key (`golden-v3` to `golden-v4`), or run with
-    `--no-cache` ([Resuming](evaluations.md#resuming-and-starting-over)). A new key also keeps
-    the old scores readable beside the new ones.
+    A run keeps finished cells by dataset key and reuses them while the
+    dataset's config is the same: after changing a pinned version, a template
+    or `limit`, they run again and replace their scores
+    ([Resuming](evaluations.md#resuming-and-starting-over)). To keep the old
+    scores readable beside the new ones, give the dataset a new key
+    (`golden-v3` to `golden-v4`).
 
 ## Smoke subsets
 
