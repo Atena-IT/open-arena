@@ -129,6 +129,8 @@ def _last_line(message: str) -> str:
         rest = rest[1:]
     # pydantic quotes the value it refused (`input_value='...', input_type=str`): a row's text, or a secret, stays out of the cell's error.
     said = " ".join(re.sub(r", input_value=.*?(?=, input_type=)", "", " ".join(rest)).split())
+    # A cell failed on purpose says why, not the exception's path: `<model> failed: <why>`.
+    said = re.sub(r"^(?:[\w.]+\.)?FailedTrialError: ", "", said)
     if not said:
         return str(message)
     return said if len(said) <= MAX_ERROR else said[: MAX_ERROR - 1] + "…"
