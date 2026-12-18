@@ -730,6 +730,12 @@ async def _run_cell(tuner, trial, **fit_kwargs) -> None:
     with _TUNER:
         tuner.on_trial_begin(trial)
     try:
+        # A dataset with no rows: said here with its name, where the framework would name an object at an address.
+        if _num_batches(rows := fit_kwargs.get("x")) == 0:
+            where = getattr(rows, "path", None)
+            raise keras_tuner.errors.FailedTrialError(
+                f"dataset '{tuner.project_name}' has no rows: check " + (f"its path '{where}'" if where else "its source")
+            )
         results = await run_trial_async(tuner, trial, **fit_kwargs)
         objective = tuner.oracle.objective
         tuner_utils.validate_trial_results(results, objective, "Tuner.run_trial()")
