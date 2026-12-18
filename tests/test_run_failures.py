@@ -117,9 +117,12 @@ def test_only_an_ollama_model_whose_server_does_not_answer_is_said_down(monkeypa
     monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:3128")
     monkeypatch.setenv("OLLAMA_API_BASE", "http://ollama.invalid:11434")
     assert asyncio.run(ollama_down("ollama/llama3.2")) is None
+    monkeypatch.delenv("HTTP_PROXY")
+    monkeypatch.setenv("ALL_PROXY", "http://proxy.invalid:3128")  # httpx sends every scheme through it too
+    assert asyncio.run(ollama_down("ollama/llama3.2")) is None
     monkeypatch.setenv("OLLAMA_API_BASE", f"http://127.0.0.1:{_closed_port()}")
     assert "cannot reach Ollama" in asyncio.run(ollama_down("ollama/llama3.2"))
-    monkeypatch.delenv("HTTP_PROXY")
+    monkeypatch.delenv("ALL_PROXY")
     monkeypatch.delenv("OLLAMA_API_BASE")
     if asyncio.run(ollama_down("ollama/llama3.2")) is not None:  # no Ollama on this machine: the default address is said
         assert OLLAMA_DEFAULT_BASE in asyncio.run(ollama_down("ollama/llama3.2"))

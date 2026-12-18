@@ -361,7 +361,8 @@ async def ollama_down(model_id: str) -> str | None:
     url = urllib.parse.urlsplit(base if "://" in base else f"http://{base}")
     # Through a proxy, litellm's calls reach hosts this connection may not: another machine's Ollama is not asked then.
     # A proxy cannot reach this machine's own Ollama, so a local address is always asked.
-    if not _loopback(url.hostname) and url.scheme in urllib.request.getproxies() and not urllib.request.proxy_bypass(url.hostname or ""):
+    proxies = urllib.request.getproxies()
+    if not _loopback(url.hostname) and (url.scheme in proxies or "all" in proxies) and not urllib.request.proxy_bypass(url.hostname or ""):
         return None
     try:
         port = url.port or (443 if url.scheme == "https" else 80)
