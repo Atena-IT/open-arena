@@ -206,9 +206,14 @@ value calls for, then averages the fields:
 | a number | equality | no |
 | text, a list, an object | token overlap: shared tokens over all tokens | yes |
 
-A one-word text scores like an exact match; a longer text or a list of labels
-scores the share of tokens in common. A correct negative (`false` expected,
-`false` given) scores 1. A field missing from the answer scores 0.
+Text is lower-cased, stripped of punctuation (a point between two digits stays,
+so `4.2` and `42` differ) and of the words `a`, `an`, `the`, `of` and `is`, then
+compared as a set of words: case, punctuation, word order and repeated words do
+not count, so `Paris` and `paris` score 1, as do `the cat` and `cat`. Use
+`exact_match` when the spelling is the answer: a letter, an id, a code.
+
+A correct negative (`false` expected, `false` given) scores 1. A field missing
+from the answer scores 0.
 
 ```yaml
 rewards:
