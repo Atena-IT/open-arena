@@ -1,0 +1,2295 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Compare language models and agents on datasets, score them, and rank them on leaderboards.">
+      
+      
+      
+        <link rel="canonical" href="https://atena-it.github.io/open-arena/platform-tutorial/">
+      
+      
+      
+        <link rel="prev" href="../coding-agents/">
+      
+      
+        <link rel="next" href="../cli/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/openarena-mark-dark.svg">
+      <meta name="generator" content="zensical-0.0.70">
+    
+    
+      
+        <title>Platform tutorial - openarena</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.e442bf79.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Geist:300,300i,400,400i,500,500i,700,700i%7CGeist+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Geist";--md-code-font:"Geist Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="black" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="openarena" class="md-header__button md-logo" aria-label="openarena" data-md-component="logo">
+      
+  <img src="../assets/openarena-mark-dark.svg" alt="openarena">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer" aria-label="Navigation">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            openarena
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Platform tutorial
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="black" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search" aria-label="Search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/Atena-IT/open-arena" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Atena-IT/open-arena
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="openarena" class="md-nav__button md-logo" aria-label="openarena" data-md-component="logo">
+      
+  <img src="../assets/openarena-mark-dark.svg" alt="openarena">
+
+    </a>
+    openarena
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Atena-IT/open-arena" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Atena-IT/open-arena
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Quickstart
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../introduction/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Introduction
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../workspace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The workspace
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Models
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/rewards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rewards
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Datasets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/mcp-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MCP tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/a2a-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  A2A agents
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/environments/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Environments
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/harbor-tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Harbor tasks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/evaluations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Running evaluations
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/leaderboards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Leaderboards
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reading results
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/check/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Checking configs
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coding-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  With a coding agent
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Platform tutorial
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Platform tutorial
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-install" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1. Install
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-sign-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        2. Sign in
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-pick-a-workspace" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3. Pick a workspace
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-see-what-is-there" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4. See what is there
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-run-an-evaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5. Run an evaluation
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Run an evaluation">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#look-before-you-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Look before you run
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#run-it-and-follow-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Run it, and follow it
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#stop-following-and-follow-again" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Stop following, and follow again
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-connection-drops" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        When the connection drops
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-read-the-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        6. Read the results
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. Read the results">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-runs-of-a-workspace" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The runs of a workspace
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#one-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        One run
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-leaderboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A leaderboard
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cancel-a-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Cancel a run
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-keep-a-configs-folder-in-sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        7. Keep a configs folder in sync
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. Keep a configs folder in sync">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pull" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Pull
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#edit" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Edit
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#look-at-the-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Look at the plan
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#push" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Push
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-your-keys-and-signing-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        8. Your keys, and signing out
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-next" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Where next
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  CLI reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../releasing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Releasing
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  API reference
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_9">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  API reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  API reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/entries/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration entries
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Run configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/check/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Checking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/evaluate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Running a sweep
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/leaderboard/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Leaderboards
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Dataset providers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/rewards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rewards
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/harbor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Harbor
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-install" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1. Install
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-sign-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        2. Sign in
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-pick-a-workspace" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3. Pick a workspace
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-see-what-is-there" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4. See what is there
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-run-an-evaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5. Run an evaluation
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. Run an evaluation">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#look-before-you-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Look before you run
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#run-it-and-follow-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Run it, and follow it
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#stop-following-and-follow-again" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Stop following, and follow again
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-connection-drops" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        When the connection drops
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-read-the-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        6. Read the results
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. Read the results">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-runs-of-a-workspace" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The runs of a workspace
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#one-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        One run
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-leaderboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A leaderboard
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cancel-a-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Cancel a run
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-keep-a-configs-folder-in-sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        7. Keep a configs folder in sync
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="7. Keep a configs folder in sync">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pull" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Pull
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#edit" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Edit
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#look-at-the-plan" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Look at the plan
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#push" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Push
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-your-keys-and-signing-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        8. Your keys, and signing out
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-next" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Where next
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="tutorial-the-cli-and-a-platform">Tutorial: the CLI and a platform<a class="headerlink" href="#tutorial-the-cli-and-a-platform" title="Permanent link">&para;</a></h1>
+<p>This tutorial takes you from a fresh terminal to a run on an Open Arena platform, and back. You sign in, pick a
+workspace, look at what is there, run an evaluation, read its results, and keep a configs folder in sync with the
+platform. The <a href="../cli/">CLI reference</a> lists every option; this page shows the path through them, in order.</p>
+<p>Where your operating system changes a step, the step has a tab for <strong>macOS</strong>, <strong>Linux</strong> and <strong>Windows</strong>. Pick yours
+once: every tab on the page follows.</p>
+<p>An Open Arena platform is the arena app a team runs: the engine behind a web app, with members, permissions and
+leaderboards. <code>openarena</code> talks to it with an API key that acts as you.</p>
+<div class="admonition note">
+<p class="admonition-title">What the outputs below are</p>
+<p>Every output on this page is real. It was captured against a platform running on one machine, with test data
+and no sign-in, so the address reads <code>http://localhost:3001</code>, the person is <code>Local user</code> and the organisation is
+<code>local</code>. On your platform you see its address, your name and your organisation. The Windows outputs come from
+PowerShell, the Linux ones from Ubuntu; macOS runs the same code as Linux, so its tabs show the same output.</p>
+</div>
+<h2 id="1-install">1. Install<a class="headerlink" href="#1-install" title="Permanent link">&para;</a></h2>
+<p>openarena is a Python package. Install it with <a href="https://docs.astral.sh/uv/">uv</a>, which also fetches the Python it
+needs. The platform commands are newer than the release on PyPI, so install from GitHub until the next release.</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:3"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">macOS</label><label for="__tabbed_1_2">Linux</label><label for="__tabbed_1_3">Windows</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<p>In Terminal, install uv, then open a new terminal so that <code>uv</code> is on your <code>PATH</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>curl<span class="w"> </span>-LsSf<span class="w"> </span>https://astral.sh/uv/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh
+</code></pre></div>
+<p>Then openarena:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>uv<span class="w"> </span>tool<span class="w"> </span>install<span class="w"> </span>git+https://github.com/Atena-IT/open-arena
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>openarena<span class="w"> </span>--help
+</code></pre></div>
+<p>Every command on this page runs here, local runs included.</p>
+</div>
+<div class="tabbed-block">
+<p>In a terminal, install uv, then open a new terminal so that <code>uv</code> is on your <code>PATH</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>curl<span class="w"> </span>-LsSf<span class="w"> </span>https://astral.sh/uv/install.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh
+</code></pre></div>
+<p>Then openarena:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>uv<span class="w"> </span>tool<span class="w"> </span>install<span class="w"> </span>git+https://github.com/Atena-IT/open-arena
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>openarena<span class="w"> </span>--help
+</code></pre></div>
+<p>Every command on this page runs here, local runs included.</p>
+</div>
+<div class="tabbed-block">
+<p>In PowerShell, install uv, then open a new PowerShell window so that <code>uv</code> is on your <code>PATH</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">powershell</span> <span class="n">-ExecutionPolicy</span> <span class="n">ByPass</span> <span class="n">-c</span> <span class="s2">"irm https://astral.sh/uv/install.ps1 | iex"</span>
+</code></pre></div>
+<p>Then openarena:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">uv</span> <span class="n">tool</span> <span class="n">install</span> <span class="n">git</span><span class="p">+</span><span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">Atena-IT</span><span class="p">/</span><span class="nb">open-arena</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">openarena</span> <span class="p">-</span><span class="n">-help</span>
+</code></pre></div>
+<p>Every command on this page runs in PowerShell. <code>check</code> runs too, without the reward types and the dataset
+providers' settings (the platform checks them when you <code>push</code>). What runs a configs folder on this machine
+(<code>evaluations run</code> without <code>--remote</code>, <code>leaderboards run</code>) needs WSL2, the Linux that Windows ships, since the
+engine uses Unix-only Python modules: <a href="../#1-install">the quickstart</a> has the steps, and the <strong>Linux</strong> tab
+is yours inside WSL2.</p>
+<p>A sign-in belongs to the shell it was made in. Signing in from WSL2 does not sign in PowerShell, nor the other
+way round: run <code>openarena login</code> in each.</p>
+</div>
+</div>
+</div>
+<p>To update it later, run <code>uv tool install --reinstall git+https://github.com/Atena-IT/open-arena</code>.</p>
+<h2 id="2-sign-in">2. Sign in<a class="headerlink" href="#2-sign-in" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>openarena<span class="w"> </span>login
+</code></pre></div>
+<p>With no address, <code>login</code> signs in to Open Arena's own platform. For another platform, such as a staging copy or
+your company's deployment, give its web app's address:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>openarena<span class="w"> </span>login<span class="w"> </span>--url<span class="w"> </span>https://staging.atena-openarena.com<span class="w">    </span><span class="c1"># the staging platform</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>openarena<span class="w"> </span>login<span class="w"> </span>--url<span class="w"> </span>https://arena.example.com<span class="w">              </span><span class="c1"># a private deployment</span>
+</code></pre></div>
+<p><code>login</code> also takes the address from <code>OPENARENA_URL</code>, and later commands use the platform you signed in to.</p>
+<p>The terminal prints a code, alone on its line, then opens the platform's sign-in page in your browser:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>     RTPH-XMNQ
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>Check that your browser shows the same code, then approve.
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>Waiting for your approval (Ctrl-C to stop)...
+</code></pre></div>
+<p>Sign in to the platform in the browser if you are not already. The page shows the same code in a terminal box,
+and what the key will be:</p>
+<p><img alt="The platform's &quot;Sign in a terminal&quot; page: the code RTPH-XMNQ in a terminal box, the key's name, where it was asked from, the organisation it acts in, &quot;Full access&quot;, 30 days, and the Approve and Deny buttons" src="../assets/tutorial/device-approve.webp" width="560" /></p>
+<ol>
+<li><strong>Check the code.</strong> It must match your terminal's. Approve only a sign-in you started yourself: someone who sends
+   you this page or a code is asking for a key to act as you.</li>
+<li><strong>Read where it acts.</strong> The key acts in the organisation shown under <em>Acts in</em>, as you, with your permissions.
+   It never carries an admin role.</li>
+<li><strong>Choose what it may do.</strong> <em>Full access</em> lets the key do whatever you may. A narrower choice limits it: <em>read</em>
+   looks, <em>run</em> also starts runs, <em>manage</em> also cancels and deletes them. <code>openarena login --scope run</code> asks for
+   that choice up front; the person approving decides.</li>
+<li><strong>Choose how long it lasts.</strong> Blank is 30 days, at most 365. When it expires, run <code>openarena login</code> again.</li>
+<li><strong>Approve.</strong> The page says you can go back to your terminal.</li>
+</ol>
+<p>The terminal, waiting meanwhile, is handed the key:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>Signed in to http://localhost:3001 as Local user in local.
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>The API key is in the system keyring; `openarena logout` revokes it.
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>The API key has no limit of its own: it may do whatever you may.
+</code></pre></div>
+<p>Where the sign-in is kept:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:3"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><input id="__tabbed_2_2" name="__tabbed_2" type="radio" /><input id="__tabbed_2_3" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">macOS</label><label for="__tabbed_2_2">Linux</label><label for="__tabbed_2_3">Windows</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<p>The key is in the macOS Keychain. The address, the expiry and who you are are in
+<code>~/Library/Application Support/openarena/credentials.json</code>, readable by you only.</p>
+</div>
+<div class="tabbed-block">
+<p>The key is in the Secret Service (GNOME Keyring or KWallet) when your desktop runs one. The address, the expiry
+and who you are are in <code>~/.config/openarena/credentials.json</code> (<code>$XDG_CONFIG_HOME/openarena/</code> when that is
+set), readable by you only.</p>
+<p>With no keyring (a server with no desktop session, WSL2, a container), the key goes in that file too, and <code>login</code>
+says so in place of the keyring line:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>No system keyring is available, so the API key is saved in /home/me/.config/openarena/credentials.json (readable by you only).
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>Signed in to http://localhost:3001 as Local user in local.
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>The API key is in /home/me/.config/openarena/credentials.json; `openarena
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>logout` revokes it.
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>The API key has no limit of its own: it may do whatever you may.
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<p>The key is in the Windows Credential Manager. The address, the expiry and who you are are in
+<code>%APPDATA%\openarena\credentials.json</code>. With no keyring the key goes in that file too, and <code>login</code> says so.</p>
+</div>
+</div>
+</div>
+<p>The code lives ten minutes. Press Ctrl-C to stop waiting. In a shell with no browser (over SSH, say), add
+<code>--no-browser</code>: the terminal prints the address to open on any device instead.</p>
+<p>Check who the terminal is:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>openarena<span class="w"> </span>whoami
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>Local user (no email) in local on http://localhost:3001
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>The API key has no limit of its own: it may do whatever you may.
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>Commands use workspace default (none chosen). `openarena workspaces` lists
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>them.
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>The API key expires 2027-01-16T12:38:12.589183Z.
+</code></pre></div>
+<div class="admonition tip">
+<p class="admonition-title">In CI</p>
+<p>Make a key on the platform's Profile page and set <code>OPENARENA_URL</code> and <code>OPENARENA_API_KEY</code> in the job. They win
+over a saved sign-in, and nothing is written to disk.</p>
+</div>
+<h2 id="3-pick-a-workspace">3. Pick a workspace<a class="headerlink" href="#3-pick-a-workspace" title="Permanent link">&para;</a></h2>
+<p>An organisation keeps its models, datasets and evaluations in workspaces. Every command works in one, <code>default</code>
+unless you choose another. List them:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>openarena<span class="w"> </span>workspaces
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>                       workspaces
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>┌───┬──────────┬──────────┬────────┬─────────────┬──────┐
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>│   │ name     │ datasets │ models │ evaluations │ runs │
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>├───┼──────────┼──────────┼────────┼─────────────┼──────┤
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>│ → │ default  │        1 │      2 │           1 │    0 │
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>│   │ research │        0 │      0 │           0 │    0 │
+<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>└───┴──────────┴──────────┴────────┴─────────────┴──────┘
+<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>Commands use default (→). Choose another with --workspace, OPENARENA_WORKSPACE, or `openarena login --workspace`.
+</code></pre></div>
+<p><code>→</code> marks the one commands use. Choose another in one of three ways, strongest first:</p>
+<table>
+<thead>
+<tr>
+<th>how</th>
+<th>lasts</th>
+<th>example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--workspace NAME</code></td>
+<td>one command</td>
+<td><code>openarena models list --remote --workspace research</code></td>
+</tr>
+<tr>
+<td><code>OPENARENA_WORKSPACE</code></td>
+<td>the shell session</td>
+<td>see below</td>
+</tr>
+<tr>
+<td><code>openarena login --workspace NAME</code></td>
+<td>the sign-in, kept with it</td>
+<td><code>openarena login --workspace research</code></td>
+</tr>
+</tbody>
+</table>
+<p>To set the variable for the shell you are in:</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:3"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio" /><input id="__tabbed_3_2" name="__tabbed_3" type="radio" /><input id="__tabbed_3_3" name="__tabbed_3" type="radio" /><div class="tabbed-labels"><label for="__tabbed_3_1">macOS</label><label for="__tabbed_3_2">Linux</label><label for="__tabbed_3_3">Windows</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">OPENARENA_WORKSPACE</span><span class="o">=</span>research
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">OPENARENA_WORKSPACE</span><span class="o">=</span>research
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="nv">$env:OPENARENA_WORKSPACE</span> <span class="p">=</span> <span class="s2">"research"</span>
+</code></pre></div>
+</div>
+</div>
+</div>
+<p><code>openarena whoami</code> says which one is in use, and why:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>Local user (no email) in local on http://localhost:3001
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>The API key has no limit of its own: it may do whatever you may.
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>Commands use workspace research (from OPENARENA_WORKSPACE). `openarena
+<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>workspaces` lists them.
+<a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a>The API key expires 2027-01-16T12:38:12.589183Z.
+</code></pre></div>
+<p>The web app shows the workspace its sidebar switcher chose. Choose the same one there to see on a page what a command
+did.</p>
+<h2 id="4-see-what-is-there">4. See what is there<a class="headerlink" href="#4-see-what-is-there" title="Permanent link">&para;</a></h2>
+<p>The <code>list</code> commands read a configs folder on your machine. With <code>--remote</code> they read the platform's workspace instead.
+The models and the evaluations, for instance:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>openarena<span class="w"> </span>models<span class="w"> </span>list<span class="w"> </span>--remote
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>openarena<span class="w"> </span>datasets<span class="w"> </span>list<span class="w"> </span>--remote
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>openarena<span class="w"> </span>evaluations<span class="w"> </span>list<span class="w"> </span>--remote
+<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>openarena<span class="w"> </span>leaderboards<span class="w"> </span>list<span class="w"> </span>--remote
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>┌──────────────┬─────────────────────────────────────┬──────┬────────┬────────┐
+<a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>│              │                                     │      │  input │ output │
+<a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>│              │                                     │      │    $/M │    $/M │
+<a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a>│ name         │ model                               │ type │ tokens │ tokens │
+<a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>├──────────────┼─────────────────────────────────────┼──────┼────────┼────────┤
+<a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a>│ ministral-3b │ openrouter/mistralai/ministral-3b-… │ llm  │   $0.1 │   $0.1 │
+<a id="__codelineno-20-7" name="__codelineno-20-7" href="#__codelineno-20-7"></a>│ ministral-8b │ openrouter/mistralai/ministral-8b-… │ llm  │  $0.15 │  $0.15 │
+<a id="__codelineno-20-8" name="__codelineno-20-8" href="#__codelineno-20-8"></a>└──────────────┴─────────────────────────────────────┴──────┴────────┴────────┘
+<a id="__codelineno-20-9" name="__codelineno-20-9" href="#__codelineno-20-9"></a>2 models in workspace default of http://localhost:3001.
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>┌───────┬────────────────────────────┬──────────┬─────────────────────────────┐
+<a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a>│ name  │ language_models            │ datasets │ description                 │
+<a id="__codelineno-21-3" name="__codelineno-21-3" href="#__codelineno-21-3"></a>├───────┼────────────────────────────┼──────────┼─────────────────────────────┤
+<a id="__codelineno-21-4" name="__codelineno-21-4" href="#__codelineno-21-4"></a>│ smoke │ ministral-3b, ministral-8b │ gsm8k-5  │ A first run, two small mod… │
+<a id="__codelineno-21-5" name="__codelineno-21-5" href="#__codelineno-21-5"></a>└───────┴────────────────────────────┴──────────┴─────────────────────────────┘
+<a id="__codelineno-21-6" name="__codelineno-21-6" href="#__codelineno-21-6"></a>1 evaluations in workspace default of http://localhost:3001.
+</code></pre></div>
+<p>The first column is the name the other commands take. Add <code>--json FILE</code> to keep the platform's full answer for a
+script.</p>
+<h2 id="5-run-an-evaluation">5. Run an evaluation<a class="headerlink" href="#5-run-an-evaluation" title="Permanent link">&para;</a></h2>
+<p>An evaluation saved on the platform runs there, with the workspace's own models, datasets and keys. Nothing runs on
+your machine, and your <code>.env</code> is not read.</p>
+<h3 id="look-before-you-run">Look before you run<a class="headerlink" href="#look-before-you-run" title="Permanent link">&para;</a></h3>
+<p><code>--dry-run</code> prints what would run and what it should cost, and queues nothing:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>openarena<span class="w"> </span>evaluations<span class="w"> </span>run<span class="w"> </span>smoke<span class="w"> </span>--remote<span class="w"> </span>--dry-run
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a>Would run smoke (the evaluation saved there): 2 cell(s). Nothing was queued.
+<a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a>                                              models
+<a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>┌──────────────┬────────────────────────────────────┬──────┬──────────────────┬───────────────────┐
+<a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a>│ name         │ model id                           │ type │ input $/M tokens │ output $/M tokens │
+<a id="__codelineno-23-5" name="__codelineno-23-5" href="#__codelineno-23-5"></a>├──────────────┼────────────────────────────────────┼──────┼──────────────────┼───────────────────┤
+<a id="__codelineno-23-6" name="__codelineno-23-6" href="#__codelineno-23-6"></a>│ ministral-3b │ openrouter/mistralai/ministral-3b… │ llm  │ $0.1             │ $0.1              │
+<a id="__codelineno-23-7" name="__codelineno-23-7" href="#__codelineno-23-7"></a>│ ministral-8b │ openrouter/mistralai/ministral-8b… │ llm  │ $0.15            │ $0.15             │
+<a id="__codelineno-23-8" name="__codelineno-23-8" href="#__codelineno-23-8"></a>└──────────────┴────────────────────────────────────┴──────┴──────────────────┴───────────────────┘
+<a id="__codelineno-23-9" name="__codelineno-23-9" href="#__codelineno-23-9"></a>                   datasets
+<a id="__codelineno-23-10" name="__codelineno-23-10" href="#__codelineno-23-10"></a>┌─────────┬─────────────┬──────┬─────────────┐
+<a id="__codelineno-23-11" name="__codelineno-23-11" href="#__codelineno-23-11"></a>│ name    │ type        │ rows │ reward      │
+<a id="__codelineno-23-12" name="__codelineno-23-12" href="#__codelineno-23-12"></a>├─────────┼─────────────┼──────┼─────────────┤
+<a id="__codelineno-23-13" name="__codelineno-23-13" href="#__codelineno-23-13"></a>│ gsm8k-5 │ huggingface │ —    │ exact-match │
+<a id="__codelineno-23-14" name="__codelineno-23-14" href="#__codelineno-23-14"></a>└─────────┴─────────────┴──────┴─────────────┘
+<a id="__codelineno-23-15" name="__codelineno-23-15" href="#__codelineno-23-15"></a>Estimated cost: unknown (what each cell cost the last time it succeeded in this workspace); 2 cell(s) have no earlier run to size from
+</code></pre></div>
+<p>A cell is one model on one dataset. The estimate comes from the last time each cell ran in this workspace, so a first
+run has none.</p>
+<h3 id="run-it-and-follow-it">Run it, and follow it<a class="headerlink" href="#run-it-and-follow-it" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a>openarena<span class="w"> </span>evaluations<span class="w"> </span>run<span class="w"> </span>smoke<span class="w"> </span>--remote
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a>Queued: smoke/1 at http://localhost:3001/evaluations/smoke/1
+<a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a>Following it. Ctrl-C stops following, not the run: `openarena runs follow smoke/1` follows it again.
+<a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a>  ministral-3b × gsm8k-5 running…
+<a id="__codelineno-25-4" name="__codelineno-25-4" href="#__codelineno-25-4"></a>  ministral-3b × gsm8k-5 done reward 0.8000
+<a id="__codelineno-25-5" name="__codelineno-25-5" href="#__codelineno-25-5"></a>  ministral-8b × gsm8k-5 running…
+<a id="__codelineno-25-6" name="__codelineno-25-6" href="#__codelineno-25-6"></a>  ministral-8b × gsm8k-5 done reward 0.8000
+<a id="__codelineno-25-7" name="__codelineno-25-7" href="#__codelineno-25-7"></a>                             gsm8k-5
+<a id="__codelineno-25-8" name="__codelineno-25-8" href="#__codelineno-25-8"></a>┌──────────────┬────────┬─────────┬──────────────┬───────────────┐
+<a id="__codelineno-25-9" name="__codelineno-25-9" href="#__codelineno-25-9"></a>│ model        │ reward │    cost │ input tokens │ output tokens │
+<a id="__codelineno-25-10" name="__codelineno-25-10" href="#__codelineno-25-10"></a>├──────────────┼────────┼─────────┼──────────────┼───────────────┤
+<a id="__codelineno-25-11" name="__codelineno-25-11" href="#__codelineno-25-11"></a>│ ministral-3b │ 0.8000 │ $0.0001 │          448 │           654 │
+<a id="__codelineno-25-12" name="__codelineno-25-12" href="#__codelineno-25-12"></a>│ ministral-8b │ 0.8000 │ $0.0003 │          698 │         1,643 │
+<a id="__codelineno-25-13" name="__codelineno-25-13" href="#__codelineno-25-13"></a>└──────────────┴────────┴─────────┴──────────────┴───────────────┘
+<a id="__codelineno-25-14" name="__codelineno-25-14" href="#__codelineno-25-14"></a>Total cost: $0.0004
+</code></pre></div>
+<p><code>smoke/1</code> is the run's name: the evaluation, then its number. Every later command takes it. The address is the run's
+page on the platform. The command exits 0 when every cell gave a score, and 1 when a cell failed or the run failed or
+was cancelled.</p>
+<p>The platform must have remote runs turned on, and your key must be allowed to run evaluations (<em>Full access</em> or
+<em>run</em> is). Remote runs reach Open Arena's own platform with its next release; until then, use them on a platform
+that has them.</p>
+<h3 id="stop-following-and-follow-again">Stop following, and follow again<a class="headerlink" href="#stop-following-and-follow-again" title="Permanent link">&para;</a></h3>
+<p>Ctrl-C stops following. It never stops the run, which goes on on the platform:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>Stopped following. The run is not stopped: it goes on at http://localhost:3001/evaluations/smoke/1. Follow it again with `openarena runs follow smoke/1`, or open that page; running `evaluations run` again would start another run.
+</code></pre></div>
+<p>It exits 130. Pick the run up again from any terminal signed in to the same platform:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a>openarena<span class="w"> </span>runs<span class="w"> </span>follow<span class="w"> </span>smoke/1
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a>Following smoke/1 at http://localhost:3001/evaluations/smoke/1. Ctrl-C stops following, not the run.
+<a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a>  ministral-3b × gsm8k-5 done reward 0.8000
+<a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a>  ministral-8b × gsm8k-5 done reward 0.8000
+</code></pre></div>
+<p>The cells already done print at once; a finished run prints its tables too. Do not run <code>evaluations run</code> again to
+see a run: that starts a new one.</p>
+<h3 id="when-the-connection-drops">When the connection drops<a class="headerlink" href="#when-the-connection-drops" title="Permanent link">&para;</a></h3>
+<p>A run outlives your connection. When the platform stops answering while you follow (a redeploy, a network blip), the
+command says so and keeps trying for about five minutes:</p>
+<table>
+<thead>
+<tr>
+<th>it prints</th>
+<th>it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Connection to the platform lost (...), trying again (1/16). The run goes on there.</code></td>
+<td>the platform did not answer; it waits 3 s, growing to 30 s, between tries</td>
+</tr>
+<tr>
+<td><code>Still no answer, trying again (2/16).</code></td>
+<td>one more try failed</td>
+</tr>
+<tr>
+<td><code>Connection to the platform is back.</code></td>
+<td>it is following again; nothing was lost</td>
+</tr>
+<tr>
+<td><code>... Gave up after about 5 minutes. The run goes on there. Follow it again with ...</code></td>
+<td>it stopped following. Run <code>openarena runs follow smoke/1</code> once the platform is back</td>
+</tr>
+</tbody>
+</table>
+<p>If the request that starts a run got no answer, the run may or may not exist. The command says so, and tells you to
+run the same command again within 15 minutes: it asks again with the same key, so you get that run, never a second
+one. The <a href="../cli/#when-something-goes-wrong">CLI reference</a> lists every message and what to do.</p>
+<h2 id="6-read-the-results">6. Read the results<a class="headerlink" href="#6-read-the-results" title="Permanent link">&para;</a></h2>
+<h3 id="the-runs-of-a-workspace">The runs of a workspace<a class="headerlink" href="#the-runs-of-a-workspace" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a>openarena<span class="w"> </span>runs<span class="w"> </span>list
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a>┌─────────┬───────────┬───────┬────────┬─────────┬──────────────────┐
+<a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>│ run     │ status    │ cells │  score │    cost │ started          │
+<a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a>├─────────┼───────────┼───────┼────────┼─────────┼──────────────────┤
+<a id="__codelineno-30-4" name="__codelineno-30-4" href="#__codelineno-30-4"></a>│ smoke/2 │ cancelled │   0/2 │      — │       — │ 2026-12-17 11:12 │
+<a id="__codelineno-30-5" name="__codelineno-30-5" href="#__codelineno-30-5"></a>│ smoke/1 │ succeeded │   2/2 │ 0.8000 │ $0.0004 │ 2026-12-17 11:10 │
+<a id="__codelineno-30-6" name="__codelineno-30-6" href="#__codelineno-30-6"></a>└─────────┴───────────┴───────┴────────┴─────────┴──────────────────┘
+<a id="__codelineno-30-7" name="__codelineno-30-7" href="#__codelineno-30-7"></a>2 of 2 runs in workspace default. `openarena runs show NAME/N` prints one.
+</code></pre></div>
+<p>Newest first. Name an evaluation to see only its runs (<code>openarena runs list smoke</code>), and <code>--limit N</code> to see more than 20.</p>
+<h3 id="one-run">One run<a class="headerlink" href="#one-run" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a>openarena<span class="w"> </span>runs<span class="w"> </span>show<span class="w"> </span>smoke/1
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a>smoke/1 succeeded · 2/2 cells · score 0.8000 · cost $0.0004 · 2026-12-17 11:10 · 47s
+<a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a>                             gsm8k-5
+<a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a>┌──────────────┬────────┬─────────┬──────────────┬───────────────┐
+<a id="__codelineno-32-4" name="__codelineno-32-4" href="#__codelineno-32-4"></a>│ model        │ reward │    cost │ input tokens │ output tokens │
+<a id="__codelineno-32-5" name="__codelineno-32-5" href="#__codelineno-32-5"></a>├──────────────┼────────┼─────────┼──────────────┼───────────────┤
+<a id="__codelineno-32-6" name="__codelineno-32-6" href="#__codelineno-32-6"></a>│ ministral-3b │ 0.8000 │ $0.0001 │          448 │           654 │
+<a id="__codelineno-32-7" name="__codelineno-32-7" href="#__codelineno-32-7"></a>│ ministral-8b │ 0.8000 │ $0.0003 │          698 │         1,643 │
+<a id="__codelineno-32-8" name="__codelineno-32-8" href="#__codelineno-32-8"></a>└──────────────┴────────┴─────────┴──────────────┴───────────────┘
+<a id="__codelineno-32-9" name="__codelineno-32-9" href="#__codelineno-32-9"></a>Total cost: $0.0004
+</code></pre></div>
+<p><code>--json FILE</code> writes the platform's result as it was sent, for a script or a dashboard. The run's page shows the same
+run, with its spend by model and dataset, and charts:</p>
+<p><img alt="The run page of smoke #1 on the platform: Succeeded, the spend ($0.00044, 3.4K tokens, mean reward 0.800), the cost per model and dataset, and the results table of both models" src="../assets/tutorial/run-page.webp" /></p>
+<h3 id="a-leaderboard">A leaderboard<a class="headerlink" href="#a-leaderboard" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a>openarena<span class="w"> </span>leaderboards<span class="w"> </span>show<span class="w"> </span>math
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a>Math, quality only
+<a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a>Datasets: gsm8k-5
+<a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a>Shares: reward 100%
+<a id="__codelineno-34-4" name="__codelineno-34-4" href="#__codelineno-34-4"></a>┌───┬──────────────┬────────┬──────────┬──────────┐
+<a id="__codelineno-34-5" name="__codelineno-34-5" href="#__codelineno-34-5"></a>│ # │ model        │  score │ reward ↑ │ frontier │
+<a id="__codelineno-34-6" name="__codelineno-34-6" href="#__codelineno-34-6"></a>├───┼──────────────┼────────┼──────────┼──────────┤
+<a id="__codelineno-34-7" name="__codelineno-34-7" href="#__codelineno-34-7"></a>│ 1 │ ministral-3b │ 1.0000 │   0.8000 │    ★     │
+<a id="__codelineno-34-8" name="__codelineno-34-8" href="#__codelineno-34-8"></a>│ 2 │ ministral-8b │ 1.0000 │   0.8000 │    ★     │
+<a id="__codelineno-34-9" name="__codelineno-34-9" href="#__codelineno-34-9"></a>└───┴──────────────┴────────┴──────────┴──────────┘
+</code></pre></div>
+<p>It is the platform's own ranking of the saved leaderboard, as its page ranks it, so it needs no run on your machine.
+<code>↑</code> says a higher reward is better; <code>★</code> marks the models on the Pareto frontier. Models left out are listed below the
+table with why (<code>--verbose</code> lists each one).</p>
+<p><img alt="The leaderboard page &quot;Math, quality only&quot; on the platform: the score bars of both models, the podium, and the weights panel with Reward at 100%" src="../assets/tutorial/leaderboard-page.webp" /></p>
+<h3 id="cancel-a-run">Cancel a run<a class="headerlink" href="#cancel-a-run" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a>openarena<span class="w"> </span>runs<span class="w"> </span>cancel<span class="w"> </span>smoke/2
+</code></pre></div>
+<p>It asks first, saying what the run is and how far it got, since what a running run scored so far is lost. <code>--yes</code>
+skips the question, as a script must:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-36-1" name="__codelineno-36-1" href="#__codelineno-36-1"></a>Cancelled smoke/2: the platform says it is now cancelled.
+</code></pre></div>
+<p>A queued run is dropped; a running one is stopped. Cancelling needs a key allowed to manage evaluations (<em>Full
+access</em> or <em>manage</em>). A terminal that was following the run stops with an error and exits 1:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-37-1" name="__codelineno-37-1" href="#__codelineno-37-1"></a>Error: The run was cancelled on the platform: http://localhost:3001/evaluations/smoke/2
+</code></pre></div>
+<h2 id="7-keep-a-configs-folder-in-sync">7. Keep a configs folder in sync<a class="headerlink" href="#7-keep-a-configs-folder-in-sync" title="Permanent link">&para;</a></h2>
+<p><code>pull</code> and <code>push</code> keep a configs folder and a workspace the same, the way <code>git pull</code> and <code>git push</code> keep two copies of
+a repository. Edit in your editor, review the plan, then send it.</p>
+<h3 id="pull">Pull<a class="headerlink" href="#pull" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-38-1" name="__codelineno-38-1" href="#__codelineno-38-1"></a>openarena<span class="w"> </span>pull
+</code></pre></div>
+<div class="tabbed-set tabbed-alternate" data-tabs="4:3"><input checked="checked" id="__tabbed_4_1" name="__tabbed_4" type="radio" /><input id="__tabbed_4_2" name="__tabbed_4" type="radio" /><input id="__tabbed_4_3" name="__tabbed_4" type="radio" /><div class="tabbed-labels"><label for="__tabbed_4_1">macOS</label><label for="__tabbed_4_2">Linux</label><label for="__tabbed_4_3">Windows</label></div>
+<div class="tabbed-content">
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><a id="__codelineno-39-1" name="__codelineno-39-1" href="#__codelineno-39-1"></a>Wrote configs/models.yaml: 2 models
+<a id="__codelineno-39-2" name="__codelineno-39-2" href="#__codelineno-39-2"></a>Wrote configs/rewards.yaml: 1 rewards
+<a id="__codelineno-39-3" name="__codelineno-39-3" href="#__codelineno-39-3"></a>Wrote configs/datasets.yaml: 1 datasets
+<a id="__codelineno-39-4" name="__codelineno-39-4" href="#__codelineno-39-4"></a>Wrote configs/evaluations.yaml: 1 evaluations
+<a id="__codelineno-39-5" name="__codelineno-39-5" href="#__codelineno-39-5"></a>Wrote configs/leaderboards.yaml: 1 leaderboards
+<a id="__codelineno-39-6" name="__codelineno-39-6" href="#__codelineno-39-6"></a>Only the registries are pulled: environments' build folders, Harbor tasks and uploads stay on the platform.
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><a id="__codelineno-40-1" name="__codelineno-40-1" href="#__codelineno-40-1"></a>Wrote configs/models.yaml: 2 models
+<a id="__codelineno-40-2" name="__codelineno-40-2" href="#__codelineno-40-2"></a>Wrote configs/rewards.yaml: 1 rewards
+<a id="__codelineno-40-3" name="__codelineno-40-3" href="#__codelineno-40-3"></a>Wrote configs/datasets.yaml: 1 datasets
+<a id="__codelineno-40-4" name="__codelineno-40-4" href="#__codelineno-40-4"></a>Wrote configs/evaluations.yaml: 1 evaluations
+<a id="__codelineno-40-5" name="__codelineno-40-5" href="#__codelineno-40-5"></a>Wrote configs/leaderboards.yaml: 1 leaderboards
+<a id="__codelineno-40-6" name="__codelineno-40-6" href="#__codelineno-40-6"></a>Only the registries are pulled: environments' build folders, Harbor tasks and uploads stay on the platform.
+</code></pre></div>
+</div>
+<div class="tabbed-block">
+<div class="highlight"><pre><span></span><code><a id="__codelineno-41-1" name="__codelineno-41-1" href="#__codelineno-41-1"></a>Wrote configs\models.yaml: 2 models
+<a id="__codelineno-41-2" name="__codelineno-41-2" href="#__codelineno-41-2"></a>Wrote configs\rewards.yaml: 1 rewards
+<a id="__codelineno-41-3" name="__codelineno-41-3" href="#__codelineno-41-3"></a>Wrote configs\datasets.yaml: 1 datasets
+<a id="__codelineno-41-4" name="__codelineno-41-4" href="#__codelineno-41-4"></a>Wrote configs\evaluations.yaml: 1 evaluations
+<a id="__codelineno-41-5" name="__codelineno-41-5" href="#__codelineno-41-5"></a>Wrote configs\leaderboards.yaml: 1 leaderboards
+<a id="__codelineno-41-6" name="__codelineno-41-6" href="#__codelineno-41-6"></a>Only the registries are pulled: environments' build folders, Harbor tasks and uploads stay on the platform.
+</code></pre></div>
+</div>
+</div>
+</div>
+<p>It writes <code>./configs</code>, one file per registry, as <code>openarena init</code> lays them out. A key the platform holds is written
+as a <code>${NAME}</code> reference, never its value. A file you already have that differs from the platform's is left alone,
+and <code>pull</code> lists the differences and exits 1; <code>--force</code> replaces it.</p>
+<h3 id="edit">Edit<a class="headerlink" href="#edit" title="Permanent link">&para;</a></h3>
+<p>Add a model, and add it to the evaluation. In <code>configs/models.yaml</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-42-1" name="__codelineno-42-1" href="#__codelineno-42-1"></a><span class="nt">models</span><span class="p">:</span>
+<a id="__codelineno-42-2" name="__codelineno-42-2" href="#__codelineno-42-2"></a><span class="w">  </span><span class="nt">gemma-3-4b</span><span class="p">:</span>
+<a id="__codelineno-42-3" name="__codelineno-42-3" href="#__codelineno-42-3"></a><span class="w">    </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">openrouter/google/gemma-3-4b-it</span>
+<a id="__codelineno-42-4" name="__codelineno-42-4" href="#__codelineno-42-4"></a><span class="w">    </span><span class="nt">params</span><span class="p">:</span>
+<a id="__codelineno-42-5" name="__codelineno-42-5" href="#__codelineno-42-5"></a><span class="w">      </span><span class="nt">temperature</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.0</span>
+<a id="__codelineno-42-6" name="__codelineno-42-6" href="#__codelineno-42-6"></a><span class="w">      </span><span class="nt">max_tokens</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1024</span>
+<a id="__codelineno-42-7" name="__codelineno-42-7" href="#__codelineno-42-7"></a><span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Google's Gemma 3 4B, through OpenRouter.</span>
+</code></pre></div>
+<p>and <code>gemma-3-4b</code> under <code>language_models</code> in <code>configs/evaluations.yaml</code>.</p>
+<h3 id="look-at-the-plan">Look at the plan<a class="headerlink" href="#look-at-the-plan" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-43-1" name="__codelineno-43-1" href="#__codelineno-43-1"></a>openarena<span class="w"> </span>push<span class="w"> </span>--dry-run
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-44-1" name="__codelineno-44-1" href="#__codelineno-44-1"></a>Reward types and dataset providers are checked by the platform, not here.
+<a id="__codelineno-44-2" name="__codelineno-44-2" href="#__codelineno-44-2"></a>Pushing 5 registries of configs to workspace default of http://localhost:3001.
+<a id="__codelineno-44-3" name="__codelineno-44-3" href="#__codelineno-44-3"></a>                            push plan
+<a id="__codelineno-44-4" name="__codelineno-44-4" href="#__codelineno-44-4"></a>┌──────────────┬─────┬────────┬───────────┬──────────────────────┐
+<a id="__codelineno-44-5" name="__codelineno-44-5" href="#__codelineno-44-5"></a>│ registry     │ add │ change │ unchanged │ only on the platform │
+<a id="__codelineno-44-6" name="__codelineno-44-6" href="#__codelineno-44-6"></a>├──────────────┼─────┼────────┼───────────┼──────────────────────┤
+<a id="__codelineno-44-7" name="__codelineno-44-7" href="#__codelineno-44-7"></a>│ models       │   1 │      0 │         2 │                    0 │
+<a id="__codelineno-44-8" name="__codelineno-44-8" href="#__codelineno-44-8"></a>│ rewards      │   0 │      0 │         1 │                    0 │
+<a id="__codelineno-44-9" name="__codelineno-44-9" href="#__codelineno-44-9"></a>│ datasets     │   0 │      0 │         1 │                    0 │
+<a id="__codelineno-44-10" name="__codelineno-44-10" href="#__codelineno-44-10"></a>│ evaluations  │   0 │      1 │         0 │                    0 │
+<a id="__codelineno-44-11" name="__codelineno-44-11" href="#__codelineno-44-11"></a>│ leaderboards │   0 │      0 │         1 │                    0 │
+<a id="__codelineno-44-12" name="__codelineno-44-12" href="#__codelineno-44-12"></a>└──────────────┴─────┴────────┴───────────┴──────────────────────┘
+<a id="__codelineno-44-13" name="__codelineno-44-13" href="#__codelineno-44-13"></a>  + models.gemma-3-4b
+<a id="__codelineno-44-14" name="__codelineno-44-14" href="#__codelineno-44-14"></a>  ~ evaluations.smoke: language_models
+<a id="__codelineno-44-15" name="__codelineno-44-15" href="#__codelineno-44-15"></a>Dry run: 2 change(s) would be made, and none was.
+</code></pre></div>
+<p><code>+</code> is an entry to add, <code>~</code> one to change (with the fields that differ), <code>-</code> one to delete. Nothing changed yet.</p>
+<p>Before the plan, <code>push</code> checks your files as <code>openarena check</code> does, except for the reward types and the dataset
+providers' settings: the platform checks those when they arrive, and the first line says so.</p>
+<h3 id="push">Push<a class="headerlink" href="#push" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-45-1" name="__codelineno-45-1" href="#__codelineno-45-1"></a>openarena<span class="w"> </span>push
+</code></pre></div>
+<p>It prints the same plan, then asks <code>Apply 2 change(s) to workspace default of ...?</code>. Answer <code>y</code>. With <code>--yes</code> it does
+not ask:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-46-1" name="__codelineno-46-1" href="#__codelineno-46-1"></a>  + models.gemma-3-4b
+<a id="__codelineno-46-2" name="__codelineno-46-2" href="#__codelineno-46-2"></a>  ~ evaluations.smoke: language_models
+<a id="__codelineno-46-3" name="__codelineno-46-3" href="#__codelineno-46-3"></a>  ✓ add models.gemma-3-4b
+<a id="__codelineno-46-4" name="__codelineno-46-4" href="#__codelineno-46-4"></a>  ✓ change evaluations.smoke
+<a id="__codelineno-46-5" name="__codelineno-46-5" href="#__codelineno-46-5"></a>Pushed to workspace default: 1 added, 1 changed, 0 deleted.
+</code></pre></div>
+<ul>
+<li><strong>Nothing is deleted by default.</strong> An entry the platform has and your files do not stays, and the plan counts it
+  under <em>only on the platform</em>. Add <code>--prune</code> to delete those too: they are listed in the plan as <code>-</code> lines first.</li>
+<li><strong>What you may push is what you may write in the web app.</strong> A refusal names the entry and the permission it needs;
+  the other registries still go.</li>
+<li><strong>A key written out in a file is refused</strong>, and nothing is pushed. Write <code>${NAME}</code> instead, and set the key on the
+  entry's page in the web app.</li>
+</ul>
+<p>The <a href="../cli/#pulling-and-pushing-registries">CLI reference</a> has the rules in full.</p>
+<h2 id="8-your-keys-and-signing-out">8. Your keys, and signing out<a class="headerlink" href="#8-your-keys-and-signing-out" title="Permanent link">&para;</a></h2>
+<p>Every sign-in made a key. List yours:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-47-1" name="__codelineno-47-1" href="#__codelineno-47-1"></a>openarena<span class="w"> </span>keys<span class="w"> </span>list
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-48-1" name="__codelineno-48-1" href="#__codelineno-48-1"></a>   ID            NAME                 SCOPE  CREATED     EXPIRES     LAST USED
+<a id="__codelineno-48-2" name="__codelineno-48-2" href="#__codelineno-48-2"></a>   766d083cc205  nightly CI           full   2026-12-17  2027-03-17  never
+<a id="__codelineno-48-3" name="__codelineno-48-3" href="#__codelineno-48-3"></a>*  f58ad1d060f6  openarena on         full   2026-12-17  2027-01-16  2026-12-17
+<a id="__codelineno-48-4" name="__codelineno-48-4" href="#__codelineno-48-4"></a>                 my-laptop (terminal
+<a id="__codelineno-48-5" name="__codelineno-48-5" href="#__codelineno-48-5"></a>                 sign-in,
+<a id="__codelineno-48-6" name="__codelineno-48-6" href="#__codelineno-48-6"></a>                 2026-12-17)
+</code></pre></div>
+<p><code>*</code> marks the one this terminal uses. Secrets are never shown. Revoke one you no longer need by its ID; it is refused
+from the next request on:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-49-1" name="__codelineno-49-1" href="#__codelineno-49-1"></a>openarena<span class="w"> </span>keys<span class="w"> </span>revoke<span class="w"> </span>766d083cc205
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-50-1" name="__codelineno-50-1" href="#__codelineno-50-1"></a>Revoked the API key 766d083cc205.
+</code></pre></div>
+<p><code>keys revoke</code> refuses the key this terminal uses. To end this terminal's sign-in, sign out: it revokes the key on the
+platform, then deletes it from the keyring and the file.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-51-1" name="__codelineno-51-1" href="#__codelineno-51-1"></a>openarena<span class="w"> </span><span class="nb">logout</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-52-1" name="__codelineno-52-1" href="#__codelineno-52-1"></a>Signed out.
+</code></pre></div>
+<p>You can also revoke any key from the platform: open your <strong>Profile</strong>, then <strong>API keys</strong>, and press the bin icon on
+its row. A terminal whose key you revoked there is refused, and <code>openarena login</code> signs it in again.</p>
+<p><img alt="The API keys section of the Profile page: a form to make a key (name, 90 days, Full access) and the key &quot;openarena on my-laptop&quot;, Full access, with when it was made, used, and when it expires, and a bin icon to revoke it" src="../assets/tutorial/profile-api-keys.webp" /></p>
+<p>A key made on the Profile page lasts 90 days unless you choose otherwise; one made by <code>openarena login</code> lasts 30.
+Signing in again on the same platform revokes the key it replaces.</p>
+<h2 id="where-next">Where next<a class="headerlink" href="#where-next" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="../cli/">CLI reference</a>: every command, option and exit code.</li>
+<li><a href="../guides/evaluations/">Running evaluations</a> and <a href="../guides/leaderboards/">Leaderboards</a>: what the YAML of an
+  evaluation and a leaderboard holds.</li>
+<li><a href="../guides/results/">Reading results</a>: what the numbers in a result mean.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../coding-agents/" class="md-footer__link md-footer__link--prev" aria-label="Previous: With a coding agent">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                With a coding agent
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../cli/" class="md-footer__link md-footer__link--next" aria-label="Next: CLI reference">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                CLI reference
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["content.code.copy","content.tabs.link","navigation.sections","navigation.top","navigation.footer","search.highlight"],"redirect":null,"search":"../assets/javascripts/workers/search.c47bb847.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a2388154.min.js"></script>
+      
+    
+  </body>
+</html>
