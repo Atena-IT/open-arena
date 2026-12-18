@@ -6,7 +6,13 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-18
+
+The platform commands of the CLI (sign in, `pull` and `push`, `runs`, `--remote`), `CliAdapter`, and an audit of the
+engine. **`uv tool install open-arena` of 1.0.0 cannot run an evaluation** (`No module named 'six'`); this version can.
+**A configuration that ran on 1.0.0 can be refused by this version, have its cells run again, or score differently**: see
+the lines marked **Stricter**, **Runs again** and **Scores change** under *Changed*, and run `openarena check` before the
+first run.
 
 ### Added
 
@@ -47,9 +53,27 @@ change the configuration or the API.
   lists the organisation's, marking the one in use, and `whoami` says which one commands will use. A run in another
   workspace says so beside its address and in the command that follows it again, the remembered request key is per
   workspace, and a workspace the platform does not have is said in one sentence naming `openarena workspaces`.
+- `openarena keys list` shows the API keys you made on the platform (id, name, scope, dates; `*` marks the one this
+  terminal uses, `--json` prints the platform's list) and `openarena keys revoke ID` revokes one, never the saved key,
+  which `openarena logout` revokes and forgets. No secret is printed ([#221](https://github.com/Atena-IT/open-arena/pull/221)).
+- `openarena login --scope read|run|manage|full` asks what the API key may do (default `full`, no limit of its own); the
+  person who approves in the browser decides, and `whoami` and `keys list` say what a key is limited to. A platform
+  before scopes ignores the request and the CLI says nothing about a limit ([#223](https://github.com/Atena-IT/open-arena/pull/223), [#225](https://github.com/Atena-IT/open-arena/pull/225)).
+- A mistyped `OPENARENA_API_KEY` is caught before any call: a 68-character key whose last six characters (the checksum of
+  the platform's key format) do not match is refused as a typo or a cut-off paste. A key made before the checksum is
+  left to the platform ([#220](https://github.com/Atena-IT/open-arena/pull/220)).
+- `openarena.harbor_cli_adapter.CliAdapter` runs a command-line harness that Harbor does not ship as a Harbor agent, from a
+  short spec and a parser, through `harbor.agent: module:Class` ([#218](https://github.com/Atena-IT/open-arena/pull/218)). `openarena.rewards.REWARD_TYPES` is the public
+  name of the reward registry (`_REWARD_TYPES` stays as an alias), and a test fails if a name the Open Arena platform imports
+  from the engine goes missing ([#239](https://github.com/Atena-IT/open-arena/pull/239)).
+- A **Platform tutorial** page in the docs, from a fresh terminal to a run on a platform and back, with a tab per
+  operating system ([#245](https://github.com/Atena-IT/open-arena/pull/245)).
 
 ### Fixed
 
+- A clean install with uv (`uv tool install open-arena`, or any uv install) can run `openarena evaluations run`: it no
+  longer stops with `No module named 'six'`, which 1.0.0 does (`six` is a declared dependency now; pip got it by luck).
+  The wheel and the sdist carry the `LICENSE` file, and the package metadata names it ([#252](https://github.com/Atena-IT/open-arena/pull/252)).
 - `openarena push` no longer ends in `ModuleNotFoundError: No module named 'resource'` on Windows. `push` no longer
   loads the engine's framework (and mlflow, with its hint line) for its pre-flight check, about a minute: it leaves
   the reward types and the dataset providers' settings to the platform and says so in one line. `openarena check`
@@ -73,9 +97,76 @@ change the configuration or the API.
 - A `harbor` dataset over rows that names no `input_schema` reads each row as `{question}`, and no `output_schema` its
   target as `{answer}`, as the embedding datasets read theirs. It was read as chat messages, which refused every row
   (`question: Extra inputs are not permitted`) and failed every trial before any sandbox started.
+- `openarena logout` can sign out an admin: it ends the key through the platform's `DELETE /auth/tokens/self`, which asks
+  for no permission, and `--force` forgets the saved sign-in even when the platform refused to revoke it ([#214](https://github.com/Atena-IT/open-arena/pull/214)).
+- A failed cell is a FAILED MLflow run, the last one of a sweep too, and the run logs the batch size the cell used, not the
+  framework's 32 (a Harbor cell, one batch, logs none) ([#212](https://github.com/Atena-IT/open-arena/pull/212)).
+- A Harbor trial asks its MCP servers from inside the sandbox before the agent starts, and a dead one fails the cell,
+  naming it and why ([#213](https://github.com/Atena-IT/open-arena/pull/213)).
+- A `folder` dataset's local image and audio files are read into the message by `as_image` and `as_audio`, at most 20 MB
+  each (a larger file is refused, saying so), from the path that was checked; a sample shows such a file as its kind and
+  size. They were refused at send time by synalinks' media-root rule. No folder is allowed process-wide, so one dataset's
+  rows cannot read another's ([#244](https://github.com/Atena-IT/open-arena/pull/244)).
+- A finished sweep no longer crashes before it writes `result.json` when a cached cell has no `language_model` value
+  ([#231](https://github.com/Atena-IT/open-arena/pull/231)). A saved state that holds a trial of another search space no longer fails with `KeyError: 'language_model'`
+  nor leaves a model without a cell, and adding a model to an evaluation that already ran no longer fails the next runs with
+  `'<model>' is not in list` ([#240](https://github.com/Atena-IT/open-arena/pull/240)).
+- Removing a model from an evaluation whose cell had failed no longer fails every later run with `'<model>' is not in list`;
+  a model added in place of a removed one is no longer left without a value or a status, and a model removed and listed
+  again keeps its score ([#248](https://github.com/Atena-IT/open-arena/pull/248)).
+- Resuming a Harbor cell whose dataset has `repeat` above 1 no longer runs again the rows that already answered ([#234](https://github.com/Atena-IT/open-arena/pull/234)).
+- Secrets are masked in every error text: a trace span's status message, the errors a Harbor trial records, logs and
+  reports ([#235](https://github.com/Atena-IT/open-arena/pull/235)), and a model's, an A2A agent's or an MCP server's error in a cell's failure, the `dataset_end` event,
+  the result, `trial.json` or an A2A warning ([#247](https://github.com/Atena-IT/open-arena/pull/247)).
+- A sweep puts the framework's default language model, default embedding model and seed back when it ends, and
+  `tempfile.tempdir` is set once per process by Harbor, not on every run ([#241](https://github.com/Atena-IT/open-arena/pull/241)).
+- A CSV, JSON or JSONL file saved with a UTF-8 byte order mark (as Excel does) is read correctly by the `local` provider,
+  and Unity Catalog tables stored as CSV, JSON or ORC are read in their own format instead of as Parquet; an Avro table
+  is refused with a message naming the table and the format ([#238](https://github.com/Atena-IT/open-arena/pull/238)).
+- Azure's OpenAI retirement dates are read by the table's column header, so a changed layout gives no date instead of a
+  wrong one; the schedule is downloaded from Microsoft's docs page (the GitHub file it read no longer exists), and
+  `scripts/refresh_azure_schedule.py` regenerates the copy the package ships, refreshed to December 2026 ([#243](https://github.com/Atena-IT/open-arena/pull/243)).
+- `openarena check` keeps the "how to fix" hint of the errors it finds when it validates an evaluation whole, and a key that
+  is not text (`1:`, a date) gets a quoted rename suggestion (`"1":`), which YAML reads as text ([#237](https://github.com/Atena-IT/open-arena/pull/237)).
+- A YAML merge key (`<<: *base`) in a registry file is read like standard YAML, and a key written twice in one mapping is
+  still refused. A registry file that does not read (a key written twice, a syntax error) is one message with its file,
+  line and fix on every command, no longer a Python traceback on a run ([#253](https://github.com/Atena-IT/open-arena/pull/253)).
+- `openarena leaderboards run` names a model left out because its cell failed (`Not ranked <model>: failed on
+  <dataset>`, also in the `--json` file) ([#253](https://github.com/Atena-IT/open-arena/pull/253)).
+- The rewards guide says what `answer_accuracy` compares in a text (case, ASCII punctuation, word order, repeated words and
+  `a`, `an`, `the`, `of`, `is` do not count; typographic quotes, dashes and the ellipsis character do), and no longer says a
+  one-word text scores like `exact_match`. The guides say that `accuracy`, `f1_score`, `precision` and `recall` count
+  over all rows together, so they can differ from the mean of per-row scores, and that `f1_score`, `precision` and
+  `recall` count repeated words ([#251](https://github.com/Atena-IT/open-arena/pull/251)).
 
 ### Changed
 
+- **Scores change:** `answer_accuracy` keeps the point between two digits in a text it grades: `4.2` vs `42` and `3.14`
+  vs `314` score 0.0 where they scored 1.0. Separators now matter: a comma between digits is still dropped (`4,2` = `42`,
+  `1,000` = `1000`), but a number, date or time written with points must use the same separator on both sides. `4,2` vs
+  `4.2`, `1.000` vs `1000` or `1,000`, `1.000,5` vs `1000.5`, `12.05.2026` vs `12/05/2026`, and `10.30` vs `10:30` now
+  score 0.0 (they scored 1.0), and `alle 10.30` vs `alle 10:30` 0.3333. A JSON float inside a list or an object graded
+  as text is read as text and changes too (`[4.2, 1.5]` vs `[42, 15]` 1.0 to 0.0); only a top-level number field,
+  compared exactly, is untouched. A few scores rise (`4.2 42 x` vs `4.2 42 y`, 0.3333 to 0.5). Type a number as a number
+  in the `output_schema`. To rescore finished cells after upgrading, run with `--no-cache`: the engine's version is not
+  in a cell's hash, so a cached cell keeps its old score, and adding a model to an existing state directory ranks a cell
+  scored the new way against cached cells scored the old way ([#251](https://github.com/Atena-IT/open-arena/pull/251)).
+- **Stricter:** `openarena check` and the run refuse an evaluation that lists the same model or the same dataset twice
+  (a repeat is a cell run, and paid for, twice), and `openarena check` refuses a name longer than 128 characters. Remove
+  the repeat or shorten the name ([#237](https://github.com/Atena-IT/open-arena/pull/237)).
+- **Stricter:** a Harbor tasks `path:` that leaves the run folder (`..`, `../tasks`) or names the run's own state
+  (`harbor`, `environments`, a dataset's name) is refused with a message, where it deleted folders there; and an
+  evaluation key that is not a valid name (`..`, `../x`) is refused, where it wrote and deleted folders outside the state
+  folder ([#230](https://github.com/Atena-IT/open-arena/pull/230), [#236](https://github.com/Atena-IT/open-arena/pull/236)).
+- **Stricter:** `as_image` and `as_audio` read a local file only from inside a `folder` dataset's folder: an absolute path,
+  a `file:` URL or `../` from a dataset row that leaves it is refused, where it was sent to the model provider
+  ([#233](https://github.com/Atena-IT/open-arena/pull/233)).
+- **Stricter:** a Harbor environment with MCP servers is refused, at `check` and at build, for the agents that have no MCP
+  client (`terminus-2`, `mini-swe-agent`, `swe-agent`), which could not use them ([#213](https://github.com/Atena-IT/open-arena/pull/213)).
+- **Stricter:** an image or audio file over 20 MB is refused by `as_image` and `as_audio` (the message says how large it
+  is); a `folder` dataset's smaller local files are now read into the message (see *Fixed*) ([#244](https://github.com/Atena-IT/open-arena/pull/244)).
+- **Runs again:** a finished cell is no longer served from the cache after its model, dataset or reward config changed: it
+  runs again (and costs again), and the run says why. State from before this version is reused as it was ([#246](https://github.com/Atena-IT/open-arena/pull/246)).
 - `openarena login` signs in to the hosted platform, `https://atena-open-arena.com`, when it is given neither `--url`
   nor `OPENARENA_URL`: it no longer reuses the address of the last sign-in or asks for one. Another platform is
   `openarena login --url https://staging.atena-openarena.com`. The other commands still use the saved sign-in. Signing in to a different platform replaces the saved sign-in
@@ -184,10 +275,6 @@ Everything merged after 0.2.0 ([#97](https://github.com/Atena-IT/open-arena/pull
 - Harbor:
   - a sandbox provider is installed only when its SDK imports ([#128](https://github.com/Atena-IT/open-arena/pull/128));
   - a trial whose model never answered fails ([#150](https://github.com/Atena-IT/open-arena/pull/150));
-  - a trial asks its MCP servers from inside the sandbox before the agent starts, and a dead one fails the cell, naming it
-    and why ([#213](https://github.com/Atena-IT/open-arena/pull/213));
-  - an environment with MCP servers is refused for the agents that have no MCP client (`terminus-2`, `mini-swe-agent`,
-    `swe-agent`), at `check` and at build ([#213](https://github.com/Atena-IT/open-arena/pull/213)).
   - a timed-out Terminus 2 trial that spent tokens is scored ([#151](https://github.com/Atena-IT/open-arena/pull/151));
   - a resumed cell keeps its answered trials and records the cut ones ([#199](https://github.com/Atena-IT/open-arena/pull/199));
   - a trial the backend is killed under keeps the spend of the calls it made
@@ -197,8 +284,6 @@ Everything merged after 0.2.0 ([#97](https://github.com/Atena-IT/open-arena/pull
   ([#163](https://github.com/Atena-IT/open-arena/pull/163), [#165](https://github.com/Atena-IT/open-arena/pull/165), [#166](https://github.com/Atena-IT/open-arena/pull/166), [#173](https://github.com/Atena-IT/open-arena/pull/173), [#186](https://github.com/Atena-IT/open-arena/pull/186)), Goose ([#158](https://github.com/Atena-IT/open-arena/pull/158), [#174](https://github.com/Atena-IT/open-arena/pull/174)), Cline ([#158](https://github.com/Atena-IT/open-arena/pull/158)), Terminus 2
   ([#146](https://github.com/Atena-IT/open-arena/pull/146), [#148](https://github.com/Atena-IT/open-arena/pull/148)), OpenCode ([#179](https://github.com/Atena-IT/open-arena/pull/179)), ACP agents ([#182](https://github.com/Atena-IT/open-arena/pull/182)) and OpenHands, which gets
   at least 2 GiB of memory ([#183](https://github.com/Atena-IT/open-arena/pull/183)).
-- A failed cell is a FAILED MLflow run, the last one of a sweep too, and the run logs the batch size the
-  cell used, not the framework's 32 (a Harbor cell, one batch, logs none) ([#212](https://github.com/Atena-IT/open-arena/pull/212)).
 
 ## [0.2.0] - 2026-10-27
 
@@ -255,7 +340,7 @@ The first tagged version.
   ([#19](https://github.com/Atena-IT/open-arena/pull/19)).
 - The `forge_gpt54` verifier reproduction benchmark ([#14](https://github.com/Atena-IT/open-arena/pull/14)).
 
-[Unreleased]: https://github.com/Atena-IT/open-arena/compare/v1.0.0...HEAD
+[1.1.0]: https://github.com/Atena-IT/open-arena/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Atena-IT/open-arena/compare/8e40fea...v1.0.0
 [0.2.0]: https://github.com/Atena-IT/open-arena/compare/v0.1.0...8e40fea
 [0.1.0]: https://github.com/Atena-IT/open-arena/releases/tag/v0.1.0
