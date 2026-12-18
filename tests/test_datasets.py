@@ -507,6 +507,9 @@ def test_a_parquet_file_streams_its_rows_and_knows_its_length_from_its_metadata(
     assert list(ds._iter_rows()) == ROWS
     assert len(ds) == 2 and ds.check() == 3
     assert len(LocalDataset(tmp_path / "rows.parquet", batch_size=2, limit=1, **TEMPLATES)) == 1
+    over = LocalDataset(tmp_path / "rows.parquet", batch_size=2, limit=9, **TEMPLATES)
+    over._iter_rows = None  # a limit over the rows is capped from the footer: no row is decoded to count them
+    assert len(over) == 2
 
 
 def test_the_format_is_read_off_the_extension_unless_given(tmp_path):
@@ -527,6 +530,18 @@ def test_a_jsonl_row_count_follows_the_file(tmp_path):
     path.write_text("\n".join(json.dumps(r) for r in ROWS) + "\n")
     assert len(ds) == 3  # recounted: the file changed
     assert len(LocalDataset(path, limit=2, **TEMPLATES)) == 2
+    assert len(LocalDataset(path, limit=5, **TEMPLATES)) == 3  # a limit over the rows counts the rows
+    limited = LocalDataset(path, limit=5, **TEMPLATES)
+    reads, rows = [], limited._iter_rows
+
+    def counted_rows():
+        reads.append(1)
+        yield from rows()
+
+    limited._iter_rows = counted_rows
+    assert len(limited) == len(limited) == 3 and len(reads) == 1  # counted once per version of the file
+    path.write_text("")
+    assert len(limited) == 0 and len(reads) == 2  # an empty file is no batch, whatever its limit (ABC-375)
 
 
 # -- folders ---------------------------------------------------------------------
@@ -552,6 +567,7 @@ def test_each_file_is_a_row_in_name_order_with_its_fields_or_its_text(tmp_path):
     assert rows[1]["question"] == "B?" and rows[2]["text"] == "plain text"
     assert rows[3]["record"] == [1, 2]  # parsed, not a mapping: exposed whole
     assert len(ds) == 4 and len(FolderDataset(root, limit=2, input_template="{}")) == 2
+    assert len(FolderDataset(root, limit=9, input_template="{}")) == 4  # a limit over the files counts the files
 
 
 def test_a_pattern_and_recursion_pick_the_files_and_the_path_is_relative_posix(tmp_path):
