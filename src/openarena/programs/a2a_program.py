@@ -32,6 +32,7 @@ import synalinks
 from synalinks.src.backend import JsonDataModel, SymbolicDataModel
 from synalinks.src.modules.module import Module
 
+from openarena import masking
 from openarena.programs.utils import safe_name
 
 # What an inputs-only dataset gets back: the agent's text as one chat message.
@@ -185,7 +186,7 @@ class A2aAgent(Module):
             return JsonDataModel(json=self._shape(text), schema=self.schema, name=self.name)
         except Exception as e:  # noqa: BLE001 - said, then scored as no answer
             self.last_failure = f"no answer within {self.timeout_sec:g}s" if isinstance(e, TimeoutError) else str(e) or type(e).__name__
-            warnings.warn(f"A2A agent {self.url}: {self.last_failure}")
+            warnings.warn(masking.mask(f"A2A agent {self.url}: {self.last_failure}", masking.secrets_of()))  # a URL may carry a token
             return None
 
     async def close(self) -> None:
