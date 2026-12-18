@@ -27,12 +27,14 @@ import copy
 import functools
 import hashlib
 import inspect
+import ipaddress
 import json
 import os
 import sys
 import threading
 import traceback
 import urllib.parse
+import urllib.request
 import warnings
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -337,6 +339,15 @@ OLLAMA_DEFAULT_BASE = "http://localhost:11434"
 OLLAMA_CONNECT_S = 3.0
 
 
+def _loopback(host: str | None) -> bool:
+    if host is None or host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 async def ollama_down(model_id: str) -> str | None:
     """Why an `ollama/` (or `ollama_chat/`) model cannot be called, when no Ollama answers at its address; else None.
 
@@ -348,6 +359,10 @@ async def ollama_down(model_id: str) -> str | None:
         return None
     base = os.environ.get("OLLAMA_API_BASE") or OLLAMA_DEFAULT_BASE
     url = urllib.parse.urlsplit(base if "://" in base else f"http://{base}")
+    # Through a proxy, litellm's calls reach hosts this connection may not: another machine's Ollama is not asked then.
+    # A proxy cannot reach this machine's own Ollama, so a local address is always asked.
+    if not _loopback(url.hostname) and url.scheme in urllib.request.getproxies() and not urllib.request.proxy_bypass(url.hostname or ""):
+        return None
     try:
         port = url.port or (443 if url.scheme == "https" else 80)
         _, writer = await asyncio.wait_for(asyncio.open_connection(url.hostname, port), OLLAMA_CONNECT_S)
