@@ -5,7 +5,8 @@ The `open-arena` package is published by one workflow,
 trust that workflow in this repository, so no token is stored anywhere. It
 runs the telemetry guard (`tests/test_telemetry.py`: no usage event without
 its opt-out and the README's notice), builds the sdist and the wheel, checks
-them, publishes them, and then installs
+them, installs the built wheel and runs it on Linux and macOS with Python 3.12, 3.13 and 3.14 (six jobs; if one fails,
+nothing is published), publishes them, and then installs
 the exact version it published on a fresh runner, runs `openarena --help`, and
 checks the workspace `openarena init` writes.
 
