@@ -106,3 +106,19 @@ def test_no_prediction_scores_zero_and_the_reward_round_trips_through_its_config
     assert AnswerAccuracy.from_config(r.get_config()).get_config() == r.get_config()
     assert bounded(float("nan")) == 0.0 and bounded(1.5) == 1.0 and bounded(-0.1) == 0.0
     assert scalar(None) == 0.0 and scalar([1.0, 0.0]) == 0.5 and scalar([]) == 0.0 and scalar(0.25) == 0.25
+
+
+@pytest.mark.parametrize(
+    ("target", "answer", "score"),
+    [
+        ("4.2", "42", 0.0),  # a point between two digits is part of the number
+        ("3.14", "314", 0.0),
+        ("4.2", "4.2", 1.0),
+        ("pi is 3.14", "pi is 3.14.", 1.0),  # a full stop after the number is still punctuation
+        ("It is raining.", "It is raining", 1.0),  # so is one that ends a sentence
+        ("1000", "1,000", 1.0),  # a comma is punctuation: today's score, not written in the docs
+        ("3.0", "3", 0.0),  # "3.0" is one token "3.0", not the number 3
+    ],
+)
+def test_a_point_between_digits_is_part_of_the_number(target, answer, score):
+    assert _score(AnswerAccuracy(), {"answer": target}, {"answer": answer}) == pytest.approx(score, abs=1e-6)

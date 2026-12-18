@@ -32,11 +32,17 @@ scoring shares no state.
 from __future__ import annotations
 
 import math
+import re
 
 import synalinks
 from synalinks.src.backend import JsonDataModel
 from synalinks.src.backend.common.json_utils import in_mask_json, out_mask_json
 from synalinks.src.rewards.reward import Reward
+
+# The framework's text normalisation deletes every punctuation mark, so "4.2" would read as "42".
+# A point between two digits is swapped for this character, which it keeps, before the text is graded.
+DECIMAL_POINT = re.compile(r"(?<=\d)\.(?=\d)")
+KEPT_POINT = "\u2024"  # ONE DOT LEADER: not in `string.punctuation`
 
 # The grader of each kind of field; `numeric` is exact equality, which no token metric gives.
 GRADERS = {
@@ -65,6 +71,15 @@ def declared_type(declared: dict) -> str | None:
         kinds = {k for k in kind if k != "null"}
         return kinds.pop() if len(kinds) == 1 and isinstance(next(iter(kinds)), str) else None
     return kind if isinstance(kind, str) else None
+
+
+def keep_decimal_points(value):
+    """`value` with the point of every number kept through the text normalisation; strings and floats are read as text, the rest is left as it is."""
+    if isinstance(value, dict):
+        return {key: keep_decimal_points(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [keep_decimal_points(item) for item in value]
+    return DECIMAL_POINT.sub(KEPT_POINT, str(value)) if isinstance(value, (str, float)) else value
 
 
 def bounded(score: float) -> float:
@@ -140,7 +155,8 @@ class AnswerAccuracy(Reward):
         shape = {"type": "object", "properties": {name: declared.get(name) or {} for name in names}}
 
         def only(data):
-            return JsonDataModel(schema=shape, json={name: data[name] for name in names if name in data})
+            chosen = {name: data[name] for name in names if name in data}
+            return JsonDataModel(schema=shape, json=keep_decimal_points(chosen) if kind == "text" else chosen)
 
         grader = GRADERS[kind](in_mask=[], average="macro")
         return scalar(await grader(only(target), only(answer)))
