@@ -207,7 +207,9 @@ hallucination score) is better low; leaderboards account for it.
 
 A dataset's or the evaluation's `metrics:` adds columns
 ([Datasets](datasets.md#extra-metrics)). A catalog reward used as a metric is
-averaged over the rows like `reward`. Cost, tokens and latency are metrics too,
+averaged over the rows like `reward`; a plain metric (`accuracy`, `f1_score`,
+`precision`, `recall`) is one count over all the rows together, so it can
+differ from such a mean. Cost, tokens and latency are metrics too,
 counted on the model calls of the program under test. A column is in
 `result.json` only when it is listed:
 
