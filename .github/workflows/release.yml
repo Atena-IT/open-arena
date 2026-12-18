@@ -102,6 +102,7 @@ jobs:
         run: |
           openarena --help
           python -c "import openarena"
+          python -c "import openarena.evaluate"
           installed=$(python -c "import importlib.metadata; print(importlib.metadata.version('open-arena'))")
           echo "installed open-arena $installed"
           test "$installed" = "$VERSION"
@@ -203,6 +204,7 @@ jobs:
         run: |
           openarena --help
           python -c "import openarena"
+          python -c "import openarena.evaluate"
           installed=$(python -c "import importlib.metadata; print(importlib.metadata.version('open-arena'))")
           echo "installed open-arena $installed"
           test "$installed" = "$VERSION"
