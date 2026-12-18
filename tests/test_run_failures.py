@@ -111,6 +111,9 @@ def test_only_an_ollama_model_whose_server_does_not_answer_is_said_down(monkeypa
         server.listen()
         monkeypatch.setenv("OLLAMA_API_BASE", f"127.0.0.1:{server.getsockname()[1]}")  # no scheme, as some write it
         assert asyncio.run(ollama_down("ollama/llama3.2")) is None
+    # A base that is no URL is said, as the cell's reason: it does not raise out of the sweep.
+    monkeypatch.setenv("OLLAMA_API_BASE", "http://[::1")
+    assert "OLLAMA_API_BASE is not a valid URL (http://[::1)" in asyncio.run(ollama_down("ollama/llama3.2"))
     # Behind a proxy another machine's Ollama is left to the calls, which go through it; this machine's is still asked.
     for name in ("NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)

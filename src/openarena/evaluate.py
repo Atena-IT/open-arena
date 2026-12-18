@@ -358,14 +358,17 @@ async def ollama_down(model_id: str) -> str | None:
     if provider not in ("ollama", "ollama_chat") or not name:
         return None
     base = os.environ.get("OLLAMA_API_BASE") or OLLAMA_DEFAULT_BASE
-    url = urllib.parse.urlsplit(base if "://" in base else f"http://{base}")
+    try:  # a base that is no URL (`http://[::1`) fails this cell, not the whole sweep
+        url = urllib.parse.urlsplit(base if "://" in base else f"http://{base}")
+        port = url.port or (443 if url.scheme == "https" else 80)
+    except ValueError:
+        return f"OLLAMA_API_BASE is not a valid URL ({base}): set it to Ollama's address, e.g. {OLLAMA_DEFAULT_BASE}."
     # Through a proxy, litellm's calls reach hosts this connection may not: another machine's Ollama is not asked then.
     # A proxy cannot reach this machine's own Ollama, so a local address is always asked.
     proxies = urllib.request.getproxies()
     if not _loopback(url.hostname) and (url.scheme in proxies or "all" in proxies) and not urllib.request.proxy_bypass(url.hostname or ""):
         return None
     try:
-        port = url.port or (443 if url.scheme == "https" else 80)
         _, writer = await asyncio.wait_for(asyncio.open_connection(url.hostname, port), OLLAMA_CONNECT_S)
     except (OSError, ValueError, asyncio.TimeoutError):
         return f"cannot reach Ollama at {base}. Start it (ollama serve), pull the model (ollama pull {name}), or set OLLAMA_API_BASE."
