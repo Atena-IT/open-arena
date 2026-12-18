@@ -208,6 +208,8 @@ class LocalDataset(Dataset):
     def __len__(self):
         if self.limit is None:
             return self._total_batches(self._row_count())
-        # Counted up to the limit, as the framework counts a source: an empty file is 0 batches, and the rows past
-        # the limit are not read.
+        # Capped by the limit: an empty file is 0 batches. Parquet counts from its footer; the other formats count
+        # their rows up to the limit, as the framework counts a source, so the rows past it are not read.
+        if self.format == "parquet":
+            return self._total_batches(min(self.limit, self._row_count()))
         return self._total_batches(sum(1 for _ in itertools.islice(self._iter_rows(), self.limit)))

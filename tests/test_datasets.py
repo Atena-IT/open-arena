@@ -507,6 +507,9 @@ def test_a_parquet_file_streams_its_rows_and_knows_its_length_from_its_metadata(
     assert list(ds._iter_rows()) == ROWS
     assert len(ds) == 2 and ds.check() == 3
     assert len(LocalDataset(tmp_path / "rows.parquet", batch_size=2, limit=1, **TEMPLATES)) == 1
+    over = LocalDataset(tmp_path / "rows.parquet", batch_size=2, limit=9, **TEMPLATES)
+    over._iter_rows = None  # a limit over the rows is capped from the footer: no row is decoded to count them
+    assert len(over) == 2
 
 
 def test_the_format_is_read_off_the_extension_unless_given(tmp_path):
