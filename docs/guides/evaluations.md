@@ -171,7 +171,7 @@ Each entry is a bare name, or a mapping:
 
 | key | default | what |
 |---|---|---|
-| `class` | required | a catalog reward (averaged over the rows), or a measurement such as `cost` |
+| `class` | required | a catalog reward (averaged over the rows), a measurement such as `cost`, or a plain metric (`accuracy`, `f1_score`, `precision`, `recall`), which counts over all the rows together ([how](datasets.md#extra-metrics)) |
 | `alias` | the class's name | the column's name; never `reward`, which is taken |
 | `direction` | `min` for a cost, tokens or latency measurement, else `max` | `max` if higher is better, `min` if lower is better |
 | `objective` | `false` | `true` puts the column on the dataset's Pareto frontier, beside `reward` |
