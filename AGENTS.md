@@ -53,7 +53,7 @@ dataset out, ranked on leaderboards. A uv project, Python 3.12+.
 ```bash
 uv sync
 uv run pytest
-uvx ruff check .
+uvx ruff@0.15.18 check .
 uv run --group docs zensical build --clean --strict
 uv run --group docs zensical serve -a localhost:8100
 ```
