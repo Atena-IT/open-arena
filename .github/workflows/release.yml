@@ -89,6 +89,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          enable-cache: false
       - uses: actions/download-artifact@v7
         with:
           name: dist
@@ -102,6 +105,9 @@ jobs:
         run: |
           openarena --help
           python -c "import openarena"
+          python -c "import openarena.evaluate"
+          # uv resolves the dependencies differently from pip, and `uv tool install` is the README's line.
+          uv run --isolated --no-project --python "${{ matrix.python }}" --with dist/open_arena-*.whl python -c "import openarena.evaluate"
           installed=$(python -c "import importlib.metadata; print(importlib.metadata.version('open-arena'))")
           echo "installed open-arena $installed"
           test "$installed" = "$VERSION"
@@ -175,6 +181,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          enable-cache: false
       # An index serves a new upload a little after it takes it: try for 5 minutes.
       # From TestPyPI, the open-arena wheel alone: anyone can upload anything there,
       # so its dependencies come from PyPI.
@@ -203,6 +212,11 @@ jobs:
         run: |
           openarena --help
           python -c "import openarena"
+          python -c "import openarena.evaluate"
+          # What `uv tool install open-arena` gets: uv resolves the dependencies differently from pip.
+          spec="open-arena==$VERSION"
+          if [ "$INDEX" = testpypi ]; then spec=$(ls wheel/open_arena-*.whl); fi
+          uv run --isolated --no-project --with "$spec" python -c "import openarena.evaluate"
           installed=$(python -c "import importlib.metadata; print(importlib.metadata.version('open-arena'))")
           echo "installed open-arena $installed"
           test "$installed" = "$VERSION"
