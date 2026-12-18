@@ -63,7 +63,7 @@ except for `harbor_verifier`):
 
 | type | kwargs | scores |
 |---|---|---|
-| `exact_match` | — | 1 when the answer's JSON equals the reference's, else 0 (`"42"` ≠ `42`; case and spaces count) |
+| `exact_match` | — | 1 when the answer's JSON equals the reference's, else 0 (`"42"` ≠ `42`; case and spaces count); one expected value per row: a list of acceptable answers is compared whole, so render one form or use a judge |
 | `answer_accuracy` | — | each reference field compared by its value's type, then averaged: bool and number by equality, text/list/object by word overlap (partial credit; lower-cased, ASCII punctuation dropped except a point between digits (`4.2` ≠ `42`, `4,2` = `42`; typographic quotes and dashes count), the words a, an, the, of, is removed, order and repeats ignored, so `Paris` = `paris`: use `exact_match` when spelling matters); a missing field scores 0 |
 | `cosine_similarity` | `embedding_model` | embedding similarity rescaled `(cos+1)/2` (unrelated texts ≈ 0.5) |
 | `retrieval_recall` | — | share of gold chunks in the top `k` (`embedding:` datasets) |
