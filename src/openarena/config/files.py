@@ -24,7 +24,11 @@ SECTIONS = ("models", "rewards", "datasets", "mcp_servers", "a2a_agents", "envir
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
-    pass
+    def __init__(self, stream) -> None:
+        super().__init__(stream)
+        # Nodes built in document order: otherwise a list's items are built after the mappings around them, and a later `<<`
+        # can already have merged an anchored node under a list when `_mapping` counts its keys.
+        self.deep_construct = True
 
 
 def _mapping(loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False) -> dict:

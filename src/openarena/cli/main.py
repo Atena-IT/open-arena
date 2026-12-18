@@ -205,7 +205,10 @@ def finished_runs(state_dir: Path) -> list[dict]:
     runs = []
     for result_path in state_dir.glob("*/result.json"):
         config_path = result_path.with_name("config.yaml")
-        config = yaml.safe_load(config_path.read_text()) if config_path.is_file() else {}
+        config = {}
+        if config_path.is_file():
+            with config_path.open(encoding="utf-8") as stream:  # from the open file, so an error names it
+                config = yaml.safe_load(stream)
         models = (config or {}).get("models") or {}
         runs.append(
             {
@@ -330,15 +333,15 @@ def _finish(result: dict, json_out: Path | None, unfinished: list[tuple[str, str
 LEFT_OUT = 3
 
 
-def _failed_cells(runs: list[dict], data: dict, datasets: list[str] | None) -> dict[str, list[str]]:
-    """Per model, the datasets (of `datasets`, else any) on which a cell gave no score and no run has one: `FAILED` or `INVALID`,
+def _failed_cells(runs: list[dict], data: dict, datasets: list[str]) -> dict[str, list[str]]:
+    """Per model, the datasets (of `datasets`, those the board counts) on which a cell gave no score and no run has one: `FAILED` or `INVALID`,
     as `_finish` counts them. `board` keeps only scored cells, so a model with only these is in none of its entries."""
     scored = {(e["model"], d) for e in data["entries"] for d in e["scores"]}
     failed: dict[str, list[str]] = {}
     for run in runs:
         for row in run["result"].get("rows", []):
             model, dataset = row["model"], row["dataset"]
-            if row.get("value") is None and str(row.get("status")) in ("FAILED", "INVALID") and (model, dataset) not in scored and (datasets is None or dataset in datasets):
+            if row.get("value") is None and str(row.get("status")) in ("FAILED", "INVALID") and (model, dataset) not in scored and dataset in datasets:
                 if dataset not in failed.setdefault(model, []):
                     failed[model].append(dataset)
     return failed
@@ -592,6 +595,10 @@ class _Arena(click.Group):
         except yaml.YAMLError as e:
             from openarena.config.check import describe_yaml_error
 
+            # Only a file that is named: YAML read from a string, or written, has no file to point at.
+            name = getattr(getattr(e, "problem_mark", None), "name", None) or getattr(e, "name", None)
+            if not name or str(name).startswith("<"):
+                raise
             raise click.ClickException(describe_yaml_error(e)) from None
         except ModuleNotFoundError as e:
             from openarena.config.check import UNIX_ONLY_MODULES
@@ -1269,13 +1276,15 @@ def leaderboards_run(name: str, configs: Path, state_dir: Path, no_eol: bool, js
         dataset_shares=saved.get("dataset_shares") or None,
     )
     # A cell that failed is in no entry of `data`: the models it left out are named here, as `rank` names the others.
-    failed = _failed_cells(runs, data, datasets)
+    scope = ranking["datasets"]
+    if datasets:  # the board's own datasets that count: one nobody scored is not in `ranking`, one weighed 0 is not in its score
+        weight = lb.dataset_weights(datasets, data.get("groups"), saved.get("group_shares") or None, saved.get("dataset_shares") or None)
+        scope = [d for d in datasets if weight[d] > 0]
+    failed = _failed_cells(runs, data, scope)
     _name_failed(ranking, failed, saved.get("models"))
     _ranking(name, saved, ranking, failed=failed)
     if json_out is not None:
         _write_json(json_out, {"leaderboard": {"name": name, **saved}, **ranking})
-    if not ranking["models"]:
-        raise click.ClickException(f"no model of the leaderboard {name!r} has a score under {state_dir}; run or rerun its cells with `openarena evaluations run`")
 
 
 def _plain_rows(rows: list) -> None:

@@ -59,7 +59,16 @@ def test_a_merge_key_is_read_and_a_key_written_twice_is_still_refused(tmp_path):
     path.write_text(shared + "  copy:\n    <<: *base\n    model: x/z\n    model: x/w\n")
     assert "'model' is written twice" in check_file(path).errors[0].message
     path.write_text(shared + "  copy:\n    <<: *base\n    <<: *base\n")
-    assert "'<<' is written twice" in check_file(path).errors[0].message
+    twice = check_file(path).errors[0]
+    assert "'<<' is written twice" in twice.message and "keep only the last" not in twice.message and "list" in twice.fix
+
+    # PyYAML builds a list's items after the mappings around them: the node under a list is merged and checked all the same.
+    path.write_text("models:\n  pool:\n    - &fast {<<: &base {model: x/y, temperature: 1}, temperature: 0}\n  quick: {<<: *fast}\n")
+    assert load_yaml(path) == yaml.safe_load(path.read_text())
+    path.write_text("models:\n  pool:\n    - &fast {model: x/y, model: x/z}\n  quick: {<<: *fast}\n")
+    assert "'model' is written twice" in check_file(path).errors[0].message
+    path.write_text("models:\n  pool:\n    - &fast {<<: &base {model: x/y}, model: x/z, model: x/w}\n  quick: {<<: *fast}\n")
+    assert "'model' is written twice" in check_file(path).errors[0].message
 
 
 def test_the_file_itself(tmp_path):

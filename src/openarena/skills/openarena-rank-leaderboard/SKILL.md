@@ -152,8 +152,8 @@ It prints the title, `Datasets:` and `Shares:` actually used, then a table:
 rank, model, score, each weighted metric's raw mean with ↑/↓, ★ on the Pareto
 frontier. Then one line per model it could not rank: `Not ranked <model>: not
 scored on <dataset>` (run that cell, drop the model, narrow `datasets`, or
-weigh the dataset 0) or `<dataset> lacks <metric>` (that run did not record
-the metric), and `Over budget <model>: cost at most 0.05` for a budget it
+weigh the dataset 0), `failed on <dataset>` (its cell there failed: rerun it) or
+`<dataset> lacks <metric>` (that run did not record the metric), and `Over budget <model>: cost at most 0.05` for a budget it
 broke. No finished run at all fails with `no finished runs under <dir>`.
 
 ## Steps

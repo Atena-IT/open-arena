@@ -287,16 +287,45 @@ def test_a_leaderboard_names_the_models_it_left_out_because_their_cell_failed(tm
     ranking = json.loads(out.read_text())
     assert [r["model"] for r in ranking["rows"]] == ["a"] and ranking["skipped"] == ["half", "dead"]
     assert ranking["gaps"]["dead"] == [{"dataset": "gsm8k-5", "missing": None}, {"dataset": "other", "missing": None}]
-    # A board that names no model says it too; one that scores none of its models stops, as with no finished runs.
+    # A board that names no model says it too; one that scores none of its models prints the empty table and the lines, as ever.
     assert "Not ranked dead: failed on gsm8k-5" in CliRunner().invoke(cli, ["leaderboards", "run", "narrow", *args]).output
     only_failed = tmp_path / "only-failed"
     _save_run(only_failed, "dead", {}, ["dead"], 3_000)
     _fail(only_failed, "dead", [("dead", "gsm8k-5")])
     none = CliRunner().invoke(cli, ["leaderboards", "run", "board", "--configs", str(configs), "--state-dir", str(only_failed), "--no-eol"])
-    assert none.exit_code == 1 and "Not ranked dead: failed on gsm8k-5" in none.output and "no model of the leaderboard" in none.output
+    assert none.exit_code == 0 and "Not ranked dead: failed on gsm8k-5" in none.output
 
 
-def test_values_read_like_the_results_table():
+def test_a_failed_cell_is_named_only_on_a_dataset_the_board_counts(tmp_path):
+    configs, state = tmp_path / "configs", tmp_path / "state"
+    init(tmp_path)
+    boards = {
+        "everything": {"title": "Everything"},
+        "weighed": {"title": "Weighed", "datasets": ["gsm8k-5", "other"], "dataset_shares": {"other": 0}},
+    }
+    (configs / "leaderboards.yaml").write_text(yaml.safe_dump({"leaderboards": boards}))
+    _save_run(state, "run", {("a", "gsm8k-5"): {"reward": 0.9}}, ["a", "z"], 2_000)
+    _fail(state, "run", [("z", "other")])
+    runner = CliRunner()
+    for name in boards:
+        out = tmp_path / f"{name}.json"
+        ok = runner.invoke(cli, ["leaderboards", "run", name, "--configs", str(configs), "--state-dir", str(state), "--no-eol", "--json", str(out)])
+        # `z` has no cell on a dataset the board ranks on: `other` is no dataset of the scope (nobody scored it, or it weighs 0).
+        assert ok.exit_code == 0 and "Not ranked" not in ok.output, ok.output
+        ranking = json.loads(out.read_text())
+        assert ranking["skipped"] == [] and ranking["gaps"] == {}
+
+
+def test_a_run_config_that_does_not_read_is_named_by_its_file(tmp_path):
+    configs, state = tmp_path / "configs", tmp_path / "state"
+    init(tmp_path)
+    _save_run(state, "cut", {("a", "gsm8k-5"): {"reward": 0.9}}, ["a"], 2_000)
+    (state / "cut" / "config.yaml").write_text("models: {a: [\n")
+    ok = CliRunner().invoke(cli, ["leaderboards", "run", "math", "--configs", str(configs), "--state-dir", str(state), "--no-eol"])
+    assert ok.exit_code == 1 and "config.yaml" in ok.output and "line " in ok.output and "<unicode string>" not in ok.output
+
+
+
     from openarena.cli.main import _column
 
     assert _column("score", [0.0, 1.0, 0.125, 2.5]) == ["0.0000", "1.0000", "0.1250", "2.5000"]

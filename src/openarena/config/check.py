@@ -768,6 +768,14 @@ def _yaml_problem(report: Report, e: yaml.YAMLError) -> None:
     line = mark.line + 1 if mark is not None else None
     problem = str(getattr(e, "problem", None) or e).strip()
     twice = re.match(r"found (.+) twice", problem)
+    if twice and twice.group(1) == "'<<'":
+        report.error(
+            report.section,
+            "'<<' is written twice in one mapping; only the last is read as the merge key",
+            "write one `<<` with a list of the mappings: `<<: [*first, *second]`",
+            line=line,
+        )
+        return
     if twice:
         first = getattr(e, "context_mark", None)
         in_mapping = f" (in the mapping at line {first.line + 1})" if first is not None else ""
