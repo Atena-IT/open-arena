@@ -48,13 +48,17 @@ Nothing here touches PyPI: try as often as you like.
    match pyproject's version, publishes it, and `verify` installs
    `open-arena==0.3.0` from where it went.
 
+If a **Test the package** job fails, nothing was published, though the release and
+its tag now exist on GitHub: re-run the failed jobs if it was a flake, otherwise
+delete the release and its tag, merge the fix, and publish the same version again.
+
 A pre-release goes the same way, and always to TestPyPI: the version in
 pyproject is `0.3.0rc1`, the tag `v0.3.0rc1`, and **Set as a pre-release** is
 ticked.
 
 !!! warning "A version is published once"
     Neither PyPI nor TestPyPI ever takes the same version twice, even after
-    it is deleted. A release whose publish failed halfway, or that shipped a
+    it is deleted. A release that failed after a publish, or that shipped a
     mistake, is fixed with a new version (`0.3.1`), not by publishing the tag
     again. A release that went to TestPyPI while PyPI was off (every version
     before 1.0.0) can still go to PyPI later under the same version: the two
