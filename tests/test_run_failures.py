@@ -93,17 +93,26 @@ def test_a_dataset_with_no_rows_fails_its_cell_naming_the_dataset_and_its_file(t
     assert [(r["dataset"], r["status"], r["value"]) for r in rows] == [("empty", "FAILED", None)]
 
 
-def test_a_row_that_does_not_parse_within_the_limit_fails_the_cell_not_the_run(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("name", "text", "error"),
+    [
+        ("bad.jsonl", json.dumps({"question": "2 + 2?", "answer": "4"}) + "\nnot json\n", "JSONDecodeError"),
+        # A field over `csv.field_size_limit()` (131,072 characters) raises `csv.Error`, which is no `ValueError`.
+        ("bad.csv", "question,answer\n2 + 2?,4\n" + "x" * 200_000 + ",4\n", "field larger than field limit"),
+    ],
+    ids=["jsonl", "csv"],
+)
+def test_a_row_that_does_not_parse_within_the_limit_fails_the_cell_not_the_run(tmp_path, monkeypatch, name, text, error):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     configs, state = _workspace(tmp_path), tmp_path / "state"
-    (tmp_path / "bad.jsonl").write_text(json.dumps({"question": "2 + 2?", "answer": "4"}) + "\nnot json\n")
+    (tmp_path / name).write_text(text)
     datasets = yaml.safe_load((configs / "datasets.yaml").read_text())
-    datasets["datasets"]["bad"] = {"type": "local", "config": {"path": str(tmp_path / "bad.jsonl"), "limit": 5, **_SCHEMAS}, "reward": "exact"}
+    datasets["datasets"]["bad"] = {"type": "local", "config": {"path": str(tmp_path / name), "limit": 5, **_SCHEMAS}, "reward": "exact"}
     (configs / "datasets.yaml").write_text(yaml.safe_dump(datasets))
     (configs / "evaluations.yaml").write_text(yaml.safe_dump({"evaluations": {"e": {"language_models": ["nokey"], "datasets": ["bad"]}}}))
     run = CliRunner().invoke(cli, ["evaluations", "run", "e", "--configs", str(configs), "--state-dir", str(state)])
     assert run.exit_code == 1 and isinstance(run.exception, SystemExit), run.output  # the cell failed; the sweep did not raise
-    assert "JSONDecodeError" in " ".join(run.output.split())
+    assert error in " ".join(run.output.split())
     rows = json.loads((state / "e" / "result.json").read_text())["rows"]
     assert [(r["dataset"], r["status"]) for r in rows] == [("bad", "FAILED")]
 

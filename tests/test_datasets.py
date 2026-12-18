@@ -531,8 +531,17 @@ def test_a_jsonl_row_count_follows_the_file(tmp_path):
     assert len(ds) == 3  # recounted: the file changed
     assert len(LocalDataset(path, limit=2, **TEMPLATES)) == 2
     assert len(LocalDataset(path, limit=5, **TEMPLATES)) == 3  # a limit over the rows counts the rows
+    limited = LocalDataset(path, limit=5, **TEMPLATES)
+    reads, rows = [], limited._iter_rows
+
+    def counted_rows():
+        reads.append(1)
+        yield from rows()
+
+    limited._iter_rows = counted_rows
+    assert len(limited) == len(limited) == 3 and len(reads) == 1  # counted once per version of the file
     path.write_text("")
-    assert len(LocalDataset(path, limit=5, **TEMPLATES)) == 0  # an empty file is no batch, whatever its limit (ABC-375)
+    assert len(limited) == 0 and len(reads) == 2  # an empty file is no batch, whatever its limit (ABC-375)
 
 
 # -- folders ---------------------------------------------------------------------

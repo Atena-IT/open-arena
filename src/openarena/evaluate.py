@@ -24,6 +24,7 @@ import asyncio
 import contextlib
 import contextvars
 import copy
+import csv
 import functools
 import hashlib
 import inspect
@@ -334,8 +335,9 @@ MAX_FIRST_ERROR = 2000
 def _num_batches(ds):
     try:
         return int(len(ds))
-    except (NotImplementedError, TypeError, ValueError):
-        # A row that does not parse (`ValueError`, a `JSONDecodeError` too) is the cell's to fail on, as it reads it.
+    except (NotImplementedError, TypeError, ValueError, csv.Error):
+        # A row that does not parse (`ValueError`, a `JSONDecodeError` too, or a CSV error) is the cell's to fail on,
+        # as it reads it.
         return None
 
 
