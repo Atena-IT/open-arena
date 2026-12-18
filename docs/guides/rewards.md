@@ -206,11 +206,17 @@ value calls for, then averages the fields:
 | a number | equality | no |
 | text, a list, an object | token overlap: shared tokens over all tokens | yes |
 
-Text is lower-cased, stripped of punctuation (a point between two digits stays,
-so `4.2` and `42` differ) and of the words `a`, `an`, `the`, `of` and `is`, then
-compared as a set of words: case, punctuation, word order and repeated words do
-not count, so `Paris` and `paris` score 1, as do `the cat` and `cat`. Use
-`exact_match` when the spelling is the answer: a letter, an id, a code.
+Text is lower-cased, stripped of ASCII punctuation (a point between two digits
+stays, so `4.2` and `42` differ) and of the words `a`, `an`, `the`, `of` and
+`is`, then compared as a set of words: case, punctuation, word order and
+repeated words do not count, so `Paris` and `paris` score 1, as do `the cat`
+and `cat`. Typographic quotes and apostrophes, guillemets, the ellipsis
+character and dashes are not ASCII punctuation, so `“Paris”` and `Paris`
+differ. A comma between digits is still dropped, so `1,000` equals `1000` and
+`4,2` equals `42`; a number, date or time written with points (`4.2`, `10.30`,
+`12.05.2026`) must use the same separator on both sides. Type a field that
+holds a number as a number in the `output_schema`: that comparison is exact.
+Use `exact_match` when the spelling is the answer: a letter, an id, a code.
 
 A correct negative (`false` expected, `false` given) scores 1. A field missing
 from the answer scores 0.

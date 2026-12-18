@@ -1201,8 +1201,10 @@ average). So it can differ from a mean of per-row scores such as
 `f1_score` is 0.7143 where the mean of the four rows' F1 is 0.7417. With
 several answer fields the counts are pooled per field and the fields are then
 averaged. These metrics read words as `answer_accuracy` does (lower-cased, no
-punctuation, no `a`, `an`, `the`, `of`, `is`), except that they still drop the
-point of a decimal number, so `4.2` and `42` are the same word to them.
+ASCII punctuation, no `a`, `an`, `the`, `of`, `is`), except that they still drop
+the point of a decimal number, so `4.2` and `42` are the same word to them.
+Also, `f1_score`, `precision` and `recall` count a repeated word each time it
+appears, where `accuracy` and `answer_accuracy` compare sets of words.
 
 A plain metric that takes masks (`accuracy`, `f1_score`, ...) scores the
 answer alone, as a rule-based reward does: what the program returns beside it

@@ -13,11 +13,13 @@ for a number, and averages the fields' scores:
 - a field without one is routed by its value: a bool is binary, a number is
   exact, the rest is text (token-Jaccard).
 
-Text is compared as a set of words: it is lower-cased, its punctuation is
-dropped (a point between two digits stays, so `4.2` is not `42`), and the words
-`a`, `an`, `the`, `of` and `is` are removed. Case, punctuation, word order and
-repeated words do not count, so a one-word answer is not an exact match
-(`Paris` and `paris` score 1.0): use `exact_match` when the spelling matters.
+Text is compared as a set of words: it is lower-cased, its ASCII punctuation is
+dropped (a point between two digits stays, so `4.2` is not `42`; a comma
+between digits does not, so `4,2` is `42`), and the words `a`, `an`, `the`, `of`
+and `is` are removed. Typographic quotes, dashes and the ellipsis character
+stay. Case, punctuation, word order and repeated words do not count, so a
+one-word answer is not an exact match (`Paris` and `paris` score 1.0): use
+`exact_match` when the spelling matters, and type a number as a number.
 
 The accuracy family rather than F1, so a correct negative (a `False`, an
 absent label) scores 1.0; Jaccard-based, so a multi-token or multi-label
@@ -80,7 +82,7 @@ def declared_type(declared: dict) -> str | None:
 
 
 def keep_decimal_points(value):
-    """`value` with the point of every number kept through the text normalisation; strings and floats are read as text, the rest is left as it is."""
+    """`value` with the point of every number kept through the text normalisation, at any depth of a list or an object; a string or a float is read as text (a nested float too), the rest is left as it is."""
     if isinstance(value, dict):
         return {key: keep_decimal_points(item) for key, item in value.items()}
     if isinstance(value, list):
