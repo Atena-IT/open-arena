@@ -7,7 +7,9 @@
 #   - A published release (vX.Y.Z): PyPI once the repository variable
 #     PUBLISH_PYPI is `true`, TestPyPI until then. The tag must match
 #     pyproject's version.
-# Whichever index it went to, `verify` then installs that exact version on a
+# Before either publish, `test-package` installs the built wheel and runs it on
+# Linux and macOS with Python 3.12 to 3.14: a package that fails there is never
+# published. Whichever index it went to, `verify` then installs that exact version on a
 # fresh runner and runs it. Neither index ever takes the same version twice.
 name: Release
 
@@ -67,9 +69,53 @@ jobs:
           path: dist
           retention-days: 30
 
+  # Before anything is published: the built wheel, on what the README promises
+  # (macOS and Linux, Python 3.12 to 3.14). No secret, nothing but the artifact.
+  test-package:
+    name: Test the package (${{ matrix.os }}, Python ${{ matrix.python }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.12", "3.13", "3.14"]
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      MLFLOW_DISABLE_AGENT_HINT: "1"
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: dist
+          path: dist
+      - name: Install
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/venv/bin/pip" install dist/open_arena-*.whl
+      - name: Run
+        run: |
+          openarena --help
+          python -c "import openarena"
+          installed=$(python -c "import importlib.metadata; print(importlib.metadata.version('open-arena'))")
+          echo "installed open-arena $installed"
+          test "$installed" = "$VERSION"
+      # What a new user runs first: the workspace `init` writes is clean.
+      - name: Init and check
+        working-directory: ${{ runner.temp }}
+        run: |
+          openarena init workspace
+          cd workspace
+          openarena check
+
   publish-testpypi:
     name: Publish to TestPyPI
-    needs: build
+    needs: [build, test-package]
     if: >-
       github.event_name == 'workflow_dispatch' || github.event.release.prerelease ||
       vars.PUBLISH_PYPI != 'true'
@@ -93,7 +139,7 @@ jobs:
   # `pypi` environment that only tags v* may deploy to.
   publish-pypi:
     name: Publish to PyPI
-    needs: build
+    needs: [build, test-package]
     if: >-
       github.event_name == 'release' && !github.event.release.prerelease &&
       vars.PUBLISH_PYPI == 'true'
