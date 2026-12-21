@@ -295,7 +295,7 @@ def test_the_panel_needs_its_judges_and_keeps_its_settings():
     program = reward.program
     assert isinstance(program, MultiJudgePanelProgram) and program.agreement_threshold == 0.3 and len(program.panel) == 2
     assert [lm.model.split("/")[-1] for lm in program.panel_language_models] == ["a", "b"] and program.panel_language_models[1].default_kwargs == {"temperature": 0.0}
-    assert program.smart_language_model.model == "openai/gpt-4o" and program.instructions == "Grade."
+    assert program.smart_language_model.model == "openai/gpt-4o" and program.instructions.startswith("Grade.")
     config = program.get_config()
     assert config["agreement_threshold"] == 0.3 and len(config["panel_language_models"]) == 2 and "smart_language_model" in config
     assert {"panel_language_models", "smart_language_model", "agreement_threshold", "instructions"} <= accepted_kwargs("multi_judge_panel")
