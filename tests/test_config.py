@@ -177,6 +177,31 @@ def test_a_run_refuses_a_model_or_a_dataset_named_twice():
     _refused(r"`language_models:` lists 'm' more than once", evaluation={"language_models": ["m", "m"], "datasets": ["qa"]})
 
 
+def test_the_repeat_of_a_name_is_found_in_one_pass_over_a_long_list():
+    """A list of 40,000 names took 29 s to check, in the request's parse: every name was compared with every other.
+
+    Counted, not timed, so it holds on any machine: `Counter` hashes and compares only names that collide.
+    """
+    from openarena.config import EvaluationSpec
+    from openarena.config.errors import Invalid
+
+    class Name(str):
+        compared = 0
+
+        def __eq__(self, other):
+            Name.compared += 1
+            return str.__eq__(self, other)
+
+        __hash__ = str.__hash__
+
+    names = [Name(f"d{i}") for i in range(2000)]
+    EvaluationSpec.model_construct(language_models=["m"], datasets=names)._each_name_once()
+    assert Name.compared == 0  # `list.count` made 4,000,000
+    again = [Name("z"), Name("b"), *names, Name("z"), Name("b"), Name("b")]
+    with pytest.raises(Invalid, match=r"`datasets:` lists 'b', 'z' more than once"):
+        EvaluationSpec.model_construct(language_models=["m"], datasets=again)._each_name_once()
+
+
 def test_an_openrouter_model_without_params_keeps_its_routing_as_a_judge():
     cfg = _config(
         models={"or": {"model": "openrouter/acme/judge"}},

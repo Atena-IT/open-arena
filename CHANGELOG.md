@@ -10,6 +10,9 @@ change the configuration or the API.
 
 ### Fixed
 
+- A sweep that lists a model or a dataset twice is refused as fast as one that does not: finding the repeat took time
+  that grew with the square of the list, so a spec of 40,000 names held its reader for 29 s (it is now one pass). The message
+  and the rule are the same.
 - **Scores change:** `lm_as_judge` and `multi_judge_panel` with `instructions` of their own end them with the scale they answer on: a float
   from 0.0 to 1.0, another scale named above converted linearly onto it. The framework says the scale only in the
   instructions it defaults to, so "grade from 1 to 5" was the one scale the judge read while its answer took 0.0 to 1.0,
