@@ -11,6 +11,7 @@ reader off the file's extension, or the `format` given.
 from __future__ import annotations
 
 import csv
+import itertools
 import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -184,7 +185,7 @@ class LocalDataset(Dataset):
         if self.format not in READERS:
             raise ValueError(f"Unsupported format for {self.path.name!r}. Pass `format=` explicitly (json / jsonl / csv / parquet).")
         self.reader = READERS[self.format]
-        self._counted: tuple[tuple[int, int], int] | None = None  # the row count, by the file's (mtime, size)
+        self._counted: tuple[tuple[int, int, int | None], int] | None = None  # the row count, by the file's (mtime, size) and the limit
 
     def _iter_rows(self):
         yield from self.reader.rows(self.path)
@@ -196,13 +197,21 @@ class LocalDataset(Dataset):
             raise ValueError(f"{self.path.name} has no rows.")
         return rows
 
-    def _row_count(self) -> int:
-        """The file's rows, counted once per version of the file: the trainer asks every dataset its length."""
+    def _row_count(self, limit: int | None = None) -> int:
+        """The file's rows, up to `limit` if given, counted once per version of the file: the trainer asks every
+        dataset its length. Up to a limit, the rows are read as a run reads them and the ones past it are not."""
         stat = self.path.stat()
-        stamp = (stat.st_mtime_ns, stat.st_size)
+        stamp = (stat.st_mtime_ns, stat.st_size, limit)
         if self._counted is None or self._counted[0] != stamp:
-            self._counted = (stamp, self.reader.count(self.path))
+            rows = self.reader.count(self.path) if limit is None else sum(1 for _ in itertools.islice(self._iter_rows(), limit))
+            self._counted = (stamp, rows)
         return self._counted[1]
 
     def __len__(self):
-        return self._total_batches(self.limit if self.limit is not None else self._row_count())
+        if self.limit is None:
+            return self._total_batches(self._row_count())
+        # Capped by the limit: an empty file is 0 batches. Parquet counts from its footer; the other formats count
+        # their rows up to the limit, as the framework counts a source.
+        if self.format == "parquet":
+            return self._total_batches(min(self.limit, self._row_count()))
+        return self._total_batches(self._row_count(self.limit))

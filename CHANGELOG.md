@@ -6,6 +6,14 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
+## [Unreleased]
+
+### Fixed
+
+- A dataset with no rows (an empty `local` file) fails each of its cells with `dataset 'NAME' has no rows: check its
+  path 'PATH'`, before any model call. The reason named the framework and an object at a memory address, not the dataset
+  or its file.
+
 ## [1.1.0] - 2026-12-18
 
 The platform commands of the CLI (sign in, `pull` and `push`, `runs`, `--remote`), `CliAdapter`, and an audit of the

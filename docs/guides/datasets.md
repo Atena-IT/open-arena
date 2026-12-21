@@ -1243,6 +1243,7 @@ shows up when the run loads the dataset.
 | a `tools_template` declaring a tool with no `name`, or rendering something other than declarations | the run | the row is refused when read, with the `{type: function, function: {...}}` shape to write |
 | `harbor_tasks` without `harbor:` | `check` | it needs a `harbor:` block, with `harbor: {agent: terminus-2}` to add |
 | `instructions` or `answer_file` in a `harbor_tasks` dataset's `harbor:` | `check` | they have no effect on task folders, with where each belongs instead |
+| a file with no rows | the run | each of its cells fails with "dataset 'NAME' has no rows: check its path", before any model call |
 | a column the row does not have | the run | the template fails on the first row |
 | a value not piped through `tojson` | the run | the template renders invalid JSON |
 | a template that does not match its schema, or no schema | the run | the row is refused when read |
