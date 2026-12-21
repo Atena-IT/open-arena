@@ -99,8 +99,9 @@ under a legacy code page prints `?` for a character it cannot write (`→`, `★
 
 ### Global options
 
-The top-level command takes only `--help`. There is no global `--configs`, no
-`--version` and no config file of its own: each option belongs to the command
+The top-level command takes only `--help` and `--version` (the installed
+version, as `openarena, version 1.1.0`). There is no global `--configs` and
+no config file of its own: each option belongs to the command
 that uses it, and goes after the command (`openarena evaluations run smoke
 --configs DIR`, not `openarena --configs DIR evaluations run smoke`).
 
@@ -109,9 +110,9 @@ that uses it, and goes after the command (`openarena evaluations run smoke
 | code | when |
 |---|---|
 | `0` | the command did what it was asked. For `check`: no error (warnings are allowed). For `evaluations run`: the sweep finished and every cell gave a score (a 0 included) |
-| `1` | an error the command reports as `Error: ...`: no configs folder, an unknown evaluation or leaderboard name, files in the way of `init`, no finished runs to rank, an invalid evaluation config, a `${NAME}` whose variable is not set, a leaderboard entry that does not validate. Also `evaluations run` when a cell ended `FAILED` or `INVALID` (and `--remote` or `runs follow` when the run failed, was cancelled, or could not be reached or read: [When something goes wrong](#when-something-goes-wrong)), `check` finding at least one error, a crash inside a run (a traceback), and an interrupt (Ctrl-C prints `Aborted!`) |
+| `1` | an error the command reports as `Error: ...`: no configs folder, an unknown evaluation or leaderboard name, files in the way of `init`, no finished runs to rank, an invalid evaluation config, a `${NAME}` whose variable is not set, a leaderboard entry that does not validate. Also `evaluations run` when a cell ended `FAILED` or `INVALID` (and `--remote` or `runs follow` when the run failed, was cancelled, or could not be reached or read: [When something goes wrong](#when-something-goes-wrong)), `check` finding at least one error, a crash inside a run (a traceback), and an interrupt of any other command (Ctrl-C prints `Aborted!`) |
 | `2` | a usage error, found before anything runs: an unknown command or option, a missing `NAME`, `--batch-size 0`, an unknown `--template`, `--dry-run` without `--remote` |
-| `130` | `evaluations run --remote` or `runs follow` after Ctrl-C: it stopped following, the run on the platform goes on |
+| `130` | `evaluations run` after Ctrl-C: the cells that finished are kept, and the same command resumes. With `--remote`, and `runs follow`: it stopped following, the run on the platform goes on |
 
 !!! warning "A run that exits 1 still wrote its results"
     `openarena evaluations run` runs every cell, whatever fails. A cell that

@@ -81,6 +81,11 @@ def test_a_sweep_hands_the_model_under_test_its_dimensions(tmp_path, monkeypatch
         raise Stop
 
     monkeypatch.setattr(evaluate, "build_embedding", build)
+
+    async def up(model_id):  # no Ollama in a test: the cell would fail before its build (ABC-377)
+        return None
+
+    monkeypatch.setattr(evaluate, "ollama_down", up)
     (tmp_path / "rows.jsonl").write_text(json.dumps({"query": "q", "passages": ["a", "b"], "gold": ["a"]}) + "\n")
     config = {
         "models": {"minilm": {"model": "ollama/all-minilm", "type": "embedding", "params": {"dimensions": 384}}},

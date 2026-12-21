@@ -457,3 +457,28 @@ def test_a_character_the_stream_cannot_write_is_a_question_mark_not_a_traceback(
     legacy.write("→ ★")
     legacy.flush()
     assert legacy.buffer.getvalue() == b"? ?"
+
+
+def test_version_prints_the_installed_one():
+    from importlib.metadata import version
+
+    runner = CliRunner()
+    ok = runner.invoke(cli, ["--version"])
+    assert ok.exit_code == 0, ok.output
+    assert ok.output.strip() == f"openarena, version {version('open-arena')}"
+    assert "--version" in runner.invoke(cli, ["--help"]).output
+
+
+@pytest.mark.parametrize(("flags", "again"), [([], "run the same command"), (["--no-cache"], "run it again without --no-cache")])
+def test_ctrl_c_says_the_finished_cells_are_kept_and_exits_130(tmp_path, monkeypatch, flags, again):
+    import openarena.evaluate as evaluate
+
+    async def fake_sweep(config_path, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(evaluate, "run_sweep", fake_sweep)
+    init(tmp_path)
+    out = CliRunner().invoke(cli, ["evaluations", "run", "smoke", "--configs", str(tmp_path / "configs"), "--state-dir", str(tmp_path / "state"), *flags])
+    assert out.exit_code == 130, out.output
+    assert f"Stopped. Finished cells are kept; {again} to resume." in " ".join(out.output.split())
+    assert "Aborted!" not in out.output
