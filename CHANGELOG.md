@@ -9,8 +9,8 @@ change the configuration or the API.
 ## [1.1.1] - 2026-12-21
 
 What a run says when it cannot start a cell (no rows, no Ollama), `openarena --version` and Ctrl-C, and one change of
-scores. **A judge reward with `instructions` of its own scores differently and has its cells run again**: see the line
-marked **Scores change** and **Runs again** under *Changed*.
+scores. **An `lm_as_judge` or `multi_judge_panel` reward with `instructions` of its own scores differently and has its
+cells run again**: see the line marked **Scores change** and **Runs again** under *Changed*.
 
 ### Changed
 
@@ -23,20 +23,22 @@ marked **Scores change** and **Runs again** under *Changed*.
 
 ### Fixed
 
-- A dataset with no rows (an empty `local` file or `folder`, with or without a `limit`) fails each of its cells with
-  `dataset 'NAME' has no rows: check its path 'PATH'`, before anything is built, so no MCP server, A2A client or
-  agent-judge sandbox is started for it. On 1.1.0 the reason named the framework and an object at a memory address
-  (`Received an empty source: <openarena.datasets.local_dataset.LocalDataset object at 0x...>`), and a `limit: 0` gave
-  the same text; it now says `dataset 'NAME' has no rows within its limit 0: raise its limit`.
-  ([#259](https://github.com/Atena-IT/open-arena/pull/259), [#265](https://github.com/Atena-IT/open-arena/pull/265))
+- A dataset with no rows (an empty JSONL or CSV file, a header-only CSV, a `[]` JSON file, a Parquet file with no rows,
+  an empty `folder`; with or without a `limit`) fails each of its cells with `dataset 'NAME' has no rows: check its path
+  'PATH'`, before anything is built, so no MCP server, A2A client or agent-judge sandbox is started for it. On 1.1.0 the
+  reason named the framework and an object at a memory address (`Received an empty source:
+  <openarena.datasets.local_dataset.LocalDataset object at 0x...>` for a file, `...folder_dataset.FolderDataset...` for
+  a folder), and a `limit: 0` gave the same text; it now says `dataset 'NAME' has no rows within its limit 0: raise its
+  limit`. ([#259](https://github.com/Atena-IT/open-arena/pull/259),
+  [#265](https://github.com/Atena-IT/open-arena/pull/265))
 - A `limit` above a `local` file's rows or a `folder`'s files is no longer reported as the number of batches (a 10-row
   file with `limit: 100`, one row a batch, said 100): `batches_total` of the `dataset_ready`, `cell_start` and `batch`
   events is the real number. To count, a limited JSONL or CSV file is read up to its limit, a Parquet file from its
   footer and a JSON file whole, once per version of the file. ([#259](https://github.com/Atena-IT/open-arena/pull/259),
   [#265](https://github.com/Atena-IT/open-arena/pull/265))
-- A `local` file that does not parse (an unreadable JSONL row, a CSV error, a 0-byte `.json`, a `.json` that is not a
-  list of records) fails only the cells of its dataset, with the parser's message. With no `limit` it ended the whole
-  run with that message. ([#259](https://github.com/Atena-IT/open-arena/pull/259),
+- A `local` file that does not parse (an unreadable JSONL row, a CSV error, a 0-byte `.json` or `.parquet`, a `.json`
+  that is not a list of records) fails only the cells of its dataset, with the parser's message, not `has no rows`. With
+  no `limit` it ended the whole run with that message. ([#259](https://github.com/Atena-IT/open-arena/pull/259),
   [#265](https://github.com/Atena-IT/open-arena/pull/265))
 - An `ollama/` or `ollama_chat/` model with no Ollama at its address fails its cell at once with `cannot reach Ollama at
   ADDRESS. Start it (ollama serve), pull the model (ollama pull NAME), or set OLLAMA_API_BASE.`, instead of after every
@@ -50,15 +52,21 @@ marked **Scores change** and **Runs again** under *Changed*.
   without the `keras_tuner.src.errors.FailedTrialError:` path in front.
   ([#258](https://github.com/Atena-IT/open-arena/pull/258))
 - `openarena --version` prints the installed version (`openarena, version 1.1.1`) instead of `Error: No such option
-  '--version'`. ([#255](https://github.com/Atena-IT/open-arena/pull/255))
-- Ctrl-C during `openarena evaluations run` prints `Stopped. Finished cells are kept; run the same command to resume.`
-  and exits 130, instead of only `Aborted!` and exit 1. With `--no-cache`, which drops the saved cells as the run
-  starts, it says `run it again without --no-cache to resume`, and before the first cell is built, `Stopped before any
-  cell ran; run the same command to start over.` ([#255](https://github.com/Atena-IT/open-arena/pull/255),
+  '--version'.` ([#255](https://github.com/Atena-IT/open-arena/pull/255),
   [#262](https://github.com/Atena-IT/open-arena/pull/262))
+- Ctrl-C during a local `openarena evaluations run` (without `--remote`, which already exited 130) prints `Stopped.
+  Finished cells are kept; run the same command to resume.` and exits 130, instead of only `Aborted!` and exit 1. With
+  `--no-cache`, which drops the saved cells as the run starts, it says `run it again without --no-cache to resume`, and
+  before the first cell is built, `Stopped before any cell ran; run the same command to start over.`
+  ([#255](https://github.com/Atena-IT/open-arena/pull/255), [#262](https://github.com/Atena-IT/open-arena/pull/262))
+- The rewards guide and the `openarena-add-reward` skill (which `openarena init` copies into a workspace) say that
+  `exact_match` takes one expected value per row: a list of acceptable answers (`["USA", "United States"]`) is compared
+  whole and scores 0, as it always did. They say what to do instead: render one form in the `output_template` and ask
+  for it in the instructions, or use a judge, which reads the list in its `gold_` fields.
+  ([#257](https://github.com/Atena-IT/open-arena/pull/257))
 - Validating an evaluation whose `language_models:` or `datasets:` lists thousands of names no longer takes time that
-  grows with the square of the list, whether a name is repeated or not (20,000 distinct names took 2.4 s and 40,000 took
-  10 s on 1.1.0, and take about 2 ms now). Which sweeps are refused, and the message, are unchanged.
+  grows with the square of the list, whether a name is repeated or not: tens of thousands of names took seconds on 1.1.0
+  and take milliseconds now. Which sweeps are refused, and the message, are unchanged.
   ([#268](https://github.com/Atena-IT/open-arena/pull/268))
 
 ## [1.1.0] - 2026-12-18
