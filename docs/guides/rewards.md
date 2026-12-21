@@ -195,6 +195,14 @@ and the instructions agree on the form (`"B"`, not `"B) Paris"`).
 **Not when**: the answer has several fields and you want partial credit (use
 `answer_accuracy`), or it is a sentence (use a judge, or `cosine_similarity`).
 
+**One expected value per row.** `exact_match` does not take the best over
+several acceptable answers. If the `output_template` renders a list
+(`["USA", "United States"]`), the answer `"USA"` is compared with the whole
+list and scores 0. When an answer is right in several forms, pick one form,
+render it in the `output_template` and ask for it in the instructions (an ISO
+code, a bare number). When no single form fits, use a judge: it reads the list
+in the `gold_` fields ([lm_as_judge](#lm_as_judge)).
+
 ### answer_accuracy
 
 Scores each field of the expected answer on its own, with the comparison its
@@ -762,7 +770,7 @@ What only the run finds:
   ([Reading results](results.md#when-a-cell-failed-or-scored-0)).
 - every row scoring 0 with `exact_match`: compare an answer with its expected
   answer in the result. The form differs: a string against a number, extra
-  words, another case.
+  words, another case, a list of acceptable answers against one answer.
 
 ## Commands
 
