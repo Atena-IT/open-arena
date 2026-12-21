@@ -44,16 +44,18 @@ runs on your own machine: files in, files out.
 ## Requirements
 
 - Python 3.12 to 3.14.
-- macOS or Linux. On Windows, use WSL2; only the commands that talk to a platform you signed in to also run natively
-  in PowerShell ([On Windows](https://atena-it.github.io/open-arena/cli/#on-windows)).
+- macOS or Linux. On Windows, use WSL2. `check` and the commands that talk to a platform you signed in to also run
+  natively in PowerShell ([On Windows](https://atena-it.github.io/open-arena/cli/#on-windows)).
 
 ## Installation
 
 The package is `open-arena`. The command and the import are `openarena`.
 
-**pip**, in a virtual environment (on Debian and Ubuntu, install `python3-venv` first):
+**pip**, in a virtual environment. It needs Python 3.12 to 3.14: an older `python3` (macOS ships 3.9) finds no
+release, and uv fetches a Python by itself. On Debian and Ubuntu, install `python3-venv` first.
 
 ```shell
+python3 --version                    # 3.12 to 3.14
 python3 -m venv .venv && source .venv/bin/activate
 pip install open-arena
 ```
@@ -74,6 +76,7 @@ uv add open-arena
 
 ```shell
 pipx install open-arena
+pipx install --python python3.12 open-arena   # if pipx's own Python is outside 3.12 to 3.14
 ```
 
 **Optional providers**: one extra per dataset provider (`langfuse`, `langsmith`, `opik`, `phoenix`, `braintrust`,
@@ -82,13 +85,17 @@ pipx install open-arena
 ```shell
 pip install "open-arena[langfuse]"
 pip install "open-arena[all]"
+uv tool install "open-arena[langfuse]"   # for a uv tool
 ```
+
+The same extras work with `uv add` and `pipx install`. Install them where the `openarena` command runs.
 
 **From source**: to change Open Arena, see [CONTRIBUTING.md](https://github.com/Atena-IT/open-arena/blob/main/CONTRIBUTING.md).
 
 ```shell
 git clone https://github.com/Atena-IT/open-arena && cd open-arena
 uv sync
+uv run openarena --help
 ```
 
 ## Quick start

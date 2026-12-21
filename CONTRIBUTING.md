@@ -29,6 +29,9 @@ export ARENA_TELEMETRY=0     # your own runs are not usage (see Telemetry in the
 uv run openarena --help
 ```
 
+A change to the dependencies in `pyproject.toml` commits `uv.lock` too (`uv add` writes it): CI installs with
+`uv sync --frozen`, which takes the lock as committed.
+
 ## Where things live
 
 | path | |
@@ -58,6 +61,7 @@ The schema is strict: each registry entry refuses a field it does not know.
 uv run pytest                                  # all of them
 uv run pytest tests/test_cli.py                # one file
 uv run pytest tests/test_cli.py -k name        # the tests whose name has `name`
+uv run pytest tests/test_cli.py::test_refuses_to_overwrite_without_force   # one test
 ```
 
 The tests need no network and no keys, and a test must not add either:
@@ -133,6 +137,7 @@ tests the built package too, on Linux and macOS with Python 3.12, 3.13 and
 
 ## Pull requests
 
+Before you push, run the tests, Ruff and the docs build above: they are what CI runs.
 Open the pull request against `main`. One pull request is one change, small
 enough to review. A pull request's title, and each of its commits, follows
 [Conventional Commits](https://www.conventionalcommits.org/):
@@ -177,8 +182,8 @@ with one line for each change a user will notice, written for a user:
 - **Fixed**: a metric that returns a list no longer fails the whole cell.
 ```
 
-Use `**Added**`, `**Fixed**` or `**Changed**`. The release pull request
-collects these lines into `CHANGELOG.md` ([Releasing](docs/releasing.md)). A
+Use `**Added**`, `**Changed**`, `**Removed**`, `**Fixed**` or `**Security**`.
+The release pull request collects these lines into `CHANGELOG.md`. A
 pull request that changes only the docs, the tests or the workflows needs none.
 
 ## Review and merge

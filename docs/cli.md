@@ -86,8 +86,7 @@ the engine's framework, which imports a Unix-only Python module: on Windows run 
 has the steps), and run natively it says so and exits 1. `check` runs
 natively too but skips what needs that framework, the reward types and the dataset providers' settings, and prints one
 line saying so. `push` never loads it, on any system: the platform checks those when `push` sends them. The commands that only
-talk to a platform you signed in to run natively in PowerShell, with `uv tool install git+https://github.com/Atena-IT/open-arena`
-(the release on PyPI predates them): `login`, `whoami`,
+talk to a platform you signed in to run natively in PowerShell, after `uv tool install open-arena`: `login`, `whoami`,
 `logout`, `workspaces`, `keys`, `<registry> list --remote`, `runs list`, `show`, `cancel` and `follow`, `leaderboards
 show`, `evaluations run NAME --remote`, `pull` and `push`. Natively the API key is kept in the Windows Credential Manager
 (`login` says `The API key is in the system keyring`), and the rest of the sign-in (the address, the expiry, who you
