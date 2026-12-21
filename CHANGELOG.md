@@ -6,21 +6,59 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
-## [Unreleased]
+## [1.1.1] - 2026-12-21
+
+What a run says when it cannot start a cell (no rows, no Ollama), `openarena --version` and Ctrl-C, and one change of
+scores. **A judge reward with `instructions` of its own scores differently and has its cells run again**: see the line
+marked **Scores change** and **Runs again** under *Changed*.
+
+### Changed
+
+- **Scores change:** `lm_as_judge` and `multi_judge_panel` with `instructions` of their own end them with the scale they
+  answer on: a float from 0.0 to 1.0, another scale named above converted linearly onto it. The framework says the scale
+  only in the instructions it defaults to, so "grade from 1 to 5" was the one scale the judge read while its answer took
+  0.0 to 1.0, and its scores fitted neither. **Runs again:** the cells of such a reward, which a finished run kept with
+  those scores, run again the next time the evaluation runs; no other reward's cells do.
+  ([#263](https://github.com/Atena-IT/open-arena/pull/263))
 
 ### Fixed
 
+- A dataset with no rows (an empty `local` file or `folder`, with or without a `limit`) fails each of its cells with
+  `dataset 'NAME' has no rows: check its path 'PATH'`, before anything is built, so no MCP server, A2A client or
+  agent-judge sandbox is started for it. On 1.1.0 the reason named the framework and an object at a memory address
+  (`Received an empty source: <openarena.datasets.local_dataset.LocalDataset object at 0x...>`), and a `limit: 0` gave
+  the same text; it now says `dataset 'NAME' has no rows within its limit 0: raise its limit`.
+  ([#259](https://github.com/Atena-IT/open-arena/pull/259), [#265](https://github.com/Atena-IT/open-arena/pull/265))
+- A `limit` above a `local` file's rows or a `folder`'s files is no longer reported as the number of batches (a 10-row
+  file with `limit: 100`, one row a batch, said 100): `batches_total` of the `dataset_ready`, `cell_start` and `batch`
+  events is the real number. To count, a limited JSONL or CSV file is read up to its limit, a Parquet file from its
+  footer and a JSON file whole, once per version of the file. ([#259](https://github.com/Atena-IT/open-arena/pull/259),
+  [#265](https://github.com/Atena-IT/open-arena/pull/265))
+- A `local` file that does not parse (an unreadable JSONL row, a CSV error, a 0-byte `.json`, a `.json` that is not a
+  list of records) fails only the cells of its dataset, with the parser's message. With no `limit` it ended the whole
+  run with that message. ([#259](https://github.com/Atena-IT/open-arena/pull/259),
+  [#265](https://github.com/Atena-IT/open-arena/pull/265))
+- An `ollama/` or `ollama_chat/` model with no Ollama at its address fails its cell at once with `cannot reach Ollama at
+  ADDRESS. Start it (ollama serve), pull the model (ollama pull NAME), or set OLLAMA_API_BASE.`, instead of after every
+  row's retries with LiteLLM's `All connection attempts failed`. The address is `OLLAMA_API_BASE`, else
+  `http://localhost:11434`; the check tries the next address of the name after 0.25 s and gives up after 3 s, and an
+  `OLLAMA_API_BASE` that is no URL fails the cell saying so. It is not made for an Ollama at another machine's address
+  when a proxy is set for it, for a Harbor or A2A cell, for the model of a judge, or on an event loop that cannot try
+  the next address (uvloop): those are called as before. ([#258](https://github.com/Atena-IT/open-arena/pull/258),
+  [#265](https://github.com/Atena-IT/open-arena/pull/265))
+- A cell that fails on purpose (no Ollama, no rows, no row answered) reads `<model> failed: <why>` in the run's report,
+  without the `keras_tuner.src.errors.FailedTrialError:` path in front.
+  ([#258](https://github.com/Atena-IT/open-arena/pull/258))
+- `openarena --version` prints the installed version (`openarena, version 1.1.1`) instead of `Error: No such option
+  '--version'`. ([#255](https://github.com/Atena-IT/open-arena/pull/255))
+- Ctrl-C during `openarena evaluations run` prints `Stopped. Finished cells are kept; run the same command to resume.`
+  and exits 130, instead of only `Aborted!` and exit 1. With `--no-cache`, which drops the saved cells as the run
+  starts, it says `run it again without --no-cache to resume`, and before the first cell is built, `Stopped before any
+  cell ran; run the same command to start over.` ([#255](https://github.com/Atena-IT/open-arena/pull/255),
+  [#262](https://github.com/Atena-IT/open-arena/pull/262))
 - A sweep that lists a model or a dataset twice is refused as fast as one that does not: finding the repeat took time
-  that grew with the square of the list, so a spec of 40,000 names held its reader for 29 s (it is now one pass). The message
-  and the rule are the same.
-- **Scores change:** `lm_as_judge` and `multi_judge_panel` with `instructions` of their own end them with the scale they answer on: a float
-  from 0.0 to 1.0, another scale named above converted linearly onto it. The framework says the scale only in the
-  instructions it defaults to, so "grade from 1 to 5" was the one scale the judge read while its answer took 0.0 to 1.0,
-  and its scores fitted neither. **Runs again:** the cells of such a reward, which a finished run kept with those scores,
-  run again the next time the evaluation runs; no other reward's cells do.
-- A dataset with no rows (an empty `local` file) fails each of its cells with `dataset 'NAME' has no rows: check its
-  path 'PATH'`, before any model call. The reason named the framework and an object at a memory address, not the dataset
-  or its file.
+  that grew with the square of the list, so a spec of 40,000 names held its reader for 29 s (it is now one pass). The
+  message and the rule are the same. ([#268](https://github.com/Atena-IT/open-arena/pull/268))
 
 ## [1.1.0] - 2026-12-18
 
@@ -355,6 +393,7 @@ The first tagged version.
   ([#19](https://github.com/Atena-IT/open-arena/pull/19)).
 - The `forge_gpt54` verifier reproduction benchmark ([#14](https://github.com/Atena-IT/open-arena/pull/14)).
 
+[1.1.1]: https://github.com/Atena-IT/open-arena/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Atena-IT/open-arena/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Atena-IT/open-arena/compare/8e40fea...v1.0.0
 [0.2.0]: https://github.com/Atena-IT/open-arena/compare/v0.1.0...8e40fea
