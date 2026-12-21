@@ -183,6 +183,7 @@ def test_the_repeat_of_a_name_is_found_in_one_pass_over_a_long_list():
     Counted, not timed, so it holds on any machine: `Counter` hashes and compares only names that collide.
     """
     from openarena.config import EvaluationSpec
+    from openarena.config.errors import Invalid
 
     class Name(str):
         compared = 0
@@ -197,7 +198,7 @@ def test_the_repeat_of_a_name_is_found_in_one_pass_over_a_long_list():
     EvaluationSpec.model_construct(language_models=["m"], datasets=names)._each_name_once()
     assert Name.compared == 0  # `list.count` made 4,000,000
     again = [Name("z"), Name("b"), *names, Name("z"), Name("b"), Name("b")]
-    with pytest.raises(Exception, match=r"`datasets:` lists 'b', 'z' more than once"):
+    with pytest.raises(Invalid, match=r"`datasets:` lists 'b', 'z' more than once"):
         EvaluationSpec.model_construct(language_models=["m"], datasets=again)._each_name_once()
 
 
