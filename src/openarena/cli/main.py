@@ -620,6 +620,7 @@ def _engine_note() -> None:
 
 
 @click.group(cls=_Arena)
+@click.version_option(package_name="open-arena", prog_name="openarena")
 def cli() -> None:
     """Open arena: evaluate models on datasets, and rank them on leaderboards."""
     _printable_streams()
@@ -820,6 +821,12 @@ def evaluations_run(
         )
     except Refused as e:
         raise click.ClickException(str(e)) from None
+    except KeyboardInterrupt:
+        # Each finished cell is already saved in the state dir, so the same command resumes; `--no-cache` would wipe it.
+        again = "run it again without --no-cache" if no_cache else "run the same command"
+        console.print()
+        console.print(f"Stopped. Finished cells are kept; {again} to resume.", soft_wrap=True)
+        raise SystemExit(130) from None
     _finish(result, json_out)
 
 
