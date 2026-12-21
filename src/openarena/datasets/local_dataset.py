@@ -199,7 +199,7 @@ class LocalDataset(Dataset):
 
     def _row_count(self, limit: int | None = None) -> int:
         """The file's rows, up to `limit` if given, counted once per version of the file: the trainer asks every
-        dataset its length. Up to a limit, the rows are read as a run reads them and the ones past it are not."""
+        dataset its length. Up to a limit, JSONL and CSV stop reading at it; a JSON file is parsed whole."""
         stat = self.path.stat()
         stamp = (stat.st_mtime_ns, stat.st_size, limit)
         if self._counted is None or self._counted[0] != stamp:

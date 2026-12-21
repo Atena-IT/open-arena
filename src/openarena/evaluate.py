@@ -778,12 +778,6 @@ async def _run_cell(tuner, trial, **fit_kwargs) -> None:
     with _TUNER:
         tuner.on_trial_begin(trial)
     try:
-        # A dataset with no rows: said here with its name, where the framework would name an object at an address.
-        if _num_batches(rows := fit_kwargs.get("x")) == 0:
-            where = getattr(rows, "path", None)
-            raise keras_tuner.errors.FailedTrialError(
-                f"dataset '{tuner.project_name}' has no rows: check " + (f"its path '{where}'" if where else "its source")
-            )
         results = await run_trial_async(tuner, trial, **fit_kwargs)
         objective = tuner.oracle.objective
         tuner_utils.validate_trial_results(results, objective, "Tuner.run_trial()")
@@ -1412,6 +1406,15 @@ async def run_sweep(
                 reward_spec=reward_spec, target=target, beside=beside, trace=trace, programs=programs, broken=broken,
             ):
                 """Build the cell's program, as the cell starts: one cell's program (and its judge's sandbox) is open at a time."""
+                # A dataset with no rows fails its cell before anything is built: said with its name, where the framework
+                # would name an object at an address, and with no program to close (only a trial closes one).
+                if _num_batches(ds) == 0:
+                    where, limit = getattr(ds, "path", None), getattr(ds, "limit", None)
+                    broken[model_id] = keras_tuner.errors.FailedTrialError(
+                        f"dataset '{ds_name}' has no rows" + (f" within its limit {limit}" if limit == 0 else "")
+                        + ": check " + (f"its path '{where}'" if where else "its source")
+                    )
+                    return
                 # No Ollama at the model's address fails the cell at once, saying so, not after every row's retries.
                 # A Harbor agent calls the model from its sandbox, where the address may mean another machine.
                 if kind not in ("a2a", "harbor") and (down := await ollama_down(cfg.model_id(model_id))):
