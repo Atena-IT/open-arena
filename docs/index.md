@@ -44,8 +44,8 @@ openarena is a Python package (Python 3.12 to 3.14), published on PyPI as
 [open-arena](https://github.com/Atena-IT/open-arena). It installs one command,
 `openarena`. There are several ways to install it: pick the one that fits how
 you manage Python. [uv](https://docs.astral.sh/uv/) also fetches the Python it
-needs, which is the reason to pick it when your system `python3` is older than
-3.12.
+needs, which is the reason to pick it when your system `python3` is outside
+3.12 to 3.14.
 
 openarena runs on macOS and Linux. On Windows, whatever runs or checks a
 workspace here (`check`, `evaluations run`, `leaderboards run`) runs inside WSL2,
@@ -79,14 +79,16 @@ Install openarena:
 
     Pick this when you already manage your own Python (3.12 to 3.14) and
     want openarena next to your other packages. `openarena` is on your
-    `PATH` while the environment is active. An older `python3` (macOS ships
-    3.9) finds no matching release: use uv instead, or a newer Python. On
+    `PATH` while the environment is active. A `python3` outside 3.12 to
+    3.14 (macOS ships 3.9) finds no matching release: use uv instead, or
+    another Python. On
     Debian and Ubuntu, `venv` needs the `python3-venv` package first.
 
 === "uv, as a tool"
 
-    Only this method, and the clone below, need uv. Install it, then open a
-    new terminal so that `uv` is on your `PATH`:
+    Only this method, and **From a clone**, need uv. Install it, then open a
+    new terminal (on Windows, a new Ubuntu terminal) so that `uv` is on your
+    `PATH`:
 
     ```shell
     curl -LsSf https://astral.sh/uv/install.sh | sh
