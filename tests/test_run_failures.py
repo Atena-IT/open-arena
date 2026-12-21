@@ -169,8 +169,11 @@ def test_a_limit_of_zero_says_the_limit_emptied_the_dataset_not_its_file(tmp_pat
     (configs / "datasets.yaml").write_text(yaml.safe_dump(datasets))
     (configs / "evaluations.yaml").write_text(yaml.safe_dump({"evaluations": {"e": {"language_models": ["nokey"], "datasets": ["none"]}}}))
     run = CliRunner().invoke(cli, ["evaluations", "run", "e", "--configs", str(configs), "--state-dir", str(state)])
+    said = " ".join(run.output.split())
     assert run.exit_code == 1, run.output
-    assert f"dataset 'none' has no rows within its limit 0: check its path '{tmp_path / 'rows.jsonl'}'" in " ".join(run.output.split())
+    assert "dataset 'none' has no rows within its limit 0: raise its limit" in said and "rows.jsonl" not in said
+    rows = json.loads((state / "e" / "result.json").read_text())["rows"]
+    assert [(r["dataset"], r["status"], r["value"]) for r in rows] == [("none", "FAILED", None)]
 
 
 @pytest.mark.parametrize(
@@ -210,6 +213,17 @@ def test_the_ollama_probe_tries_the_next_address_early_like_litellm_does(monkeyp
     monkeypatch.setenv("OLLAMA_API_BASE", "http://localhost:11434")
     assert "cannot reach Ollama" in asyncio.run(ollama_down("ollama/llama3.2"))
     assert seen == {"happy_eyeballs_delay": 0.25}  # a dead IPv6 address must not use the whole 3 s
+
+
+def test_an_event_loop_with_no_happy_eyeballs_leaves_the_ollama_unchecked(monkeypatch):
+    from openarena.evaluate import ollama_down
+
+    async def uvloop_like(host, port, **kwargs):
+        raise TypeError("create_connection() got an unexpected keyword argument 'happy_eyeballs_delay'")
+
+    monkeypatch.setattr(asyncio, "open_connection", uvloop_like)
+    monkeypatch.setenv("OLLAMA_API_BASE", "http://localhost:11434")
+    assert asyncio.run(ollama_down("ollama/llama3.2")) is None  # not said down: the sweep goes on
 
 
 def test_a_run_whose_cells_all_scored_exits_0(tmp_path, monkeypatch):

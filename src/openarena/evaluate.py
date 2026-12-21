@@ -373,6 +373,8 @@ async def ollama_down(model_id: str) -> str | None:
         # Next address after 0.25 s, as litellm's HTTP clients do: a dead IPv6 address must not use the whole limit.
         connecting = asyncio.open_connection(url.hostname, port, happy_eyeballs_delay=0.25)
         _, writer = await asyncio.wait_for(connecting, OLLAMA_CONNECT_S)
+    except TypeError:  # a loop with no happy eyeballs (uvloop): not asked, as for a proxy
+        return None
     except (OSError, ValueError, asyncio.TimeoutError):
         return f"cannot reach Ollama at {base}. Start it (ollama serve), pull the model (ollama pull {name}), or set OLLAMA_API_BASE."
     writer.close()
@@ -1418,15 +1420,6 @@ async def run_sweep(
                 reward_spec=reward_spec, target=target, beside=beside, trace=trace, programs=programs, broken=broken,
             ):
                 """Build the cell's program, as the cell starts: one cell's program (and its judge's sandbox) is open at a time."""
-                # A dataset with no rows fails its cell before anything is built: said with its name, where the framework
-                # would name an object at an address, and with no program to close (only a trial closes one).
-                if _num_batches(ds) == 0:
-                    where, limit = getattr(ds, "path", None), getattr(ds, "limit", None)
-                    broken[model_id] = keras_tuner.errors.FailedTrialError(
-                        f"dataset '{ds_name}' has no rows" + (f" within its limit {limit}" if limit == 0 else "")
-                        + ": check " + (f"its path '{where}'" if where else "its source")
-                    )
-                    return
                 # No Ollama at the model's address fails the cell at once, saying so, not after every row's retries.
                 # A Harbor agent calls the model from its sandbox, where the address may mean another machine.
                 if kind not in ("a2a", "harbor") and (down := await ollama_down(cfg.model_id(model_id))):
@@ -1528,6 +1521,17 @@ async def run_sweep(
                 await _release(_not_held(owned, reward, programs.get(model_id)))
 
             batches_total = _num_batches(ds)
+            if batches_total == 0:
+                # A dataset with no rows fails each of its cells before anything is built (`run_cell` builds no model
+                # that is `broken`): said with its name, where the framework would name an object at an address, and
+                # with no program to close (only a trial closes one). One exception per model: a raised one keeps its trace.
+                where = getattr(ds, "path", None)
+                why = (
+                    f"dataset '{ds_name}' has no rows within its limit 0: raise its limit"
+                    if getattr(ds, "limit", None) == 0
+                    else f"dataset '{ds_name}' has no rows: check " + (f"its path '{where}'" if where else "its source")
+                )
+                broken.update({m: keras_tuner.errors.FailedTrialError(why) for m in model_ids})
             emit(
                 {
                     "event": "dataset_ready",
