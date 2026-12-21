@@ -197,6 +197,21 @@ def test_a_row_that_does_not_parse_within_the_limit_fails_the_cell_not_the_run(t
     assert [(r["dataset"], r["status"]) for r in rows] == [("bad", "FAILED")]
 
 
+def test_the_ollama_probe_tries_the_next_address_early_like_litellm_does(monkeypatch):
+    from openarena.evaluate import ollama_down
+
+    seen = {}
+
+    async def fake_open_connection(host, port, **kwargs):
+        seen.update(kwargs)
+        raise OSError("down")
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    monkeypatch.setenv("OLLAMA_API_BASE", "http://localhost:11434")
+    assert "cannot reach Ollama" in asyncio.run(ollama_down("ollama/llama3.2"))
+    assert seen == {"happy_eyeballs_delay": 0.25}  # a dead IPv6 address must not use the whole 3 s
+
+
 def test_a_run_whose_cells_all_scored_exits_0(tmp_path, monkeypatch):
     import openarena.evaluate as evaluate
 

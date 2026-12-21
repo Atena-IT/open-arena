@@ -370,7 +370,9 @@ async def ollama_down(model_id: str) -> str | None:
     if not _loopback(url.hostname) and (url.scheme in proxies or "all" in proxies) and not urllib.request.proxy_bypass(url.hostname or ""):
         return None
     try:
-        _, writer = await asyncio.wait_for(asyncio.open_connection(url.hostname, port), OLLAMA_CONNECT_S)
+        # Next address after 0.25 s, as litellm's HTTP clients do: a dead IPv6 address must not use the whole limit.
+        connecting = asyncio.open_connection(url.hostname, port, happy_eyeballs_delay=0.25)
+        _, writer = await asyncio.wait_for(connecting, OLLAMA_CONNECT_S)
     except (OSError, ValueError, asyncio.TimeoutError):
         return f"cannot reach Ollama at {base}. Start it (ollama serve), pull the model (ollama pull {name}), or set OLLAMA_API_BASE."
     writer.close()
