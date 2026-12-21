@@ -83,9 +83,24 @@ def _closed_port() -> int:
         return s.getsockname()[1]
 
 
+def _listening():
+    import socket
+
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    return server
+
+
 def test_an_ollama_model_with_no_ollama_fails_its_cell_at_once_saying_how_to_start_it(tmp_path, monkeypatch):
-    base = f"http://127.0.0.1:{_closed_port()}"
-    monkeypatch.setenv("OLLAMA_API_BASE", base)
+    import openarena.evaluate as evaluate
+
+    # The engine's calls go to `localhost:<OLLAMA_PORT>`, here a port nothing listens on; an Ollama that answers at
+    # `OLLAMA_API_BASE` is no help, as the call never goes there.
+    port = _closed_port()
+    monkeypatch.setattr(evaluate, "OLLAMA_PORT", port)
+    server = _listening()
+    monkeypatch.setenv("OLLAMA_API_BASE", f"http://127.0.0.1:{server.getsockname()[1]}")
     configs, state = _workspace(tmp_path), tmp_path / "state"
     models = configs / "models.yaml"
     models.write_text(yaml.safe_dump({"models": {"qwen25": {"model": "ollama/qwen2.5:3b"}}}))
@@ -93,43 +108,53 @@ def test_an_ollama_model_with_no_ollama_fails_its_cell_at_once_saying_how_to_sta
     run = CliRunner().invoke(cli, ["evaluations", "run", "e", "--configs", str(configs), "--state-dir", str(state)])
     said = " ".join(run.output.split())
     assert run.exit_code == 1, run.output
-    assert f"qwen25 failed: cannot reach Ollama at {base}. Start it (ollama serve), pull the model (ollama pull qwen2.5:3b), or set OLLAMA_API_BASE." in said
+    server.close()
+    assert f"qwen25 failed: cannot reach Ollama at http://localhost:{port}. Start it (ollama serve) and pull the model (ollama pull qwen2.5:3b)." in said
+    assert "OLLAMA_API_BASE" not in said
     assert "FailedTrialError" not in said and "LiteLLM" not in said  # no row was called
     rows = json.loads((state / "e" / "result.json").read_text())["rows"]
     assert {(r["dataset"], r["status"]) for r in rows} == {("qa", "FAILED")}
 
 
 def test_only_an_ollama_model_whose_server_does_not_answer_is_said_down(monkeypatch):
-    import socket
-
-    from openarena.evaluate import OLLAMA_DEFAULT_BASE, ollama_down
+    import openarena.evaluate as evaluate
+    from openarena.evaluate import ollama_down
 
     assert asyncio.run(ollama_down("openai/gpt-4o-mini")) is None
-    monkeypatch.setenv("OLLAMA_API_BASE", f"http://127.0.0.1:{_closed_port()}")
-    assert "cannot reach Ollama" in asyncio.run(ollama_down("ollama_chat/llama3.2"))
-    with socket.socket() as server:
-        server.bind(("127.0.0.1", 0))
-        server.listen()
-        monkeypatch.setenv("OLLAMA_API_BASE", f"127.0.0.1:{server.getsockname()[1]}")  # no scheme, as some write it
+    monkeypatch.setattr(evaluate, "OLLAMA_PORT", _closed_port())
+    down = asyncio.run(ollama_down("ollama_chat/llama3.2"))
+    assert f"cannot reach Ollama at http://localhost:{evaluate.OLLAMA_PORT}" in down and "OLLAMA_API_BASE" not in down
+    with _listening() as server:
+        monkeypatch.setattr(evaluate, "OLLAMA_PORT", server.getsockname()[1])
         assert asyncio.run(ollama_down("ollama/llama3.2")) is None
-    # A base that is no URL is said, as the cell's reason: it does not raise out of the sweep.
-    monkeypatch.setenv("OLLAMA_API_BASE", "http://[::1")
-    assert "OLLAMA_API_BASE is not a valid URL (http://[::1)" in asyncio.run(ollama_down("ollama/llama3.2"))
-    # Behind a proxy another machine's Ollama is left to the calls, which go through it; this machine's is still asked.
+
+
+def test_the_ollama_check_asks_where_the_call_goes_whatever_ollama_api_base_says(monkeypatch):
+    import openarena.evaluate as evaluate
+    from openarena.evaluate import ollama_down
+
+    # An Ollama answers where the call goes: an `OLLAMA_API_BASE` nothing answers at does not fail the cell.
+    with _listening() as there:
+        monkeypatch.setattr(evaluate, "OLLAMA_PORT", there.getsockname()[1])
+        monkeypatch.setenv("OLLAMA_API_BASE", f"http://127.0.0.1:{_closed_port()}")
+        assert asyncio.run(ollama_down("ollama/llama3.2")) is None
+    # Nothing answers where the call goes: an Ollama at `OLLAMA_API_BASE` does not pass the cell.
+    with _listening() as elsewhere:
+        monkeypatch.setenv("OLLAMA_API_BASE", f"http://127.0.0.1:{elsewhere.getsockname()[1]}")
+        monkeypatch.setattr(evaluate, "OLLAMA_PORT", _closed_port())
+        assert "cannot reach Ollama" in asyncio.run(ollama_down("ollama/llama3.2"))
+
+
+def test_a_proxy_does_not_leave_the_local_ollama_unasked(monkeypatch):
+    import openarena.evaluate as evaluate
+    from openarena.evaluate import ollama_down
+
     for name in ("NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:3128")
-    monkeypatch.setenv("OLLAMA_API_BASE", "http://ollama.invalid:11434")
-    assert asyncio.run(ollama_down("ollama/llama3.2")) is None
-    monkeypatch.delenv("HTTP_PROXY")
-    monkeypatch.setenv("ALL_PROXY", "http://proxy.invalid:3128")  # httpx sends every scheme through it too
-    assert asyncio.run(ollama_down("ollama/llama3.2")) is None
-    monkeypatch.setenv("OLLAMA_API_BASE", f"http://127.0.0.1:{_closed_port()}")
+    monkeypatch.setenv("ALL_PROXY", "http://proxy.invalid:3128")
+    monkeypatch.setattr(evaluate, "OLLAMA_PORT", _closed_port())
     assert "cannot reach Ollama" in asyncio.run(ollama_down("ollama/llama3.2"))
-    monkeypatch.delenv("ALL_PROXY")
-    monkeypatch.delenv("OLLAMA_API_BASE")
-    if asyncio.run(ollama_down("ollama/llama3.2")) is not None:  # no Ollama on this machine: the default address is said
-        assert OLLAMA_DEFAULT_BASE in asyncio.run(ollama_down("ollama/llama3.2"))
 
 
 @pytest.mark.parametrize("limit", [{}, {"limit": 5}], ids=["no limit", "limit"])
@@ -206,13 +231,14 @@ def test_the_ollama_probe_tries_the_next_address_early_like_litellm_does(monkeyp
     seen = {}
 
     async def fake_open_connection(host, port, **kwargs):
-        seen.update(kwargs)
+        seen.update(kwargs, host=host, port=port)
         raise OSError("down")
 
     monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
-    monkeypatch.setenv("OLLAMA_API_BASE", "http://localhost:11434")
-    assert "cannot reach Ollama" in asyncio.run(ollama_down("ollama/llama3.2"))
-    assert seen == {"happy_eyeballs_delay": 0.25}  # a dead IPv6 address must not use the whole 3 s
+    monkeypatch.setenv("OLLAMA_API_BASE", "http://elsewhere.invalid:1234")
+    assert "cannot reach Ollama at http://localhost:11434" in asyncio.run(ollama_down("ollama/llama3.2"))
+    # The framework's default address, not `OLLAMA_API_BASE`; a dead IPv6 address must not use the whole 3 s.
+    assert seen == {"host": "localhost", "port": 11434, "happy_eyeballs_delay": 0.25}
 
 
 def test_an_event_loop_with_no_happy_eyeballs_leaves_the_ollama_unchecked(monkeypatch):
@@ -222,7 +248,6 @@ def test_an_event_loop_with_no_happy_eyeballs_leaves_the_ollama_unchecked(monkey
         raise TypeError("create_connection() got an unexpected keyword argument 'happy_eyeballs_delay'")
 
     monkeypatch.setattr(asyncio, "open_connection", uvloop_like)
-    monkeypatch.setenv("OLLAMA_API_BASE", "http://localhost:11434")
     assert asyncio.run(ollama_down("ollama/llama3.2")) is None  # not said down: the sweep goes on
 
 

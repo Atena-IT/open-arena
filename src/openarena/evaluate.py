@@ -28,14 +28,10 @@ import csv
 import functools
 import hashlib
 import inspect
-import ipaddress
 import json
-import os
 import sys
 import threading
 import traceback
-import urllib.parse
-import urllib.request
 import warnings
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -335,48 +331,31 @@ class _NoAnswerGuard(synalinks.callbacks.Callback):
 # How much of the first row's error a failed cell quotes: a Harbor trial's keeps the end of what the command printed.
 MAX_FIRST_ERROR = 2000
 
-# Where litellm calls an `ollama/` id when `OLLAMA_API_BASE` is not set, and how long a connection to it may take.
-OLLAMA_DEFAULT_BASE = "http://localhost:11434"
+# Where the engine's calls to an `ollama/` model go, and how long a connection to it may take. The framework gives a
+# model built with no `api_base` `http://localhost:11434`, and a model entry takes none: `OLLAMA_API_BASE` is not read.
+OLLAMA_HOST = "localhost"
+OLLAMA_PORT = 11434
 OLLAMA_CONNECT_S = 3.0
 
 
-def _loopback(host: str | None) -> bool:
-    if host is None or host.lower() == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
 async def ollama_down(model_id: str) -> str | None:
-    """Why an `ollama/` (or `ollama_chat/`) model cannot be called, when no Ollama answers at its address; else None.
+    """Why an `ollama/` (or `ollama_chat/`) model cannot be called, when no Ollama answers where its calls go; else None.
 
     Every row's call would fail to connect, each after the framework's retries: minutes before the cell fails, with
     LiteLLM's text that names neither the address nor the fix (ABC-377). Asked once, as the cell is built.
+    The address is this machine's, so a proxy changes nothing about whether something listens there: it is always asked.
     """
     provider, _, name = model_id.partition("/")
     if provider not in ("ollama", "ollama_chat") or not name:
         return None
-    base = os.environ.get("OLLAMA_API_BASE") or OLLAMA_DEFAULT_BASE
-    try:  # a base that is no URL (`http://[::1`) fails this cell, not the whole sweep
-        url = urllib.parse.urlsplit(base if "://" in base else f"http://{base}")
-        port = url.port or (443 if url.scheme == "https" else 80)
-    except ValueError:
-        return f"OLLAMA_API_BASE is not a valid URL ({base}): set it to Ollama's address, e.g. {OLLAMA_DEFAULT_BASE}."
-    # Through a proxy, litellm's calls reach hosts this connection may not: another machine's Ollama is not asked then.
-    # A proxy cannot reach this machine's own Ollama, so a local address is always asked.
-    proxies = urllib.request.getproxies()
-    if not _loopback(url.hostname) and (url.scheme in proxies or "all" in proxies) and not urllib.request.proxy_bypass(url.hostname or ""):
-        return None
     try:
         # Next address after 0.25 s, as litellm's HTTP clients do: a dead IPv6 address must not use the whole limit.
-        connecting = asyncio.open_connection(url.hostname, port, happy_eyeballs_delay=0.25)
+        connecting = asyncio.open_connection(OLLAMA_HOST, OLLAMA_PORT, happy_eyeballs_delay=0.25)
         _, writer = await asyncio.wait_for(connecting, OLLAMA_CONNECT_S)
-    except TypeError:  # a loop with no happy eyeballs (uvloop): not asked, as for a proxy
+    except TypeError:  # a loop with no happy eyeballs (uvloop): not asked
         return None
-    except (OSError, ValueError, asyncio.TimeoutError):
-        return f"cannot reach Ollama at {base}. Start it (ollama serve), pull the model (ollama pull {name}), or set OLLAMA_API_BASE."
+    except (OSError, asyncio.TimeoutError):
+        return f"cannot reach Ollama at http://{OLLAMA_HOST}:{OLLAMA_PORT}. Start it (ollama serve) and pull the model (ollama pull {name})."
     writer.close()
     return None
 

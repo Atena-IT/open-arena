@@ -298,8 +298,8 @@ python -c "import json,sys; t=json.load(open(sys.argv[1])); print(t['hyperparame
 |---|---|---|
 | `no row got an answer: all N row(s) failed; the first error: <error>` | no row of the cell got an answer; the error after `the first error:` says why, as in the rows below | fix it and run again: the failed cell runs, no `--no-cache` needed |
 | an authentication error | the provider's key is not set | set it in `.env`, run again (it resumes) |
-| `cannot reach Ollama at <address>. Start it (ollama serve), ...` | no Ollama answers at `OLLAMA_API_BASE` (else `http://localhost:11434`); the cell failed before any row was called | start Ollama, or set `OLLAMA_API_BASE`, and run again |
-| connection refused | `HOSTED_VLLM_API_BASE` unset, or its server not running, or an Ollama behind a proxy, which the run does not check first, not running | start the model server |
+| `cannot reach Ollama at http://localhost:11434. Start it (ollama serve), ...` | no Ollama answers at `http://localhost:11434`, where the run calls an `ollama/` model; the cell failed before any row was called | start Ollama, pull the model, and run again |
+| connection refused | `HOSTED_VLLM_API_BASE` unset, or its server not running | start the model server |
 | model not found | a wrong id in `models.yaml` | fix `model:` |
 | `could not load the MCP tools of [...]` | an agent's MCP server is down, its command is not on the `PATH`, or it exposes no tools | start the server or fix its entry; only that agent's cells failed |
 | an error reading the dataset | a wrong `path`, `name` or `split`, or a template naming a missing column | look at a real row, fix `config` |

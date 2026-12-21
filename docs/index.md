@@ -510,7 +510,7 @@ Other mistakes and what you see:
 | `no configs folder at configs` | Run from outside the workspace | `cd` into the folder holding `configs/`, or pass `--configs` |
 | `no evaluation 'smok' in configs; choose one of: harbor, smoke` | Wrong evaluation name | Use a listed name; `openarena evaluations list` shows them |
 | `failed: no row got an answer ...` naming `Missing credentials` | Key not in `.env`, or a stale one exported in the shell | Set the key, then rerun |
-| `qwen25 failed: cannot reach Ollama at http://localhost:11434 ...`, within seconds | Ollama not running, or on another address | Start it (`ollama serve`), or set `OLLAMA_API_BASE` in `.env`, then rerun |
+| `qwen25 failed: cannot reach Ollama at http://localhost:11434 ...`, within seconds | Ollama not running | Start it (`ollama serve`), then rerun |
 | `failed: no row got an answer ...` with a "not found" error | The model not pulled | `ollama pull` the model, rerun |
 | `failed: ...` under a model | The cell raised an error; the message says why | Fix what it names, and rerun |
 | `not set in the environment: NAME (at ...)` | A config uses `${NAME}` and the variable is set nowhere | Add it to `.env`, or export it |
