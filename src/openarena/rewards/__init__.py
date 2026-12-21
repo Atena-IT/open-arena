@@ -177,6 +177,22 @@ def output_field(name: str, field: str) -> str:
     return f"output_{field}" if cls is not None and issubclass(cls, synalinks.rewards.ProgramAsJudge) else field
 
 
+# What a judge is told of its scale when the user writes its instructions. The framework says it only in the instructions it
+# defaults to, so a user's "grade from 1 to 5" was all the judge read while its answer schema took 0.0 to 1.0 (ABC-161).
+SCALE_ADVICE = (
+    "Whatever scale the instructions above use, the reward you answer is a float between 0.0 and 1.0, 0.0 being very bad and 1.0 "
+    "very good. If they name another scale (1 to 5, 1 to 10, a percentage), convert the grade linearly: the lowest grade is 0.0 "
+    "and the highest is 1.0."
+)
+# The judges whose answer schema is that 0.0 to 1.0 float. The agent judges answer a 1 to 20 rating and a rubric judge its rubric's.
+_FLOAT_SCALE_JUDGES = (synalinks.rewards.LMAsJudge, MultiJudgePanel)
+
+
+def with_scale_advice(instructions: str) -> str:
+    """`instructions` followed by the scale the judge answers on, once."""
+    return instructions if SCALE_ADVICE in instructions else f"{instructions.rstrip()}\n\n{SCALE_ADVICE}"
+
+
 # The spec key naming the answer's fields a reward is scoped to (`AnswerFields`); not a constructor kwarg.
 ANSWER_FIELDS = "answer_fields"
 
@@ -309,6 +325,8 @@ def get(spec, **kwargs):
         raise KeyError(f"Unknown reward {name!r}. Known: {known}")
     fields = kwargs.pop(ANSWER_FIELDS, None)
     kwargs = build_models(kwargs)
+    if issubclass(cls, _FLOAT_SCALE_JUDGES) and isinstance(kwargs.get("instructions"), str) and kwargs["instructions"].strip():
+        kwargs["instructions"] = with_scale_advice(kwargs["instructions"])
     if needs(cls) == "embedding_model":
         # Named by its id, or left to the default, the framework would build the model anew on every call, out of
         # the program's reach: its calls would count nowhere. Built once here, they count as `reward_embedding_cost`.
