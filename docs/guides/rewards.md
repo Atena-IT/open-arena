@@ -412,7 +412,8 @@ quality. Say what full marks, half marks and zero look like, with the concrete
 faults that cost points. Say what does not count (length, format): judges
 otherwise favour long, confident answers. Mention the `gold_` fields when
 there is a reference, so the judge grades against it rather than against its
-own knowledge.
+own knowledge. The judge answers from 0.0 to 1.0 whatever scale you write in: instructions of your own are ended with
+that scale, and a scale they name ("from 1 to 5") is converted linearly onto it, but saying what 1.0 and 0.0 mean keeps the grades exact.
 
 **When**: free text with one notion of good: correctness against a reference,
 helpfulness, a style rule. To know *which* aspect failed, use rubrics.
