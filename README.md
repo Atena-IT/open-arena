@@ -229,7 +229,7 @@ uv sync
 export ARENA_TELEMETRY=0                               # your own runs are not usage (Telemetry)
 uv run openarena --help
 uv run pytest                                          # no network needed
-uvx ruff check .
+uvx ruff@0.15.18 check .
 uv run --group docs zensical build --clean --strict    # the docs site, into site/
 uv run --group docs zensical serve -a localhost:8100   # preview while editing
 ```
