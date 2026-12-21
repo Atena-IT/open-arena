@@ -70,7 +70,7 @@ from synalinks.src.modules.module import release_resource  # noqa: E402
 from openarena.programs.agent_program import McpToolsUnavailable  # noqa: E402
 from openarena.programs.utils import answer_layout, template_keys, with_provider_routing  # noqa: E402
 from openarena.results import SweepResults  # noqa: E402
-from openarena.rewards import _REWARD_TYPES, build_models, get as get_reward  # noqa: E402
+from openarena.rewards import _REWARD_TYPES, SCALE_ADVICE, build_models, get as get_reward, states_scale  # noqa: E402
 
 
 class SweepCancelled(keras_tuner.errors.FatalError):
@@ -985,6 +985,16 @@ def _scoring(entry, *, dataset: bool = False):
     return entry
 
 
+def _scale_part(reward) -> list:
+    """What a judge is told of its scale beyond its entry, when `get` tells it: the cells scored before it did are not this reward's.
+
+    Nothing for any other reward, so its hash, and the cells cached under it, stay as they were.
+    """
+    cls = _REWARD_TYPES.get(reward.get("type")) if isinstance(reward, dict) else None
+    config = reward.get("config") if isinstance(reward, dict) else None
+    return [SCALE_ADVICE] if cls is not None and isinstance(config, dict) and states_scale(cls, config) else []
+
+
 def _defaults_used(name, kwargs: dict) -> set[str]:
     """Which of the evaluation's default models (`language`, `embedding`) the reward or metric `name` falls back to.
 
@@ -1052,7 +1062,7 @@ def _fingerprints(raw: dict, ds_name: str, model_ids: list[str]) -> dict[str, di
         used |= _defaults_used(name, kwargs if isinstance(kwargs, dict) else {})
     dataset_part = [_scoring(dataset, dataset=True), evaluation.get("metrics")]
     reward_part = [_scoring(reward), evaluation.get("default_language_model") if "language" in used else None,
-                   evaluation.get("default_embedding_model") if "embedding" in used else None]
+                   evaluation.get("default_embedding_model") if "embedding" in used else None, *_scale_part(reward)]
     digest = lambda *value: hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]  # noqa: E731
     shared = {"dataset": digest(dataset_part, _declared(raw, *dataset_part)), "reward": digest(reward_part, _declared(raw, *reward_part))}
     entry = lambda m: _scoring((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m))  # noqa: E731

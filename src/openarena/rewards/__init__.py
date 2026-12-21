@@ -188,6 +188,12 @@ SCALE_ADVICE = (
 _FLOAT_SCALE_JUDGES = (synalinks.rewards.LMAsJudge, MultiJudgePanel)
 
 
+def states_scale(cls, kwargs: dict) -> bool:
+    """Whether `get` ends the `instructions` a `cls` reward is given with `SCALE_ADVICE`."""
+    instructions = kwargs.get("instructions")
+    return issubclass(cls, _FLOAT_SCALE_JUDGES) and isinstance(instructions, str) and bool(instructions.strip())
+
+
 def with_scale_advice(instructions: str) -> str:
     """`instructions` followed by the scale the judge answers on, once."""
     return instructions if SCALE_ADVICE in instructions else f"{instructions.rstrip()}\n\n{SCALE_ADVICE}"
@@ -325,7 +331,7 @@ def get(spec, **kwargs):
         raise KeyError(f"Unknown reward {name!r}. Known: {known}")
     fields = kwargs.pop(ANSWER_FIELDS, None)
     kwargs = build_models(kwargs)
-    if issubclass(cls, _FLOAT_SCALE_JUDGES) and isinstance(kwargs.get("instructions"), str) and kwargs["instructions"].strip():
+    if states_scale(cls, kwargs):
         kwargs["instructions"] = with_scale_advice(kwargs["instructions"])
     if needs(cls) == "embedding_model":
         # Named by its id, or left to the default, the framework would build the model anew on every call, out of

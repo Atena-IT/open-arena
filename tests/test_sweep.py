@@ -526,6 +526,29 @@ def test_a_key_the_hash_has_no_exclusion_for_is_in_it(tmp_path):
         assert [k for k in before if before[k] != after[k]] == [part], edit
 
 
+@pytest.mark.parametrize(
+    "reward, runs_again",
+    [
+        ({"type": "lm_as_judge", "config": {"language_model": "judge", "instructions": "Assegna un voto da 1 a 5."}}, True),
+        ({"type": "multi_judge_panel", "config": {"panel_language_models": ["judge"], "smart_language_model": "judge", "instructions": "Grade 1 to 5."}}, True),
+        ({"type": "lm_as_judge", "config": {"language_model": "judge"}}, False),  # the framework's own instructions say the scale
+        ({"type": "lm_as_judge", "config": {"language_model": "judge", "instructions": "  "}}, False),
+        ({"type": "rlm_as_judge", "config": {"language_model": "judge", "instructions": "Grade 1 to 5."}}, False),  # another scale: not advised
+        ({"type": "exact_match", "config": {}}, False),
+    ],
+    ids=["judge", "panel", "no instructions", "blank instructions", "rating judge", "deterministic"],
+)
+def test_the_cells_of_a_judge_told_its_scale_run_again_and_no_other_reward_does(tmp_path, monkeypatch, reward, runs_again):
+    """A cell cached before `get` ended a judge's instructions with its scale was scored without it: its reward entry is the same, its prompt is not."""
+    raw = yaml.safe_load(_config(tmp_path).read_text())
+    raw["models"]["judge"] = {"model": "openai/gpt-4o-mini"}
+    raw["rewards"]["exact"] = reward
+    now = evaluate._fingerprints(raw, "qa", ["right"])["right"]
+    monkeypatch.setattr(evaluate, "_scale_part", lambda reward: [])  # the hash as it was before
+    stored = evaluate._fingerprints(raw, "qa", ["right"])["right"]
+    assert [k for k in now if now[k] != stored[k]] == (["reward"] if runs_again else [])
+
+
 def test_the_description_of_an_entry_a_model_names_is_out_of_the_hash_too(tmp_path):
     raw = yaml.safe_load(_config(tmp_path).read_text())
     raw["models"]["judge"] = {"model": "openai/gpt-4o-mini"}
