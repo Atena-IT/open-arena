@@ -815,17 +815,29 @@ def evaluations_run(
     # The workspace's keys and endpoints, before anything reads them (a provider client, tracing).
     if load_env(configs.parent):
         console.print(f"Read [bold]{configs.parent / '.env'}[/]")
+    started = False
+
+    def on_event(event: dict) -> None:
+        nonlocal started
+        started = started or event.get("event") == "cell_build"
+        _progress(event)
+
     try:
         result = LocalExecutor(configs, state_dir, no_cache=no_cache, verbose=verbose).run(
-            name, batch_size=batch_size, on_event=_progress
+            name, batch_size=batch_size, on_event=on_event
         )
     except Refused as e:
         raise click.ClickException(str(e)) from None
     except KeyboardInterrupt:
         # Each finished cell is already saved in the state dir, so the same command resumes; `--no-cache` would wipe it.
-        again = "run it again without --no-cache" if no_cache else "run the same command"
+        # `--no-cache` has wiped every dataset's cells before the first cell is built: earlier than that, none is kept.
+        if no_cache and not started:
+            said = "Stopped before any cell ran; run the same command to start over."
+        else:
+            again = "run it again without --no-cache" if no_cache else "run the same command"
+            said = f"Stopped. Finished cells are kept; {again} to resume."
         console.print()
-        console.print(f"Stopped. Finished cells are kept; {again} to resume.", soft_wrap=True)
+        console.print(said, soft_wrap=True)
         raise SystemExit(130) from None
     _finish(result, json_out)
 
