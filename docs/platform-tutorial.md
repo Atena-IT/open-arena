@@ -18,8 +18,7 @@ leaderboards. `openarena` talks to it with an API key that acts as you.
 
 ## 1. Install
 
-openarena is a Python package. Install it with [uv](https://docs.astral.sh/uv/), which also fetches the Python it
-needs. The platform commands are newer than the release on PyPI, so install from GitHub until the next release.
+openarena is a Python package. Install it with [uv](https://docs.astral.sh/uv/), which also fetches the Python it needs.
 
 === "macOS"
 
@@ -32,7 +31,7 @@ needs. The platform commands are newer than the release on PyPI, so install from
     Then openarena:
 
     ```shell
-    uv tool install git+https://github.com/Atena-IT/open-arena
+    uv tool install open-arena
     openarena --help
     ```
 
@@ -49,7 +48,7 @@ needs. The platform commands are newer than the release on PyPI, so install from
     Then openarena:
 
     ```shell
-    uv tool install git+https://github.com/Atena-IT/open-arena
+    uv tool install open-arena
     openarena --help
     ```
 
@@ -66,7 +65,7 @@ needs. The platform commands are newer than the release on PyPI, so install from
     Then openarena:
 
     ```powershell
-    uv tool install git+https://github.com/Atena-IT/open-arena
+    uv tool install open-arena
     openarena --help
     ```
 
@@ -79,7 +78,7 @@ needs. The platform commands are newer than the release on PyPI, so install from
     A sign-in belongs to the shell it was made in. Signing in from WSL2 does not sign in PowerShell, nor the other
     way round: run `openarena login` in each.
 
-To update it later, run `uv tool install --reinstall git+https://github.com/Atena-IT/open-arena`.
+To update it later, run `uv tool upgrade open-arena`.
 
 ## 2. Sign in
 

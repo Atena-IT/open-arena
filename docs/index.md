@@ -42,8 +42,10 @@ flowchart LR
 openarena is a Python package (Python 3.12 to 3.14), published on PyPI as
 [`open-arena`](https://pypi.org/project/open-arena/) and developed in
 [open-arena](https://github.com/Atena-IT/open-arena). It installs one command,
-`openarena`. The simplest way to get it is [uv](https://docs.astral.sh/uv/),
-which also fetches the Python it needs.
+`openarena`. There are several ways to install it: pick the one that fits how
+you manage Python. [uv](https://docs.astral.sh/uv/) also fetches the Python it
+needs, which is the reason to pick it when your system `python3` is outside
+3.12 to 3.14.
 
 openarena runs on macOS and Linux. On Windows, whatever runs or checks a
 workspace here (`check`, `evaluations run`, `leaderboards run`) runs inside WSL2,
@@ -51,66 +53,62 @@ the Linux that Windows ships: the engine it builds on uses Unix-only Python
 modules. The commands that talk to a platform you have signed in to (`login`,
 `workspaces`, `<registry> list --remote`, `runs`, `leaderboards show`,
 `evaluations run --remote`, `pull`, `push`) also run natively in PowerShell: see
-[On Windows](cli.md#on-windows). First get uv:
+[On Windows](cli.md#on-windows).
 
-=== "macOS and Linux"
-
-    ```shell
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-    ```
-
-    Open a new terminal afterwards, so that `uv` is on your `PATH`.
-
-=== "Windows (WSL2)"
-
+!!! note "On Windows, use WSL2"
     In PowerShell, install Ubuntu once, then open it from the Start menu:
 
     ```powershell
     wsl --install -d Ubuntu
     ```
 
-    In the Ubuntu terminal, install uv as on Linux:
-
-    ```shell
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-    ```
-
-    Open a new Ubuntu terminal afterwards, so that `uv` is on your `PATH`.
-
-    Run every remaining command on this page there, and keep the
-    workspace in your Linux home (`~/my-arena`), not under `/mnt/c`: files
+    Run every remaining command on this page in the Ubuntu terminal, and keep
+    the workspace in your Linux home (`~/my-arena`), not under `/mnt/c`: files
     on the Windows drive are much slower to read from WSL.
 
-Then install openarena:
+Install openarena:
 
-=== "As a tool"
-
-    ```shell
-    uv tool install open-arena
-    openarena --help
-    ```
-
-    `openarena` is then on your `PATH` in any folder. Pick this when you want
-    to **use** openarena and keep your workspace wherever you like.
-    `uv tool upgrade open-arena` moves it to the latest release.
-
-=== "With pip"
+=== "pip"
 
     ```shell
-    python3 --version                # 3.12 to 3.14
-    python3 -m venv .venv
-    source .venv/bin/activate
+    python3 --version                    # 3.12 to 3.14
+    python3 -m venv .venv && source .venv/bin/activate
     pip install open-arena
     openarena --help
     ```
 
     Pick this when you already manage your own Python (3.12 to 3.14) and
     want openarena next to your other packages. `openarena` is on your
-    `PATH` while the environment is active. An older `python3` (macOS ships
-    3.9) finds no matching release: use uv instead, or a newer Python. On
+    `PATH` while the environment is active. A `python3` outside 3.12 to
+    3.14 (macOS ships 3.9) finds no matching release: use uv instead, or
+    another Python. On
     Debian and Ubuntu, `venv` needs the `python3-venv` package first.
 
+=== "uv, as a tool"
+
+    Only this method, and **From a clone**, need uv. Install it, then open a
+    new terminal (on Windows, a new Ubuntu terminal) so that `uv` is on your
+    `PATH`:
+
+    ```shell
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    ```
+
+    Then install openarena:
+
+    ```shell
+    uv tool install open-arena
+    openarena --help
+    ```
+
+    `openarena` is then on your `PATH` in any folder, in its own environment,
+    on a Python that uv fetches if you have none that fits. Pick this when you
+    want to **use** openarena and keep your workspace wherever you like.
+    `uv tool upgrade open-arena` moves it to the latest release.
+
 === "From a clone"
+
+    Get uv first, as in the **uv, as a tool** tab, then:
 
     ```shell
     git clone https://github.com/Atena-IT/open-arena
@@ -124,6 +122,9 @@ Then install openarena:
     this site with `uv run --project <path-to-open-arena>` (which keeps the
     folder you are in), or activate the environment once with
     `source .venv/bin/activate` and type `openarena` anywhere.
+
+The other ways (`uv add` in a uv project, `pipx`) are in the README's
+[Installation](https://github.com/Atena-IT/open-arena#installation) section.
 
 !!! note "Datasets kept on a platform"
     Reading rows from Hugging Face or from local files needs nothing more.
