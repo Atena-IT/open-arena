@@ -56,9 +56,10 @@ marked **Scores change** and **Runs again** under *Changed*.
   starts, it says `run it again without --no-cache to resume`, and before the first cell is built, `Stopped before any
   cell ran; run the same command to start over.` ([#255](https://github.com/Atena-IT/open-arena/pull/255),
   [#262](https://github.com/Atena-IT/open-arena/pull/262))
-- A sweep that lists a model or a dataset twice is refused as fast as one that does not: finding the repeat took time
-  that grew with the square of the list, so a spec of 40,000 names held its reader for 29 s (it is now one pass). The
-  message and the rule are the same. ([#268](https://github.com/Atena-IT/open-arena/pull/268))
+- Validating an evaluation whose `language_models:` or `datasets:` lists thousands of names no longer takes time that
+  grows with the square of the list, whether a name is repeated or not (20,000 distinct names took 2.4 s and 40,000 took
+  10 s on 1.1.0, and take about 2 ms now). Which sweeps are refused, and the message, are unchanged.
+  ([#268](https://github.com/Atena-IT/open-arena/pull/268))
 
 ## [1.1.0] - 2026-12-18
 
