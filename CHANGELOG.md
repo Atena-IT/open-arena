@@ -10,7 +10,7 @@ change the configuration or the API.
 
 ### Fixed
 
-- `lm_as_judge` and `multi_judge_panel` with `instructions` of their own end them with the scale they answer on: a float
+- **Scores change:** `lm_as_judge` and `multi_judge_panel` with `instructions` of their own end them with the scale they answer on: a float
   from 0.0 to 1.0, another scale named above converted linearly onto it. The framework says the scale only in the
   instructions it defaults to, so "grade from 1 to 5" was the one scale the judge read while its answer took 0.0 to 1.0,
   and its scores fitted neither.
