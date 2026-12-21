@@ -7,9 +7,7 @@
 
 <div align="center">
 
-<b>Which model, or agent, does this job best, at what cost?</b>
-
-<em>openarena runs every model on every dataset you name, scores each answer, and ranks the models on leaderboards. Declared in YAML, run from one command, on your own machine.</em>
+<b>Open Arena runs every model on every dataset you name, scores each answer, and ranks the models on leaderboards.</b>
 
 <p align="center">
   <a href="https://atena-it.github.io/open-arena/"><strong>Documentation</strong></a> ·
@@ -28,46 +26,81 @@
 
 ## What is Open Arena?
 
-**openarena** compares language models, and agents, on datasets. You describe
-the candidates and the job in YAML; openarena runs every candidate on every
-dataset, scores each answer, and ranks them. No server and no web app: files
-in, files out.
+Open Arena compares language models, and agents, on datasets. You describe the
+candidates and the job in YAML files. The `openarena` command runs every
+candidate on every dataset, scores each answer, and ranks the candidates. It
+runs on your own machine: files in, files out.
 
-- **Any model litellm routes**: OpenAI, Anthropic, Gemini, Mistral, Ollama, vLLM, ...
-- **Any dataset source**: Hugging Face, local files, MLflow, Langfuse, LangSmith,
-  Opik, Phoenix, Braintrust, Datadog, Unity Catalog, each row shaped by Jinja2 templates.
-- **Scored your way**: exact match, judge models, rubrics, multi-judge panels,
-  agent judges, tool-call accuracy, retrieval recall.
-- **Beyond one call**: models calling MCP tools, remote A2A agents, and agents
-  working [Harbor](https://harborframework.com) tasks in a sandbox.
-- **Ranked**: leaderboards weighing reward, cost, tokens and latency, with
-  budgets and the Pareto frontier.
-- **Ready for a coding agent**: every workspace comes with an `AGENTS.md` and
-  an Agent Skill for each thing to do in it: add a model, run an evaluation, ...
+**Key features**
 
-## When to use it
+- **Models**: any model litellm routes to (OpenAI, Anthropic, Gemini, Mistral, Ollama, vLLM, ...).
+- **Datasets**: Hugging Face, local files, MLflow, Langfuse, LangSmith, Opik, Phoenix, Braintrust, Datadog, Unity Catalog.
+- **Rewards and judges**: exact match, judge models, rubrics, multi-judge panels, agent judges, tool-call accuracy, retrieval recall.
+- **Agents**: models calling MCP tools, and remote agents reached over A2A.
+- **Harbor tasks**: coding agents working [Harbor](https://harborframework.com) tasks in a sandbox, checked by each task's own tests.
+- **Leaderboards**: ranked by reward, cost, tokens and latency, with budgets and the Pareto frontier.
+- **Platform commands**: sign in to an Open Arena platform, pull and push registries, run a saved evaluation there.
 
-Use it when you have to pick a model, or keep picking one. It measures on your
-data, on your machine, and keeps every score so the next comparison builds on
-the last one.
+## Requirements
 
-<div align="center">
+- Python 3.12 to 3.14.
+- macOS or Linux. On Windows, use WSL2. `check` and the commands that talk to a platform you signed in to also run
+  natively in PowerShell ([On Windows](https://atena-it.github.io/open-arena/cli/#on-windows)).
 
-| You want | openarena gives you |
-| --- | --- |
-| A cheaper model for a task that already works | The same dataset and reward on both, ranked by reward against cost |
-| A local model to replace a hosted one | Ollama or vLLM next to the hosted model, on the same leaderboard |
-| The model that uses your MCP tools best | Datasets with an `agent:` block: the tools really run and the final answer is scored. Or `tools:`, to grade the calls themselves |
-| The deployed agent that answers your users best | Remote agents reached over A2A, listed in an evaluation in place of models and scored the same way |
-| The coding agent that solves your tasks | Harbor tasks run in a sandbox, checked by each task's own tests |
+## Installation
 
-</div>
+The package is `open-arena`. The command and the import are `openarena`.
 
-## Quickstart
+**pip**, in a virtual environment. It needs Python 3.12 to 3.14: an older `python3` (macOS ships 3.9) finds no
+release, and uv fetches a Python by itself. On Debian and Ubuntu, install `python3-venv` first.
+
+```shell
+python3 --version                    # 3.12 to 3.14
+python3 -m venv .venv && source .venv/bin/activate
+pip install open-arena
+```
+
+**uv**, as a tool: the command on your `PATH`, in its own environment.
 
 ```shell
 uv tool install open-arena
+```
 
+**uv**, in a uv project (run it with `uv run openarena`):
+
+```shell
+uv add open-arena
+```
+
+**pipx**, as a tool in its own environment:
+
+```shell
+pipx install open-arena
+pipx install --python python3.12 open-arena   # if pipx's own Python is outside 3.12 to 3.14
+```
+
+**Optional providers**: one extra per dataset provider (`langfuse`, `langsmith`, `opik`, `phoenix`, `braintrust`,
+`unity-catalog`), or `all`.
+
+```shell
+pip install "open-arena[langfuse]"
+pip install "open-arena[all]"
+uv tool install "open-arena[langfuse]"   # for a uv tool
+```
+
+The same extras work with `uv add` and `pipx install`. Install them where the `openarena` command runs.
+
+**From source**: to change Open Arena, see [CONTRIBUTING.md](https://github.com/Atena-IT/open-arena/blob/main/CONTRIBUTING.md).
+
+```shell
+git clone https://github.com/Atena-IT/open-arena && cd open-arena
+uv sync
+uv run openarena --help
+```
+
+## Quick start
+
+```shell
 openarena init my-arena && cd my-arena
 cp .env.template .env                # the keys your models need
 openarena check configs              # every registry: problems, lines, fixes
@@ -75,110 +108,27 @@ openarena evaluations run smoke      # 5 GSM8K questions, results in .open-arena
 openarena leaderboards run overall   # rank every finished run
 ```
 
-`smoke` runs a small model on a local [Ollama](https://ollama.com)
-(`ollama pull qwen2.5:3b`, 1.9 GB, about a minute on a laptop CPU); point it
-at `gpt-4o-mini` in `configs/evaluations.yaml` to use `OPENAI_API_KEY`
-instead. The package is `open-arena` on [PyPI](https://pypi.org/project/open-arena/);
-the command it installs is `openarena`. It runs on macOS and Linux, with
-Python 3.12 to 3.14; on Windows, run it inside WSL2 (only the commands that talk
-to a platform you signed in to also run natively in PowerShell: see
-[On Windows](docs/cli.md#on-windows)).
-The [quickstart](https://atena-it.github.io/open-arena/) has the steps for
-each system.
+`smoke` runs a small model on a local [Ollama](https://ollama.com): run `ollama pull qwen2.5:3b` first (1.9 GB). To use a hosted model instead, put `OPENAI_API_KEY` in `.env` and set
+`language_models: [gpt-4o-mini]` for `smoke` in `configs/evaluations.yaml`.
 
-## A workspace
+## Documentation
 
-`openarena init my-arena` writes a workspace that runs as it is:
-
-```
-my-arena/
-├── configs/                  one registry per file, every field explained in comments
-│   ├── models.yaml           the models to compare, and the judge models
-│   ├── rewards.yaml          how an answer is scored, and which way is better
-│   ├── datasets.yaml         where the rows come from, their templates, their reward
-│   ├── mcp_servers.yaml      tool servers a model can call
-│   ├── a2a_agents.yaml       remote agents reached over A2A
-│   ├── environments.yaml     sandboxes: their Dockerfile or image, resources, network
-│   ├── evaluations.yaml      sweeps: which models run on which datasets
-│   └── leaderboards.yaml     how finished runs are ranked
-├── tasks/
-│   └── hello-world/          a Harbor task
-│       ├── task.toml
-│       ├── instruction.md
-│       ├── environment/
-│       │   └── Dockerfile
-│       ├── tests/
-│       │   └── test.sh
-│       └── solution/
-│           └── solve.sh
-├── environments/             the files each sandbox's Dockerfile copies in
-│   └── python/               the `python` entry of environments.yaml
-│       └── environment/      its build context, as Harbor expects it
-│           └── requirements.txt
-├── .agents/
-│   └── skills/               an Agent Skill per action: openarena-add-model, ...
-├── AGENTS.md                 the guide a coding agent reads first
-├── CLAUDE.md                 imports AGENTS.md, for Claude Code
-├── README.md
-├── .env.template             the keys your models need
-└── .gitignore
-```
-
-Runs write their results under `.open-arena/`, one folder per evaluation.
-Each registry has its guide:
-[models](https://atena-it.github.io/open-arena/guides/models/) ·
-[rewards](https://atena-it.github.io/open-arena/guides/rewards/) ·
-[datasets](https://atena-it.github.io/open-arena/guides/datasets/) ·
-[MCP tools](https://atena-it.github.io/open-arena/guides/mcp-tools/) ·
-[A2A agents](https://atena-it.github.io/open-arena/guides/a2a-agents/) ·
-[environments](https://atena-it.github.io/open-arena/guides/environments/) ·
-[evaluations](https://atena-it.github.io/open-arena/guides/evaluations/) ·
-[leaderboards](https://atena-it.github.io/open-arena/guides/leaderboards/).
-
-The dataset the `smoke` evaluation runs, as `init` writes it:
-
-```yaml
-# configs/datasets.yaml
-datasets:
-  gsm8k-5:
-    type: huggingface
-    description: Grade-school math word problems, GSM8K test split, 5 rows.
-    tags: [math, reasoning]
-    config:
-      path: openai/gsm8k
-      name: main
-      split: test
-      limit: 5
-      batch_size: 4
-      # Jinja2 over the row's columns, each rendering to the JSON its schema describes.
-      input_template: '{"question": {{ question | tojson }}}'
-      # The reference is what follows `####`, commas removed.
-      output_template: '{"answer": {{ answer.split(''####'')[-1] | replace('','', '''') | trim | tojson }}}'
-      input_schema:
-        type: object
-        properties:
-          question: {type: string, description: The question to answer}
-        required: [question]
-        additionalProperties: false
-      output_schema:
-        type: object
-        properties:
-          answer: {type: string, description: "The final numeric answer only, no units or commas"}
-        required: [answer]
-        additionalProperties: false
-    generator:
-      chain_of_thought: true
-      instructions: Solve the problem. Reply with the final number only, no units, no commas.
-    reward: exact-match                # a `rewards` key
-```
-
-See the [guides](https://atena-it.github.io/open-arena/) for every registry.
+| | |
+| --- | --- |
+| [Quickstart](https://atena-it.github.io/open-arena/) | install for each system, then a first ranking |
+| [Introduction](https://atena-it.github.io/open-arena/introduction/) | the pieces, and which setup fits which goal |
+| Guides | [models](https://atena-it.github.io/open-arena/guides/models/) · [datasets](https://atena-it.github.io/open-arena/guides/datasets/) · [rewards](https://atena-it.github.io/open-arena/guides/rewards/) · [evaluations](https://atena-it.github.io/open-arena/guides/evaluations/) · [leaderboards](https://atena-it.github.io/open-arena/guides/leaderboards/) · [MCP tools](https://atena-it.github.io/open-arena/guides/mcp-tools/) · [A2A agents](https://atena-it.github.io/open-arena/guides/a2a-agents/) · [Harbor tasks](https://atena-it.github.io/open-arena/guides/harbor-tasks/) |
+| [CLI reference](https://atena-it.github.io/open-arena/cli/) | every command and option |
+| [The workspace](https://atena-it.github.io/open-arena/workspace/) | the folder `openarena init` writes |
+| [With a coding agent](https://atena-it.github.io/open-arena/coding-agents/) | the `AGENTS.md` and Agent Skills in a workspace |
+| [Platform tutorial](https://atena-it.github.io/open-arena/platform-tutorial/) | sign in, pull, push, run remotely |
+| [Python API](https://atena-it.github.io/open-arena/api/) | the library behind the command |
+| [Changelog](https://github.com/Atena-IT/open-arena/blob/main/CHANGELOG.md) | what changed in each version |
 
 ## Telemetry
 
-openarena sends one anonymous event each time an evaluation run starts, so
-we can see which providers, datasets and rewards people use, and what to work
-on next. Downloads alone do not say that.
+openarena sends one anonymous event each time an evaluation run starts, so we can see which providers, datasets and
+rewards people use, and what to work on next. Downloads alone do not say that.
 
 **Turn it off** with either of these, set in the environment the run starts in:
 
@@ -187,12 +137,11 @@ export ARENA_TELEMETRY=0     # unset or empty is on; any value but 1, true, yes,
 export DO_NOT_TRACK=1        # the cross-tool convention, honoured too
 ```
 
-Nothing is sent from a CI runner (`CI`, `TF_BUILD`, `JENKINS_URL`,
-`CODEBUILD_BUILD_ID` or `TEAMCITY_VERSION` set) unless `ARENA_TELEMETRY=1`. A run that sends prints one line on stderr saying
-so, once per process.
+Nothing is sent from a CI runner (`CI`, `TF_BUILD`, `JENKINS_URL`, `CODEBUILD_BUILD_ID` or `TEAMCITY_VERSION` set)
+unless `ARENA_TELEMETRY=1`. A run that sends prints one line on stderr saying so, once per process.
 
-**See exactly what would be sent** with `ARENA_TELEMETRY=print`: the request
-body is printed on stderr and nothing leaves your machine.
+**See exactly what would be sent** with `ARENA_TELEMETRY=print`: the request body is printed on stderr and nothing
+leaves your machine.
 
 The event, `evaluation_run`, holds these properties and nothing else:
 
@@ -210,54 +159,19 @@ The event, `evaluation_run`, holds these properties and nothing else:
 | `dataset_providers` | `["huggingface", "local"]` | where the rows come from |
 | `reward_types` | `["exact_match", "lm_as_judge"]` | how answers are scored |
 
-It never holds a prompt, a row, an answer, a score, a key, an endpoint, a
-path, a host or user name, or a name you chose (a model's, a dataset's, an
-evaluation's, an agent's). The event's `distinct_id` is a random id made for
-each process and forgotten when it ends: nothing is written on your machine.
-Runs started from the same process (a notebook, a service calling `run_sweep`
-more than once) share it; runs from separate processes, a forked one
-included, cannot be tied together. It goes to PostHog's EU Cloud
-(`eu.i.posthog.com`), which sees your IP address as any server you reach
-does; the event asks it to look up no location from it. It is sent in the background, with a 2-second timeout: it never
-fails, slows or stops a run, and nothing is sent when openarena is imported.
+It never holds a prompt, a row, an answer, a score, a key, an endpoint, a path, a host or user name, or a name you
+chose (a model's, a dataset's, an evaluation's, an agent's). The event's `distinct_id` is a random id made for each
+process and forgotten when it ends: nothing is written on your machine. Runs started from the same process (a
+notebook, a service calling `run_sweep` more than once) share it; runs from separate processes, a forked one
+included, cannot be tied together. It goes to PostHog's EU Cloud (`eu.i.posthog.com`), which sees your IP address as
+any server you reach does; the event asks it to look up no location from it. It is sent in the background, with a
+2-second timeout: it never fails, slows or stops a run, and nothing is sent when openarena is imported.
 
-## Development
+## Contributing
 
-```shell
-git clone https://github.com/Atena-IT/open-arena && cd open-arena
-uv sync
-export ARENA_TELEMETRY=0                               # your own runs are not usage (Telemetry)
-uv run openarena --help
-uv run pytest                                          # no network needed
-uvx ruff@0.15.18 check .
-uv run --group docs zensical build --clean --strict    # the docs site, into site/
-uv run --group docs zensical serve -a localhost:8100   # preview while editing
-```
-
-| path | |
-| --- | --- |
-| `src/openarena/config/` | the schema: one model per registry entry, a run's config, `check` |
-| `src/openarena/evaluate.py` | `run_sweep`, every model × dataset cell |
-| `src/openarena/results.py` | the cells read off the tuners, as the rows a run reports |
-| `src/openarena/programs/` | the program each dataset kind is answered by |
-| `src/openarena/datasets/` | dataset providers; `platform.py` is what the ones reading a platform share |
-| `src/openarena/rewards/` | the reward catalog and openarena's own rewards |
-| `src/openarena/leaderboard.py` | `board` gathers results, `rank` scores them |
-| `src/openarena/harbor.py` | Harbor tasks, agents and sandboxes |
-| `src/openarena/cli/` | the `openarena` command and its `init` template |
-| `src/openarena/skills/` | the Agent Skills `init` copies into a workspace |
-| `docs/`, `mkdocs.yml` | the documentation site, built by [Zensical](https://zensical.org) |
-
-The tests keep the docs and skills honest: every YAML example in them is
-checked against the engine (`tests/test_docs.py`, `tests/test_skills.py`), and
-the CLI reference must name every command and option.
-
-Contributions are welcome: [CONTRIBUTING.md](https://github.com/Atena-IT/open-arena/blob/main/CONTRIBUTING.md)
-says how to set up, what to run before a pull request, and how to title it.
-What changed in each version is in the
-[changelog](https://github.com/Atena-IT/open-arena/blob/main/CHANGELOG.md), and
-how to report a vulnerability in the
-[security policy](https://github.com/Atena-IT/open-arena/blob/main/SECURITY.md).
+Report a bug or ask for a feature with the [issue forms](https://github.com/Atena-IT/open-arena/issues/new/choose).
+To send a change, read [CONTRIBUTING.md](https://github.com/Atena-IT/open-arena/blob/main/CONTRIBUTING.md).
+Report a vulnerability privately, as [SECURITY.md](https://github.com/Atena-IT/open-arena/blob/main/SECURITY.md) says.
 
 ## License
 
