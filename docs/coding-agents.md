@@ -106,8 +106,9 @@ read-results, in that order.
 
     The first line is for `uv tool install open-arena`, as in the quickstart:
     the package lives in the tool's own environment, so it runs that
-    environment's Python, not the `python` on your `PATH`. On Windows the path
-    ends in `Scripts/python` instead of `bin/python`. When openarena is
+    environment's Python, not the `python` on your `PATH`. On native Windows,
+    in Git Bash, the path ends in `Scripts/python` instead of `bin/python`;
+    inside WSL2 it stays `bin/python`. When openarena is
     installed in a uv project, write `uv run python` in place of
     `"$(uv tool dir)/open-arena/bin/python"`; when it is installed with pip,
     write the `python` (or `python3`) of the environment it is in.
