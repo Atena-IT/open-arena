@@ -370,7 +370,11 @@ async def ollama_down(model_id: str) -> str | None:
     if not _loopback(url.hostname) and (url.scheme in proxies or "all" in proxies) and not urllib.request.proxy_bypass(url.hostname or ""):
         return None
     try:
-        _, writer = await asyncio.wait_for(asyncio.open_connection(url.hostname, port), OLLAMA_CONNECT_S)
+        # Next address after 0.25 s, as litellm's HTTP clients do: a dead IPv6 address must not use the whole limit.
+        connecting = asyncio.open_connection(url.hostname, port, happy_eyeballs_delay=0.25)
+        _, writer = await asyncio.wait_for(connecting, OLLAMA_CONNECT_S)
+    except TypeError:  # a loop with no happy eyeballs (uvloop): not asked, as for a proxy
+        return None
     except (OSError, ValueError, asyncio.TimeoutError):
         return f"cannot reach Ollama at {base}. Start it (ollama serve), pull the model (ollama pull {name}), or set OLLAMA_API_BASE."
     writer.close()
@@ -778,12 +782,6 @@ async def _run_cell(tuner, trial, **fit_kwargs) -> None:
     with _TUNER:
         tuner.on_trial_begin(trial)
     try:
-        # A dataset with no rows: said here with its name, where the framework would name an object at an address.
-        if _num_batches(rows := fit_kwargs.get("x")) == 0:
-            where = getattr(rows, "path", None)
-            raise keras_tuner.errors.FailedTrialError(
-                f"dataset '{tuner.project_name}' has no rows: check " + (f"its path '{where}'" if where else "its source")
-            )
         results = await run_trial_async(tuner, trial, **fit_kwargs)
         objective = tuner.oracle.objective
         tuner_utils.validate_trial_results(results, objective, "Tuner.run_trial()")
@@ -1523,6 +1521,17 @@ async def run_sweep(
                 await _release(_not_held(owned, reward, programs.get(model_id)))
 
             batches_total = _num_batches(ds)
+            if batches_total == 0:
+                # A dataset with no rows fails each of its cells before anything is built (`run_cell` builds no model
+                # that is `broken`): said with its name, where the framework would name an object at an address, and
+                # with no program to close (only a trial closes one). One exception per model: a raised one keeps its trace.
+                where = getattr(ds, "path", None)
+                why = (
+                    f"dataset '{ds_name}' has no rows within its limit 0: raise its limit"
+                    if getattr(ds, "limit", None) == 0
+                    else f"dataset '{ds_name}' has no rows: check " + (f"its path '{where}'" if where else "its source")
+                )
+                broken.update({m: keras_tuner.errors.FailedTrialError(why) for m in model_ids})
             emit(
                 {
                     "event": "dataset_ready",

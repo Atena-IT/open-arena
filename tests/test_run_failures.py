@@ -134,7 +134,17 @@ def test_only_an_ollama_model_whose_server_does_not_answer_is_said_down(monkeypa
 
 @pytest.mark.parametrize("limit", [{}, {"limit": 5}], ids=["no limit", "limit"])
 def test_a_dataset_with_no_rows_fails_its_cell_naming_the_dataset_and_its_file(tmp_path, monkeypatch, limit):
+    import openarena.evaluate as evaluate
+
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    built = []
+    build_program = evaluate.build_program
+
+    async def watched(*args, **kwargs):
+        built.append(args[0])
+        return await build_program(*args, **kwargs)
+
+    monkeypatch.setattr(evaluate, "build_program", watched)
     configs, state = _workspace(tmp_path), tmp_path / "state"
     (tmp_path / "empty.jsonl").write_text("")
     datasets = yaml.safe_load((configs / "datasets.yaml").read_text())
@@ -146,8 +156,24 @@ def test_a_dataset_with_no_rows_fails_its_cell_naming_the_dataset_and_its_file(t
     assert run.exit_code == 1, run.output
     assert f"dataset 'empty' has no rows: check its path '{tmp_path / 'empty.jsonl'}'" in said
     assert "Synalinks program" not in said and " object at 0x" not in said
+    assert built == []  # nothing was built, so nothing is left open
     rows = json.loads((state / "e" / "result.json").read_text())["rows"]
     assert [(r["dataset"], r["status"], r["value"]) for r in rows] == [("empty", "FAILED", None)]
+
+
+def test_a_limit_of_zero_says_the_limit_emptied_the_dataset_not_its_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    configs, state = _workspace(tmp_path), tmp_path / "state"
+    datasets = yaml.safe_load((configs / "datasets.yaml").read_text())
+    datasets["datasets"]["none"] = {"type": "local", "config": {"path": str(tmp_path / "rows.jsonl"), "limit": 0, **_SCHEMAS}, "reward": "exact"}
+    (configs / "datasets.yaml").write_text(yaml.safe_dump(datasets))
+    (configs / "evaluations.yaml").write_text(yaml.safe_dump({"evaluations": {"e": {"language_models": ["nokey"], "datasets": ["none"]}}}))
+    run = CliRunner().invoke(cli, ["evaluations", "run", "e", "--configs", str(configs), "--state-dir", str(state)])
+    said = " ".join(run.output.split())
+    assert run.exit_code == 1, run.output
+    assert "dataset 'none' has no rows within its limit 0: raise its limit" in said and "rows.jsonl" not in said
+    rows = json.loads((state / "e" / "result.json").read_text())["rows"]
+    assert [(r["dataset"], r["status"], r["value"]) for r in rows] == [("none", "FAILED", None)]
 
 
 @pytest.mark.parametrize(
@@ -172,6 +198,32 @@ def test_a_row_that_does_not_parse_within_the_limit_fails_the_cell_not_the_run(t
     assert error in " ".join(run.output.split())
     rows = json.loads((state / "e" / "result.json").read_text())["rows"]
     assert [(r["dataset"], r["status"]) for r in rows] == [("bad", "FAILED")]
+
+
+def test_the_ollama_probe_tries_the_next_address_early_like_litellm_does(monkeypatch):
+    from openarena.evaluate import ollama_down
+
+    seen = {}
+
+    async def fake_open_connection(host, port, **kwargs):
+        seen.update(kwargs)
+        raise OSError("down")
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    monkeypatch.setenv("OLLAMA_API_BASE", "http://localhost:11434")
+    assert "cannot reach Ollama" in asyncio.run(ollama_down("ollama/llama3.2"))
+    assert seen == {"happy_eyeballs_delay": 0.25}  # a dead IPv6 address must not use the whole 3 s
+
+
+def test_an_event_loop_with_no_happy_eyeballs_leaves_the_ollama_unchecked(monkeypatch):
+    from openarena.evaluate import ollama_down
+
+    async def uvloop_like(host, port, **kwargs):
+        raise TypeError("create_connection() got an unexpected keyword argument 'happy_eyeballs_delay'")
+
+    monkeypatch.setattr(asyncio, "open_connection", uvloop_like)
+    monkeypatch.setenv("OLLAMA_API_BASE", "http://localhost:11434")
+    assert asyncio.run(ollama_down("ollama/llama3.2")) is None  # not said down: the sweep goes on
 
 
 def test_a_run_whose_cells_all_scored_exits_0(tmp_path, monkeypatch):
