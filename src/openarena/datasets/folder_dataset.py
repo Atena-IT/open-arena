@@ -112,4 +112,5 @@ class FolderDataset(Dataset):
             yield self.record(file)
 
     def __len__(self):
-        return self._total_batches(self.limit if self.limit is not None else len(self.files()))
+        files = len(self.files())  # with a `limit` too: an empty folder is 0 batches, not `limit`
+        return self._total_batches(files if self.limit is None else min(self.limit, files))
