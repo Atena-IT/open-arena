@@ -1284,7 +1284,7 @@ async def run_sweep(
             held = held_by()
         except Exception:  # noqa: BLE001 - a saved default that cannot be built fails the reward that falls back to it, as before, not every sweep
             continue
-        if held is not None and (base := ollama_base(held.model)):
+        if held is not None and held.api_base == OLLAMA_DEFAULT_BASE and (base := ollama_base(held.model)):  # only the framework's own fill-in: one a caller set is theirs
             held.api_base = base
 
     model_ids = cfg.language_models

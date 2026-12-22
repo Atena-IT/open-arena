@@ -440,3 +440,23 @@ def test_an_ollama_default_embedding_model_with_no_params_is_handed_to_the_frame
     on_event = lambda e: e["event"] == "sweep_start" and seen.append((framework._DEFAULT_EMBEDDING_MODEL_IDENTIFIER, synalinks.default_embedding_model().api_base))  # noqa: E731
     asyncio.run(evaluate.run_sweep(str(tmp_path / "state" / "e" / "config.yaml"), state_dir=tmp_path / "state-again", on_event=on_event))
     assert seen == [("ollama/emb", ollama.base)]
+
+
+def test_a_default_model_a_caller_set_with_its_own_address_keeps_it(tmp_path, ollama):
+    """A library caller's default (the platform's) is theirs: only the address the framework filled in is replaced."""
+    import openarena.evaluate as evaluate
+
+    registries = {
+        "models": {"cell": {"model": "ollama/cell"}},
+        "rewards": {"exact": {"type": "exact_match"}},
+        "datasets": {"d": _dataset(tmp_path)},
+        "evaluations": {"e": {"language_models": ["cell"], "datasets": ["d"]}},
+    }
+    run, _ = _run(tmp_path, registries)
+    assert run.exit_code == 0, run.output
+    mine = synalinks.LanguageModel(model="ollama/judge", api_base="http://callers-host:11434")
+    mine_embedding = synalinks.EmbeddingModel(model="ollama/emb", api_base="http://callers-host:11434")
+    synalinks.set_default_language_model(mine)
+    synalinks.set_default_embedding_model(mine_embedding)
+    asyncio.run(evaluate.run_sweep(str(tmp_path / "state" / "e" / "config.yaml"), state_dir=tmp_path / "state-again"))
+    assert mine.api_base == mine_embedding.api_base == "http://callers-host:11434"
