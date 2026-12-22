@@ -30,7 +30,6 @@ import hashlib
 import inspect
 import ipaddress
 import json
-import os
 import sys
 import threading
 import traceback
@@ -64,6 +63,7 @@ from openarena import list_price  # noqa: E402, F401 (a call billed at $0 costs 
 from openarena import masking, telemetry  # noqa: E402
 from openarena.run_prices import RunPrices, judge_keys  # noqa: E402
 from openarena.programs import build_a2a, build_agent, build_embedding, build_harbor, build_program, build_tools  # noqa: E402
+from openarena.programs.utils import OLLAMA_DEFAULT_BASE, ollama_base  # noqa: E402
 from openarena.programs.harbor_program import TRIALS_LOG, SandboxCost, harbor_tasks, no_answer_guard  # noqa: E402
 from openarena.programs.a2a_program import A2aAgent  # noqa: E402
 from synalinks.src.modules.module import release_resource  # noqa: E402
@@ -335,8 +335,7 @@ class _NoAnswerGuard(synalinks.callbacks.Callback):
 # How much of the first row's error a failed cell quotes: a Harbor trial's keeps the end of what the command printed.
 MAX_FIRST_ERROR = 2000
 
-# Where litellm calls an `ollama/` id when `OLLAMA_API_BASE` is not set, and how long a connection to it may take.
-OLLAMA_DEFAULT_BASE = "http://localhost:11434"
+# How long a connection to an `ollama/` model's address may take; the address is `ollama_base`, as the calls read it.
 OLLAMA_CONNECT_S = 3.0
 
 
@@ -358,9 +357,9 @@ async def ollama_down(model_id: str) -> str | None:
     provider, _, name = model_id.partition("/")
     if provider not in ("ollama", "ollama_chat") or not name:
         return None
-    base = os.environ.get("OLLAMA_API_BASE") or OLLAMA_DEFAULT_BASE
+    base = ollama_base(model_id) or OLLAMA_DEFAULT_BASE
     try:  # a base that is no URL (`http://[::1`) fails this cell, not the whole sweep
-        url = urllib.parse.urlsplit(base if "://" in base else f"http://{base}")
+        url = urllib.parse.urlsplit(base)
         port = url.port or (443 if url.scheme == "https" else 80)
     except ValueError:
         return f"OLLAMA_API_BASE is not a valid URL ({base}): set it to Ollama's address, e.g. {OLLAMA_DEFAULT_BASE}."
@@ -986,6 +985,8 @@ def _scoring(entry, *, dataset: bool = False):
 def _scale_part(reward) -> list:
     """What a judge is told of its scale beyond its entry, when `get` tells it: the cells scored before it did are not this reward's.
 
+    `reward` is a registry reward, or a `metrics:` item as `{type, config}`: a judge there is told its scale too.
+
     Nothing for any other reward, so its hash, and the cells cached under it, stay as they were.
     """
     cls = _REWARD_TYPES.get(reward.get("type")) if isinstance(reward, dict) else None
@@ -1059,8 +1060,11 @@ def _fingerprints(raw: dict, ds_name: str, model_ids: list[str]) -> dict[str, di
     for name, kwargs in [*([(reward.get("type"), reward.get("config") or {})] if isinstance(reward, dict) else []), *map(_metric_spec, metrics)]:
         used |= _defaults_used(name, kwargs if isinstance(kwargs, dict) else {})
     dataset_part = [_scoring(dataset, dataset=True), evaluation.get("metrics")]
+    # A judge under `metrics:` is told its scale as a reward is (`_instantiate_metrics` builds it through `get`).
+    metric_scales = [part for name, kwargs in map(_metric_spec, metrics) if isinstance(name, str)
+                     for part in _scale_part({"type": to_snake_case(name), "config": kwargs})]
     reward_part = [_scoring(reward), evaluation.get("default_language_model") if "language" in used else None,
-                   evaluation.get("default_embedding_model") if "embedding" in used else None, *_scale_part(reward)]
+                   evaluation.get("default_embedding_model") if "embedding" in used else None, *_scale_part(reward), *metric_scales]
     digest = lambda *value: hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]  # noqa: E731
     shared = {"dataset": digest(dataset_part, _declared(raw, *dataset_part)), "reward": digest(reward_part, _declared(raw, *reward_part))}
     entry = lambda m: _scoring((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m))  # noqa: E731
@@ -1268,8 +1272,20 @@ async def run_sweep(
             built.default_kwargs = with_provider_routing(built.model, built.default_kwargs)
         else:
             synalinks.set_default_language_model(default)
-    if cfg.default_embedding_model is not None:
-        synalinks.set_default_embedding_model(cfg.default_embedding_model)
+    if (default_embedding := cfg.default_embedding_model) is not None:
+        named = cfg.evaluation.default_embedding_model
+        if isinstance(default_embedding, synalinks.EmbeddingModel) and not cfg.lm_kwargs(named):
+            default_embedding = cfg.model_id(named)  # an Ollama's, built for its address: handed over as the id it is, as before
+        synalinks.set_default_embedding_model(default_embedding)
+    # A default the framework holds (set above, or saved in its config and built on first use) is called where
+    # `OLLAMA_API_BASE` says, as every other model the engine builds is.
+    for held_by in (synalinks.default_language_model, synalinks.default_embedding_model):
+        try:
+            held = held_by()
+        except Exception:  # noqa: BLE001 - a saved default that cannot be built fails the reward that falls back to it, as before, not every sweep
+            continue
+        if held is not None and held.api_base == OLLAMA_DEFAULT_BASE and (base := ollama_base(held.model)):  # only the framework's own fill-in: one a caller set is theirs
+            held.api_base = base
 
     model_ids = cfg.language_models
     dataset_names = cfg.selected_dataset_names()
