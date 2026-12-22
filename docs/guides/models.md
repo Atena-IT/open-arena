@@ -140,6 +140,8 @@ as `http://`, and one with a path (`http://host/ollama`) is called under that
 path, for an Ollama behind a reverse proxy. The check before a cell asks the same
 address. Leave credentials out of it (`http://user:pass@host`): when a call
 fails, the framework's warnings print the model with its address to stderr.
+Harbor agents read the variable themselves and pass it on as written, with no
+`http://` added: give a full URL if a Harbor run uses it too.
 
 !!! warning "There is no `api_base` param"
     `params` takes only the settings listed [below](#params). `api_base:`,
