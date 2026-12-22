@@ -549,6 +549,34 @@ def test_the_cells_of_a_judge_told_its_scale_run_again_and_no_other_reward_does(
     assert [k for k in now if now[k] != stored[k]] == (["reward"] if runs_again else [])
 
 
+@pytest.mark.parametrize(
+    "metric, runs_again",
+    [
+        ({"class": "lm_as_judge", "language_model": "judge", "instructions": "Assegna un voto da 1 a 5."}, True),
+        ({"class": "LMAsJudge", "language_model": "judge", "instructions": "Grade 1 to 5."}, True),  # the class as written in a config
+        ({"class": "multi_judge_panel", "panel_language_models": ["judge"], "smart_language_model": "judge", "instructions": "Grade 1 to 5."}, True),
+        ({"class": "lm_as_judge", "language_model": "judge"}, False),  # the framework's own instructions say the scale
+        ({"class": "rlm_as_judge", "language_model": "judge", "instructions": "Grade 1 to 5."}, False),  # another scale: not advised
+        ({"class": "total_tokens"}, False),
+        ("cost", False),
+    ],
+    ids=["judge", "judge as written", "panel", "no instructions", "rating judge", "plain metric", "bare metric"],
+)
+@pytest.mark.parametrize("where", ["dataset", "evaluation"])
+def test_the_cells_of_a_judge_under_metrics_told_its_scale_run_again_and_no_other_metric_does(tmp_path, monkeypatch, metric, runs_again, where):
+    """The cell of a dataset whose `reward` is such a judge ran again; a metric is told its scale the same way, so its finished cells must too."""
+    raw = yaml.safe_load(_config(tmp_path).read_text())
+    raw["models"]["judge"] = {"model": "openai/gpt-4o-mini"}
+    if where == "dataset":
+        raw["datasets"]["qa"]["metrics"] = [metric]
+    else:
+        raw["evaluation"]["metrics"] = [metric]
+    now = evaluate._fingerprints(raw, "qa", ["right"])["right"]
+    monkeypatch.setattr(evaluate, "_scale_part", lambda reward: [])  # the hash as it was before
+    stored = evaluate._fingerprints(raw, "qa", ["right"])["right"]
+    assert [k for k in now if now[k] != stored[k]] == (["reward"] if runs_again else [])
+
+
 def test_the_description_of_an_entry_a_model_names_is_out_of_the_hash_too(tmp_path):
     raw = yaml.safe_load(_config(tmp_path).read_text())
     raw["models"]["judge"] = {"model": "openai/gpt-4o-mini"}
