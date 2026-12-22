@@ -16,6 +16,8 @@ import synalinks
 import yaml
 from click.testing import CliRunner
 
+from test_sweep_defaults import _framework_at_rest
+
 from openarena.cli.main import cli
 from openarena.evaluate import ollama_down
 from openarena.programs.embedding_program import EmbeddingRetriever
@@ -82,11 +84,14 @@ class FakeOllama:
 
 
 @pytest.fixture
-def ollama(monkeypatch):
+def ollama(monkeypatch, tmp_path):
+    # A sweep writes the framework's home config (its default model's id): the test's own, not the developer's.
+    framework = _framework_at_rest(monkeypatch, tmp_path)
     # A proxy in the environment must not stand between the run and this machine's fake.
     for name in ("NO_PROXY", "no_proxy"):
         monkeypatch.setenv(name, "127.0.0.1,localhost,::1")
     fake = FakeOllama()
+    fake.framework = framework
     monkeypatch.setenv("OLLAMA_API_BASE", fake.base)
     yield fake
     fake.close()
@@ -384,3 +389,54 @@ def test_a_base_with_a_trailing_slash_or_a_path_is_called_under_it(
         "/api/chat" if suffix == "/" else "/ollama/api/chat",
         "llama3.2",
     ) in ollama.calls, ollama.calls
+
+
+def test_an_ollama_decision_model_is_built_at_the_variable_too(ollama):
+    """A `type: decision` entry as the `decision_model` of a rubric judge: the framework would call its provider default."""
+    by_id = build_models({"decision_model": "ollama/laya"})["decision_model"]
+    mapped = build_models({"decision_model": {"model": "ollama/laya", "timeout": 5.0}})["decision_model"]
+    assert isinstance(by_id, synalinks.DecisionModel) and by_id.api_base == ollama.base
+    assert mapped.api_base == ollama.base and mapped.timeout == 5.0
+
+
+def test_an_api_base_the_caller_gives_is_not_replaced_by_the_variable(ollama):
+    assert language_model("ollama/x", {"api_base": "http://a:11434"}).api_base == "http://a:11434"
+    assert with_ollama_base("ollama/x", {"api_base": "http://a:11434"}) == {"api_base": "http://a:11434"}
+    assert build_models({"embedding_model": {"model": "ollama/e", "api_base": "http://a:11434"}})["embedding_model"].api_base == "http://a:11434"
+    assert with_ollama_base("ollama/x", {"api_base": None, "temperature": 0}) == {"api_base": ollama.base, "temperature": 0}
+
+
+def test_a_default_model_the_framework_saved_is_called_at_the_variable_too(tmp_path, ollama):
+    """A judge or an embedding metric that names no model, in an evaluation with no default of its own, takes what the
+    framework's home config holds (`openarena` writes it for a default entry with no params): that one is not built here."""
+    ollama.framework._DEFAULT_LANGUAGE_MODEL_IDENTIFIER = "ollama/judge"
+    ollama.framework._DEFAULT_EMBEDDING_MODEL_IDENTIFIER = "ollama/emb"
+    registries = {
+        "models": {"cell": {"model": "ollama/cell"}},
+        "rewards": {"graded": {"type": "lm_as_judge"}},
+        "datasets": {"d": {**_dataset(tmp_path), "reward": "graded", "metrics": [{"class": "cosine_similarity"}]}},
+        "evaluations": {"e": {"language_models": ["cell"], "datasets": ["d"]}},
+    }
+    run, rows = _run(tmp_path, registries)
+    assert run.exit_code == 0, run.output
+    called = {(p.rsplit("/", 1)[1], m) for p, m in ollama.calls}
+    assert {("chat", "judge"), ("embed", "emb")} <= called, ollama.calls
+
+
+def test_an_ollama_default_embedding_model_with_no_params_is_handed_to_the_framework_as_its_id(tmp_path, ollama):
+    """Built for its address it would be an instance, which the framework persists as no `embedding_model` at all."""
+    import openarena.evaluate as evaluate
+
+    registries = {
+        "models": {"cell": {"model": "ollama/cell"}, "emb": {"model": "ollama/emb", "type": "embedding"}},
+        "rewards": {"exact": {"type": "exact_match"}},
+        "datasets": {"d": {**_dataset(tmp_path), "metrics": [{"class": "cosine_similarity"}]}},
+        "evaluations": {"e": {"language_models": ["cell"], "datasets": ["d"], "default_embedding_model": "emb"}},
+    }
+    run, _ = _run(tmp_path, registries)
+    assert run.exit_code == 0, run.output
+    framework = ollama.framework
+    seen = []
+    on_event = lambda e: e["event"] == "sweep_start" and seen.append((framework._DEFAULT_EMBEDDING_MODEL_IDENTIFIER, synalinks.default_embedding_model().api_base))  # noqa: E731
+    asyncio.run(evaluate.run_sweep(str(tmp_path / "state" / "e" / "config.yaml"), state_dir=tmp_path / "state-again", on_event=on_event))
+    assert seen == [("ollama/emb", ollama.base)]

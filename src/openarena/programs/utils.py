@@ -24,8 +24,10 @@ def ollama_base(model_id: str) -> str | None:
 
 def with_ollama_base(model_id: str, kwargs: dict | None) -> dict:
     """`kwargs` for `LanguageModel(model=model_id, ...)` or `EmbeddingModel(...)`, plus the `api_base` an Ollama model is called at."""
-    base = ollama_base(model_id)
-    return {**(kwargs or {}), "api_base": base} if base else dict(kwargs or {})
+    out = dict(kwargs or {})
+    if (base := ollama_base(model_id)) and not out.get("api_base"):  # one a caller gives is theirs
+        out["api_base"] = base
+    return out
 
 
 def safe_name(model_id: str) -> str:

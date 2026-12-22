@@ -1265,11 +1265,22 @@ async def run_sweep(
             synalinks.set_default_language_model(cfg.model_id(named))
             built = synalinks.default_language_model()
             built.default_kwargs = with_provider_routing(built.model, built.default_kwargs)
-            built.api_base = default.api_base  # an Ollama's `OLLAMA_API_BASE`, as the model the entry builds has it
         else:
             synalinks.set_default_language_model(default)
-    if cfg.default_embedding_model is not None:
-        synalinks.set_default_embedding_model(cfg.default_embedding_model)
+    if (default_embedding := cfg.default_embedding_model) is not None:
+        named = cfg.evaluation.default_embedding_model
+        if isinstance(default_embedding, synalinks.EmbeddingModel) and not cfg.lm_kwargs(named):
+            default_embedding = cfg.model_id(named)  # an Ollama's, built for its address: handed over as the id it is, as before
+        synalinks.set_default_embedding_model(default_embedding)
+    # A default the framework holds (set above, or saved in its config and built on first use) is called where
+    # `OLLAMA_API_BASE` says, as every other model the engine builds is.
+    for held_by in (synalinks.default_language_model, synalinks.default_embedding_model):
+        try:
+            held = held_by()
+        except Exception:  # noqa: BLE001 - a saved default that cannot be built fails the reward that falls back to it, as before, not every sweep
+            continue
+        if held is not None and (base := ollama_base(held.model)):
+            held.api_base = base
 
     model_ids = cfg.language_models
     dataset_names = cfg.selected_dataset_names()

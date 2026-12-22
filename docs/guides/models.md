@@ -138,7 +138,8 @@ cell's model, a judge, an embedding model. Unset or empty, it is
 `http://localhost:11434`. A value with no scheme (`192.168.1.20:11434`) is read
 as `http://`, and one with a path (`http://host/ollama`) is called under that
 path, for an Ollama behind a reverse proxy. The check before a cell asks the same
-address.
+address. Leave credentials out of it (`http://user:pass@host`): when a call
+fails, the framework's warnings print the model with its address to stderr.
 
 !!! warning "There is no `api_base` param"
     `params` takes only the settings listed [below](#params). `api_base:`,

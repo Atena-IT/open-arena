@@ -267,14 +267,14 @@ def _model(value, kind: str):
     """
     from openarena.programs.utils import language_model, ollama_base, with_ollama_base
 
-    if isinstance(value, str) and kind != "decision" and ollama_base(value):
+    if isinstance(value, str) and ollama_base(value):
         value = {"model": value}
     if not isinstance(value, dict) or "model" not in value:
         return value
     if kind == "embedding":
         return synalinks.EmbeddingModel(**with_ollama_base(value["model"], value))
     if kind == "decision":
-        return synalinks.DecisionModel(**value)
+        return synalinks.DecisionModel(**with_ollama_base(value["model"], value))
     return language_model(value["model"], {k: v for k, v in value.items() if k != "model"})
 
 
