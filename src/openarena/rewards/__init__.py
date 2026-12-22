@@ -260,15 +260,21 @@ class AnswerFields(synalinks.rewards.Reward):
 
 
 def _model(value, kind: str):
-    """A `{model, ...params}` mapping built into the model it describes; anything else as it is."""
+    """A `{model, ...params}` mapping built into the model it describes; anything else as it is.
+
+    An Ollama model is built too when `OLLAMA_API_BASE` is set, a bare id included: the framework would call
+    that one at `http://localhost:11434`.
+    """
+    from openarena.programs.utils import language_model, ollama_base, with_ollama_base
+
+    if isinstance(value, str) and ollama_base(value):
+        value = {"model": value}
     if not isinstance(value, dict) or "model" not in value:
         return value
     if kind == "embedding":
-        return synalinks.EmbeddingModel(**value)
+        return synalinks.EmbeddingModel(**with_ollama_base(value["model"], value))
     if kind == "decision":
-        return synalinks.DecisionModel(**value)
-    from openarena.programs.utils import language_model
-
+        return synalinks.DecisionModel(**with_ollama_base(value["model"], value))
     return language_model(value["model"], {k: v for k, v in value.items() if k != "model"})
 
 

@@ -21,7 +21,7 @@ import synalinks
 from synalinks.src.backend import EmbeddingRequest, JsonDataModel, SymbolicDataModel
 from synalinks.src.modules.module import Module
 
-from openarena.programs.utils import safe_name
+from openarena.programs.utils import safe_name, with_ollama_base
 
 # What every embedding dataset's templates must render.
 INPUT_SCHEMA = {
@@ -69,7 +69,9 @@ class EmbeddingRetriever(Module):
         # A bare id is built into the engine's model; anything callable (an
         # `EmbeddingModel`, or a stand-in in tests) is used as it is.
         self.embedding_model = (
-            synalinks.EmbeddingModel(model=embedding_model) if isinstance(embedding_model, str) else embedding_model
+            synalinks.EmbeddingModel(model=embedding_model, **with_ollama_base(embedding_model, None))
+            if isinstance(embedding_model, str)
+            else embedding_model
         )
         self.k = int(k)
         if self.k < 1:
@@ -106,6 +108,7 @@ async def build_embedding(model_id: str, dataset, embedding_kwargs: dict, reward
     without any, the framework builds the bare id.
     """
     inputs = synalinks.Input(schema=dataset.input_schema or INPUT_SCHEMA)
+    lm_kwargs = with_ollama_base(model_id, lm_kwargs)
     outputs = await EmbeddingRetriever(
         embedding_model=synalinks.EmbeddingModel(model=model_id, **lm_kwargs) if lm_kwargs else model_id,
         k=embedding_kwargs.get("k", 1),
