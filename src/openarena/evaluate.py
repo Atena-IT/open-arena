@@ -986,6 +986,8 @@ def _scoring(entry, *, dataset: bool = False):
 def _scale_part(reward) -> list:
     """What a judge is told of its scale beyond its entry, when `get` tells it: the cells scored before it did are not this reward's.
 
+    `reward` is a registry reward, or a `metrics:` item as `{type, config}`: a judge there is told its scale too.
+
     Nothing for any other reward, so its hash, and the cells cached under it, stay as they were.
     """
     cls = _REWARD_TYPES.get(reward.get("type")) if isinstance(reward, dict) else None
@@ -1059,8 +1061,11 @@ def _fingerprints(raw: dict, ds_name: str, model_ids: list[str]) -> dict[str, di
     for name, kwargs in [*([(reward.get("type"), reward.get("config") or {})] if isinstance(reward, dict) else []), *map(_metric_spec, metrics)]:
         used |= _defaults_used(name, kwargs if isinstance(kwargs, dict) else {})
     dataset_part = [_scoring(dataset, dataset=True), evaluation.get("metrics")]
+    # A judge under `metrics:` is told its scale as a reward is (`_instantiate_metrics` builds it through `get`).
+    metric_scales = [part for name, kwargs in map(_metric_spec, metrics) if isinstance(name, str)
+                     for part in _scale_part({"type": to_snake_case(name), "config": kwargs})]
     reward_part = [_scoring(reward), evaluation.get("default_language_model") if "language" in used else None,
-                   evaluation.get("default_embedding_model") if "embedding" in used else None, *_scale_part(reward)]
+                   evaluation.get("default_embedding_model") if "embedding" in used else None, *_scale_part(reward), *metric_scales]
     digest = lambda *value: hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]  # noqa: E731
     shared = {"dataset": digest(dataset_part, _declared(raw, *dataset_part)), "reward": digest(reward_part, _declared(raw, *reward_part))}
     entry = lambda m: _scoring((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m))  # noqa: E731
