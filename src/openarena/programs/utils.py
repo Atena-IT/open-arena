@@ -2,6 +2,31 @@
 
 """Helpers shared by the program builders in this package."""
 
+import os
+
+# Where the framework calls an `ollama/` model built with no `api_base`.
+OLLAMA_DEFAULT_BASE = "http://localhost:11434"
+
+
+def ollama_base(model_id: str) -> str | None:
+    """Where `OLLAMA_API_BASE` says an `ollama/` or `ollama_chat/` model is called; None for any other model, or with no value set.
+
+    A model entry takes no `api_base`: this variable is the only way to put Ollama elsewhere than `OLLAMA_DEFAULT_BASE`.
+    Every model the engine builds, and the check before a cell, read it here, so they agree on the address. A value
+    with no scheme (`127.0.0.1:11434`, as Ollama's own `OLLAMA_HOST` is written) is read as `http://`: litellm refuses
+    it, a call that fails after its retries.
+    """
+    base = (os.environ.get("OLLAMA_API_BASE") or "").strip()
+    if not base or model_id.partition("/")[0] not in ("ollama", "ollama_chat"):
+        return None
+    return base if "://" in base else f"http://{base}"
+
+
+def with_ollama_base(model_id: str, kwargs: dict | None) -> dict:
+    """`kwargs` for `LanguageModel(model=model_id, ...)` or `EmbeddingModel(...)`, plus the `api_base` an Ollama model is called at."""
+    base = ollama_base(model_id)
+    return {**(kwargs or {}), "api_base": base} if base else dict(kwargs or {})
+
 
 def safe_name(model_id: str) -> str:
     """Turn a model id like `vllm/Qwen/Qwen3-4B` into a valid program name."""
@@ -110,7 +135,7 @@ def language_model(model_id: str, lm_kwargs: dict | None = None, module_kwargs: 
     effort = (lm_kwargs or {}).get("reasoning_effort")
     if effort in _FRAMEWORK_EFFORT:
         lm_kwargs = {**lm_kwargs, "reasoning_effort": _FRAMEWORK_EFFORT[effort]}
-    lm_kwargs = with_provider_routing(model_id, lm_kwargs)
+    lm_kwargs = with_ollama_base(model_id, with_provider_routing(model_id, lm_kwargs))
     if not lm_kwargs:
         return model_id
     import synalinks
