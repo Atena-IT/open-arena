@@ -6,20 +6,27 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
-## [1.1.1] - 2026-12-21
+## [1.1.1] - 2026-12-22
 
-What a run says when it cannot start a cell (no rows, no Ollama), `openarena --version` and Ctrl-C, and one change of
-scores. **An `lm_as_judge` or `multi_judge_panel` reward with `instructions` of its own scores differently and has its
-cells run again**: see the line marked **Scores change** and **Runs again** under *Changed*.
+What a run says when it cannot start a cell (no rows, no Ollama), where `OLLAMA_API_BASE` is used, `openarena --version`
+and Ctrl-C, and one change of scores. **A run that worked on 1.1.0 can fail, or score differently and run again, on this
+version**: see the lines marked **Stricter** (a wrong `OLLAMA_API_BASE` left in `.env`), **Scores change** and **Runs
+again** (an `lm_as_judge` or `multi_judge_panel` with `instructions` of its own, as a `reward` or under `metrics:`)
+under *Changed*.
 
 ### Changed
 
-- **Scores change:** `lm_as_judge` and `multi_judge_panel` with `instructions` of their own end them with the scale they
-  answer on: a float from 0.0 to 1.0, another scale named above converted linearly onto it. The framework says the scale
-  only in the instructions it defaults to, so "grade from 1 to 5" was the one scale the judge read while its answer took
-  0.0 to 1.0, and its scores fitted neither. **Runs again:** the cells of such a reward, which a finished run kept with
-  those scores, run again the next time the evaluation runs; no other reward's cells do.
-  ([#263](https://github.com/Atena-IT/open-arena/pull/263))
+- **Stricter:** a run that worked on 1.1.0 with Ollama on `localhost:11434` and a wrong `OLLAMA_API_BASE` left in `.env`
+  now fails its `ollama/` cells, because the variable is now where they are called (see *Fixed*). Unset the variable or
+  correct it. ([#272](https://github.com/Atena-IT/open-arena/pull/272))
+- **Scores change:** `lm_as_judge` and `multi_judge_panel` with `instructions` of their own, as a `reward` or under
+  `metrics:`, end them with the scale they answer on: a float from 0.0 to 1.0, another scale named above converted
+  linearly onto it. The framework says the scale only in the instructions it defaults to, so "grade from 1 to 5" was the
+  one scale the judge read while its answer took 0.0 to 1.0, and its scores fitted neither. **Runs again:** the cells of
+  a dataset whose `reward`, or one of whose `metrics:` (its own or the evaluation's), is such a judge, which a finished
+  run kept with those scores, run again once the next time the evaluation runs; a judge under the evaluation's
+  `metrics:` runs again the cells of every dataset of the evaluation; no other cells do.
+  ([#263](https://github.com/Atena-IT/open-arena/pull/263), [#271](https://github.com/Atena-IT/open-arena/pull/271))
 
 ### Fixed
 
@@ -40,14 +47,18 @@ cells run again**: see the line marked **Scores change** and **Runs again** unde
   that is not a list of records) fails only the cells of its dataset, with the parser's message, not `has no rows`. With
   no `limit` it ended the whole run with that message. ([#259](https://github.com/Atena-IT/open-arena/pull/259),
   [#265](https://github.com/Atena-IT/open-arena/pull/265))
-- An `ollama/` or `ollama_chat/` model with no Ollama at its address fails its cell at once with `cannot reach Ollama at
-  ADDRESS. Start it (ollama serve), pull the model (ollama pull NAME), or set OLLAMA_API_BASE.`, instead of after every
-  row's retries with LiteLLM's `All connection attempts failed`. The address is `OLLAMA_API_BASE`, else
-  `http://localhost:11434`; the check tries the next address of the name after 0.25 s and gives up after 3 s, and an
+- `OLLAMA_API_BASE` is now where an `ollama/` or `ollama_chat/` model is called: a cell's model, a judge, a decision
+  model, an embedding model, and the default model of an evaluation. On 1.1.0 it was ignored and the call always went to
+  `http://localhost:11434`. A value with no scheme (`127.0.0.1:11434`) is read as `http://`.
+  ([#272](https://github.com/Atena-IT/open-arena/pull/272))
+- A cell's `ollama/` or `ollama_chat/` model with no Ollama answering at `OLLAMA_API_BASE` (else
+  `http://localhost:11434`) fails its cell at once with `cannot reach Ollama at ADDRESS. Start it (ollama serve), pull
+  the model (ollama pull NAME), or set OLLAMA_API_BASE.`, instead of after every row's retries with LiteLLM's `All
+  connection attempts failed`. The check tries the next address of the name after 0.25 s and gives up after 3 s, and an
   `OLLAMA_API_BASE` that is no URL fails the cell saying so. It is not made for an Ollama at another machine's address
   when a proxy is set for it, for a Harbor or A2A cell, for the model of a judge, or on an event loop that cannot try
   the next address (uvloop): those are called as before. ([#258](https://github.com/Atena-IT/open-arena/pull/258),
-  [#265](https://github.com/Atena-IT/open-arena/pull/265))
+  [#265](https://github.com/Atena-IT/open-arena/pull/265), [#272](https://github.com/Atena-IT/open-arena/pull/272))
 - A cell that fails on purpose (no Ollama, no rows, no row answered) reads `<model> failed: <why>` in the run's report,
   without the `keras_tuner.src.errors.FailedTrialError:` path in front.
   ([#258](https://github.com/Atena-IT/open-arena/pull/258))
