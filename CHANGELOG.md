@@ -6,21 +6,84 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
-## [Unreleased]
+## [1.1.1] - 2026-12-22
+
+What a run says when it cannot start a cell (no rows, no Ollama), where `OLLAMA_API_BASE` is used, `openarena --version`
+and Ctrl-C, and one change of scores. **A run that worked on 1.1.0 can fail, or score differently and run again, on this
+version**: see the lines marked **Stricter** (a wrong `OLLAMA_API_BASE` left in `.env`: Ollama cells fail, an Ollama
+judge scores 0), **Scores change** and **Runs again** (an `lm_as_judge` or `multi_judge_panel` with `instructions` of
+its own, as a `reward` or under `metrics:`) under *Changed*.
+
+### Changed
+
+- **Stricter:** a run that worked on 1.1.0 with Ollama on `localhost:11434` and a wrong `OLLAMA_API_BASE` left in `.env`
+  now calls Ollama at that wrong address (see *Fixed*): its `ollama/` and `ollama_chat/` cells fail, and an Ollama
+  judge, metric or default model scores every row 0.0 after its retries, and its cells are kept with those scores. Unset
+  or correct the variable before running; cells already scored that way run again only with `--no-cache`.
+  ([#272](https://github.com/Atena-IT/open-arena/pull/272))
+- **Scores change:** `lm_as_judge` and `multi_judge_panel` with `instructions` of their own, as a `reward` or under
+  `metrics:`, end them with the scale they answer on: a float from 0.0 to 1.0, another scale named above converted
+  linearly onto it. The framework says the scale only in the instructions it defaults to, so "grade from 1 to 5" was the
+  one scale the judge read while its answer took 0.0 to 1.0, and its scores fitted neither. **Runs again:** the cells of
+  a dataset whose `reward`, or one of whose `metrics:` (its own or the evaluation's), is such a judge, which a finished
+  run kept with those scores, run again once the next time the evaluation runs; a judge under the evaluation's
+  `metrics:` runs again the cells of every dataset of the evaluation; no other cells do.
+  ([#263](https://github.com/Atena-IT/open-arena/pull/263), [#271](https://github.com/Atena-IT/open-arena/pull/271))
 
 ### Fixed
 
-- A sweep that lists a model or a dataset twice is refused as fast as one that does not: finding the repeat took time
-  that grew with the square of the list, so a spec of 40,000 names held its reader for 29 s (it is now one pass). The message
-  and the rule are the same.
-- **Scores change:** `lm_as_judge` and `multi_judge_panel` with `instructions` of their own end them with the scale they answer on: a float
-  from 0.0 to 1.0, another scale named above converted linearly onto it. The framework says the scale only in the
-  instructions it defaults to, so "grade from 1 to 5" was the one scale the judge read while its answer took 0.0 to 1.0,
-  and its scores fitted neither. **Runs again:** the cells of such a reward, which a finished run kept with those scores,
-  run again the next time the evaluation runs; no other reward's cells do.
-- A dataset with no rows (an empty `local` file) fails each of its cells with `dataset 'NAME' has no rows: check its
-  path 'PATH'`, before any model call. The reason named the framework and an object at a memory address, not the dataset
-  or its file.
+- A dataset with no rows (an empty JSONL or CSV file, a header-only CSV, a `[]` JSON file, a Parquet file with no rows,
+  an empty `folder`; with or without a `limit`) fails each of its cells with `dataset 'NAME' has no rows: check its path
+  'PATH'`, before anything is built, so no MCP server, A2A client or agent-judge sandbox is started for it. On 1.1.0 the
+  reason named the framework and an object at a memory address (`Received an empty source:
+  <openarena.datasets.local_dataset.LocalDataset object at 0x...>` for a file, `...folder_dataset.FolderDataset...` for
+  a folder), and a `limit: 0` gave the same text; it now says `dataset 'NAME' has no rows within its limit 0: raise its
+  limit`. ([#259](https://github.com/Atena-IT/open-arena/pull/259),
+  [#265](https://github.com/Atena-IT/open-arena/pull/265))
+- A `limit` above a `local` file's rows or a `folder`'s files is no longer reported as the number of batches (a 10-row
+  file with `limit: 100`, one row a batch, said 100): `batches_total` of the `dataset_ready`, `cell_start` and `batch`
+  events is the real number. To count, a limited JSONL or CSV file is read up to its limit, a Parquet file from its
+  footer and a JSON file whole, once per version of the file. ([#259](https://github.com/Atena-IT/open-arena/pull/259),
+  [#265](https://github.com/Atena-IT/open-arena/pull/265))
+- A `local` file that does not parse (an unreadable JSONL row, a CSV error, a 0-byte `.json` or `.parquet`, a `.json`
+  that is not a list of records) fails only the cells of its dataset, with the parser's message, not `has no rows`. With
+  no `limit` it ended the whole run with that message. ([#259](https://github.com/Atena-IT/open-arena/pull/259),
+  [#265](https://github.com/Atena-IT/open-arena/pull/265))
+- `OLLAMA_API_BASE` is now where an `ollama/` or `ollama_chat/` model is called: a cell's model, a judge, a decision
+  model, an embedding model, and the default model of an evaluation. On 1.1.0 it was ignored and the call always went to
+  `http://localhost:11434`. A value with no scheme (`127.0.0.1:11434`) is read as `http://` (Harbor agents read the
+  variable themselves, as written: give a full URL). Leave credentials out of it: a failed call's warning prints the
+  model with its address to stderr. ([#272](https://github.com/Atena-IT/open-arena/pull/272))
+- A cell's `ollama/` or `ollama_chat/` model with no Ollama answering at `OLLAMA_API_BASE` (else
+  `http://localhost:11434`) fails its cell at once with `cannot reach Ollama at ADDRESS. Start it (ollama serve), pull
+  the model (ollama pull NAME), or set OLLAMA_API_BASE.`, instead of after every row's retries with LiteLLM's `All
+  connection attempts failed`. The check tries the next address of the name after 0.25 s and gives up after 3 s, and an
+  `OLLAMA_API_BASE` that cannot be parsed (a port that is not a number or is above 65535, an unclosed `[`) fails the
+  cell saying so. It is made only for the cell's own model, not for a judge's, a metric's or a default model, and not
+  for an Ollama at another machine's address when a proxy is set for it, a Harbor or A2A cell, or an event loop that
+  cannot try the next address (uvloop): those get no check first.
+  ([#258](https://github.com/Atena-IT/open-arena/pull/258), [#265](https://github.com/Atena-IT/open-arena/pull/265),
+  [#272](https://github.com/Atena-IT/open-arena/pull/272))
+- A cell that fails on purpose (no Ollama, no rows, no row answered) reads `<model> failed: <why>` in the run's report,
+  without the `keras_tuner.src.errors.FailedTrialError:` path in front.
+  ([#258](https://github.com/Atena-IT/open-arena/pull/258))
+- `openarena --version` prints the installed version (`openarena, version 1.1.1`) instead of `Error: No such option
+  '--version'.` ([#255](https://github.com/Atena-IT/open-arena/pull/255),
+  [#262](https://github.com/Atena-IT/open-arena/pull/262))
+- Ctrl-C during a local `openarena evaluations run` (without `--remote`, which already exited 130) prints `Stopped.
+  Finished cells are kept; run the same command to resume.` and exits 130, instead of only `Aborted!` and exit 1. With
+  `--no-cache`, which drops the saved cells as the run starts, it says `run it again without --no-cache to resume`, and
+  before the first cell is built, `Stopped before any cell ran; run the same command to start over.`
+  ([#255](https://github.com/Atena-IT/open-arena/pull/255), [#262](https://github.com/Atena-IT/open-arena/pull/262))
+- The rewards guide and the `openarena-add-reward` skill (which `openarena init` copies into a workspace) say that
+  `exact_match` takes one expected value per row: a list of acceptable answers (`["USA", "United States"]`) is compared
+  whole and scores 0, as it always did. They say what to do instead: render one form in the `output_template` and ask
+  for it in the instructions, or use a judge, which reads the list in its `gold_` fields.
+  ([#257](https://github.com/Atena-IT/open-arena/pull/257))
+- Validating an evaluation whose `language_models:` or `datasets:` lists thousands of names no longer takes time that
+  grows with the square of the list, whether a name is repeated or not: tens of thousands of names took seconds on 1.1.0
+  and take milliseconds now. Which sweeps are refused, and the message, are unchanged.
+  ([#268](https://github.com/Atena-IT/open-arena/pull/268))
 
 ## [1.1.0] - 2026-12-18
 
@@ -355,6 +418,7 @@ The first tagged version.
   ([#19](https://github.com/Atena-IT/open-arena/pull/19)).
 - The `forge_gpt54` verifier reproduction benchmark ([#14](https://github.com/Atena-IT/open-arena/pull/14)).
 
+[1.1.1]: https://github.com/Atena-IT/open-arena/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Atena-IT/open-arena/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Atena-IT/open-arena/compare/8e40fea...v1.0.0
 [0.2.0]: https://github.com/Atena-IT/open-arena/compare/v0.1.0...8e40fea
