@@ -87,7 +87,7 @@ escapes them; never write `"{{ question }}"`.
   Hugging Face image or audio column, a URL, or a path inside a `folder`
   dataset (a path that leaves its folder is refused). A local file is read into
   the message when its row is rendered, and over 20 MB is refused (a URL is downloaded by the engine when
-  the request is made, with no size limit);
+  the request is made, up to 50 MiB and for up to 60 seconds);
   a row's own `image_url` or `input_audio` part with a local path or `file:`
   URL is refused, so always go through the filters. A missing, outside or
   oversized file fails the cell at the row where it is met; a batch's files
