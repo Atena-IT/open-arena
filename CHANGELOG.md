@@ -22,8 +22,10 @@ evaluation runs, and a limit on the size of a media URL: see the lines marked **
   count over all the rows. **Runs again:** the cells of a dataset with one of the two under its `metrics:` or the
   evaluation's, which a finished run kept with the older number, run again once the next time the evaluation runs; no
   other cells do.
+  ([#273](https://github.com/Atena-IT/open-arena/pull/273))
 - **Stricter:** an image or audio URL in a row is downloaded up to 50 MiB and for up to 60 seconds; past either, the
   call that needs it fails. It had no limit.
+  ([#273](https://github.com/Atena-IT/open-arena/pull/273))
 - Atena-IT's synalinks is `atena-synalinks` 0.11.7.post2, which brings the two changes above.
 
 ## [1.1.1] - 2026-12-22
@@ -438,6 +440,7 @@ The first tagged version.
   ([#19](https://github.com/Atena-IT/open-arena/pull/19)).
 - The `forge_gpt54` verifier reproduction benchmark ([#14](https://github.com/Atena-IT/open-arena/pull/14)).
 
+[1.1.2]: https://github.com/Atena-IT/open-arena/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Atena-IT/open-arena/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Atena-IT/open-arena/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Atena-IT/open-arena/compare/8e40fea...v1.0.0
