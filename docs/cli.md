@@ -99,7 +99,7 @@ under a legacy code page prints `?` for a character it cannot write (`→`, `★
 ### Global options
 
 The top-level command takes only `--help` and `--version` (the installed
-version, as `openarena, version 1.1.2`). There is no global `--configs` and
+version, as `openarena, version 1.2.0`). There is no global `--configs` and
 no config file of its own: each option belongs to the command
 that uses it, and goes after the command (`openarena evaluations run smoke
 --configs DIR`, not `openarena --configs DIR evaluations run smoke`).

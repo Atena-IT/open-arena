@@ -6,6 +6,19 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
+## [1.2.0] - 2026-12-23
+
+One new setting, for a program that runs evaluations for several accounts at once. Without it nothing changes: scores,
+finished cells and limits stay as they were.
+
+### Added
+
+- `ARENA_HARBOR_SANDBOX_POOL` names the pool a run's sandboxes are counted in on a cloud provider (E2B, Modal and the
+  others). Each pool has its own `ARENA_HARBOR_<PROVIDER>_TRIALS`, so one account's run no longer takes the places of
+  another's, nor sets its limit. The sandboxes of all the pools of a provider still start a second apart, since they may
+  share a key, and the local Docker has no pools: it is one machine. Unset, every run of the process shares one pool, as
+  before. ([#274](https://github.com/Atena-IT/open-arena/pull/274))
+
 ## [1.1.2] - 2026-12-23
 
 One change of scores, `accuracy` and `categorical_accuracy` under `metrics:`, whose **cells run again** the next time an
@@ -440,6 +453,7 @@ The first tagged version.
   ([#19](https://github.com/Atena-IT/open-arena/pull/19)).
 - The `forge_gpt54` verifier reproduction benchmark ([#14](https://github.com/Atena-IT/open-arena/pull/14)).
 
+[1.2.0]: https://github.com/Atena-IT/open-arena/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/Atena-IT/open-arena/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Atena-IT/open-arena/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Atena-IT/open-arena/compare/v1.0.0...v1.1.0
