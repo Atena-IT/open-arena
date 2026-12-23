@@ -243,6 +243,28 @@ def test_each_sandbox_provider_has_its_cap_for_the_whole_process(monkeypatch):
     assert harbor.provider_slots("docker").limit == 2
 
 
+def test_a_named_pool_has_slots_of_its_own(monkeypatch):
+    """A process that runs for several accounts gives each its pool: its limit is not the others', nor its holders."""
+    monkeypatch.setenv("ARENA_HARBOR_E2B_TRIALS", "8")
+    shared = harbor.provider_slots("e2b")
+    monkeypatch.setenv(harbor.SANDBOX_POOL, "one")
+    monkeypatch.setenv("ARENA_HARBOR_E2B_TRIALS", "2")
+    one = harbor.provider_slots("e2b")
+    monkeypatch.setenv(harbor.SANDBOX_POOL, "two")
+    two = harbor.provider_slots("e2b")
+    assert len({id(s) for s in (shared, one, two)}) == 3
+    assert (shared.limit, one.limit, two.limit) == (8, 2, 2)
+
+    async def main():
+        async with harbor.sandbox_slot("e2b"):
+            assert (shared.held, one.held, two.held) == (0, 0, 1)
+
+    asyncio.run(main())
+    # Blank is no pool: everyone's.
+    monkeypatch.setenv(harbor.SANDBOX_POOL, "")
+    assert harbor.provider_slots("e2b") is shared
+
+
 # -- a Harbor cell ---------------------------------------------------------------------
 
 

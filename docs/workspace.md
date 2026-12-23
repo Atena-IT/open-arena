@@ -278,6 +278,7 @@ editing the file.
     | `ARENA_HARBOR_LOCAL_CPUS`, `ARENA_HARBOR_LOCAL_MEMORY_MB` | CPUs and memory a local Docker task gets when its environment sets none | 2, 2048 |
     | `ARENA_HARBOR_LOCAL_TRIALS` | trials at once on the local Docker | 1 |
     | `ARENA_HARBOR_<PROVIDER>_TRIALS` | trials at once on a cloud provider (`ARENA_HARBOR_E2B_TRIALS`), every run together; keep it under the provider's plan | 8 |
+    | `ARENA_HARBOR_SANDBOX_POOL` | for a program that runs evaluations for several accounts at once: the pool these trials are counted in, apart from the others | one pool |
     | `ARENA_HARBOR_WORKDIR` | where Harbor's task folders and trials go instead of the run folder | the run's `harbor/` |
 
     An unknown `ARENA_HARBOR_SANDBOX` value stops the run with the list of

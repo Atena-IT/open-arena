@@ -702,17 +702,21 @@ class Slots:
                 self.held -= 1
 
 
-_provider_slots: dict[str, Slots] = {}
+# Names the pool a provider's slots are counted in, for a process that runs for several accounts at once: each pool has
+# its own slots and reads its own limit. Unset, every run of the process shares one.
+SANDBOX_POOL = "ARENA_HARBOR_SANDBOX_POOL"
+_provider_slots: dict[tuple[str, str], Slots] = {}
 _provider_slots_lock = threading.Lock()
 
 
 def provider_slots(sandbox: str) -> Slots:
-    """The process's slots on `sandbox`: `ARENA_HARBOR_LOCAL_TRIALS` on the local Docker (one by default), else
-    `ARENA_HARBOR_<PROVIDER>_TRIALS` (`CLOUD_TRIALS`), read again each time so a changed setting applies."""
+    """The process's slots on `sandbox`, or those of the pool the environment names (`SANDBOX_POOL`):
+    `ARENA_HARBOR_LOCAL_TRIALS` on the local Docker (one by default), else `ARENA_HARBOR_<PROVIDER>_TRIALS`
+    (`CLOUD_TRIALS`), read again each time so a changed setting applies."""
     local = sandbox == LOCAL_SANDBOX
     name = "ARENA_HARBOR_LOCAL_TRIALS" if local else f"ARENA_HARBOR_{re.sub(r'[^A-Z0-9]', '_', sandbox.upper())}_TRIALS"
     with _provider_slots_lock:
-        slots = _provider_slots.setdefault(sandbox, Slots(1))
+        slots = _provider_slots.setdefault((sandbox, os.environ.get(SANDBOX_POOL, "").strip()), Slots(1))
         slots.limit = _setting(name, LOCAL_TRIALS if local else CLOUD_TRIALS)
         slots.spacing = 0.0 if local else START_SPACING
         return slots
