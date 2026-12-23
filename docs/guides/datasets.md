@@ -1190,19 +1190,20 @@ datasets:
       - {class: lm_as_judge, alias: judged, language_model: gpt-4o-mini}
 ```
 
-A plain metric (`accuracy`, `f1_score`, `precision`, `recall`) counts over all
-the rows together, not row by row: it adds up the shared and the missing words
-of every row, then divides once (one pooled count, also called a micro
-average). So it can differ from a mean of per-row scores such as
-`answer_accuracy` or the SQuAD F1. Take `red green blue` answered `red green`,
+`accuracy` and `categorical_accuracy` score each row, the words or the labels it
+shares with the expected answer over all those of the two, and average the rows.
+`f1_score`, `precision` and `recall` count over all the rows together instead:
+they add up the shared and the missing words of every row, then divide once (one
+pooled count, also called a micro average). So they can differ from a mean of
+per-row scores such as the SQuAD F1. Take `red green blue` answered `red green`,
 `Paris` answered `Paris is the capital of France`, `cat` answered `cat` and
-`blue sky` answered `blue`: `answer_accuracy` is 0.6250 (the mean of 0.667,
-0.333, 1.0 and 0.5), `accuracy` is 0.5556 (5 shared words of 9 in all), and
-`f1_score` is 0.7143 where the mean of the four rows' F1 is 0.7417. With
-several answer fields the counts are pooled per field and the fields are then
-averaged. These metrics read words as `answer_accuracy` does (lower-cased, no
-ASCII punctuation, no `a`, `an`, `the`, `of`, `is`), except that they still drop
-the point of a decimal number, so `4.2` and `42` are the same word to them.
+`blue sky` answered `blue`: `accuracy` and `answer_accuracy` are 0.6250 (the mean
+of 0.667, 0.333, 1.0 and 0.5), and `f1_score` is 0.7143 where the mean of the
+four rows' F1 is 0.7417. With several answer fields each field is scored this
+way and the fields are then averaged. These metrics read words as
+`answer_accuracy` does (lower-cased, no ASCII punctuation, no `a`, `an`, `the`,
+`of`, `is`), except that they still drop the point of a decimal number, so `4.2`
+and `42` are the same word to them.
 Also, `f1_score`, `precision` and `recall` count a repeated word each time it
 appears, where `accuracy` and `answer_accuracy` compare sets of words.
 

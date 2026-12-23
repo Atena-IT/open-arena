@@ -1,6 +1,6 @@
 [project]
 name = "open-arena"
-version = "1.1.1"
+version = "1.1.2"
 description = "Compare language models and agents on datasets, score them, and rank them on leaderboards."
 readme = "README.md"
 license = "Apache-2.0"
@@ -10,7 +10,7 @@ license-files = ["LICENSE"]
 # `uv tool install` off 3.15. Raise it once ladybug ships them.
 requires-python = ">=3.12,<3.15"
 dependencies = [
-    "atena-synalinks==0.11.7.post1",
+    "atena-synalinks==0.11.7.post2",
     "keras-tuner>=1.4.8",
     # keras-tuner imports six and does not declare it; uv.lock only has it through python-dateutil.
     "six>=1.16",

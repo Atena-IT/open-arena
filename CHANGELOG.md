@@ -6,6 +6,22 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
+## [1.1.2] - 2026-12-23
+
+One change of scores: `accuracy` and `categorical_accuracy` under `metrics:`. **Their cells run again** the next time an
+evaluation runs: see the lines marked **Scores change** and **Runs again** under *Changed*.
+
+### Changed
+
+- **Scores change:** `accuracy` and `categorical_accuracy` under `metrics:` are the mean of the rows' scores. They pooled
+  the words, or the labels, of every row and divided once, so a run with 7 right answers out of 10 read 0.538, not 0.7,
+  when the wrong ones shared nothing with the expected answer. A row's own score is unchanged, partial credit included, and
+  so are `answer_accuracy`, which grades each row alone, and `f1_score`, `precision` and `recall`, which are still one
+  count over all the rows. **Runs again:** the cells of a dataset with one of the two under its `metrics:` or the
+  evaluation's, which a finished run kept with the older number, run again once the next time the evaluation runs; no
+  other cells do.
+- Atena-IT's synalinks is `atena-synalinks` 0.11.7.post2, which brings the change above.
+
 ## [1.1.1] - 2026-12-22
 
 What a run says when it cannot start a cell (no rows, no Ollama), where `OLLAMA_API_BASE` is used, `openarena --version`
