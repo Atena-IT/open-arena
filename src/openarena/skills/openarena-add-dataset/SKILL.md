@@ -288,7 +288,7 @@ a catalog reward type, averaged over the rows (no extra call for a
 deterministic one), or a plain metric (`accuracy`, `f1_score`, ...): `accuracy` is averaged over the rows too, while
 `f1_score`, `precision` and `recall` count over all the rows together (one pooled count, not a mean of per-row scores).
 A plain metric scores the answer alone (not a chain of thought's `thinking` or an agent's
-`messages`) unless the entry sets an `in_mask` or `out_mask`; a bare name or a mapping with
+`messages`) unless the entry sets an `in_mask` or `out_mask`. An entry is a bare name or a mapping with
 `class`, an `alias` (the column's name, never `reward`), `direction`
 (optional, see below) and the type's settings:
 

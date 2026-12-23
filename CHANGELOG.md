@@ -8,19 +8,23 @@ change the configuration or the API.
 
 ## [1.1.2] - 2026-12-23
 
-One change of scores: `accuracy` and `categorical_accuracy` under `metrics:`. **Their cells run again** the next time an
-evaluation runs: see the lines marked **Scores change** and **Runs again** under *Changed*.
+One change of scores, `accuracy` and `categorical_accuracy` under `metrics:`, whose **cells run again** the next time an
+evaluation runs, and a limit on the size of a media URL: see the lines marked **Scores change**, **Runs again** and
+**Stricter** under *Changed*.
 
 ### Changed
 
 - **Scores change:** `accuracy` and `categorical_accuracy` under `metrics:` are the mean of the rows' scores. They pooled
   the words, or the labels, of every row and divided once, so a run with 7 right answers out of 10 read 0.538, not 0.7,
-  when the wrong ones shared nothing with the expected answer. A row's own score is unchanged, partial credit included, and
-  so are `answer_accuracy`, which grades each row alone, and `f1_score`, `precision` and `recall`, which are still one
+  when the wrong ones shared nothing with the expected answer. Partial credit within a row stays. A row with no label on
+  either side, which counted for nothing, is now a right one in `categorical_accuracy`. Unchanged:
+  `answer_accuracy`, which grades each row alone, and `f1_score`, `precision` and `recall`, which are still one
   count over all the rows. **Runs again:** the cells of a dataset with one of the two under its `metrics:` or the
   evaluation's, which a finished run kept with the older number, run again once the next time the evaluation runs; no
   other cells do.
-- Atena-IT's synalinks is `atena-synalinks` 0.11.7.post2, which brings the change above.
+- **Stricter:** an image or audio URL in a row is downloaded up to 50 MiB and for up to 60 seconds; past either, the
+  call that needs it fails. It had no limit.
+- Atena-IT's synalinks is `atena-synalinks` 0.11.7.post2, which brings the two changes above.
 
 ## [1.1.1] - 2026-12-22
 

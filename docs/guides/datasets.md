@@ -302,8 +302,8 @@ part, whatever it holds:
 A local file is read into the message, as base64, when its row is rendered
 (one batch at a time), not when the request is made. A file over 20 MB is
 refused, with its name and size. A URL is not read by the dataset: the engine
-downloads it when the request is made, whole and with no size limit, and sends
-it as base64.
+downloads it when the request is made, up to 50 MiB and for up to 60 seconds,
+and sends it as base64; past either limit the call fails.
 The image type comes from the file's extension, else from its first bytes
 (`image/png` when neither is known); the audio format is the extension (`wav`,
 `mp3`, `flac`), else read from the header. Write the file's path through
