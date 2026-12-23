@@ -87,7 +87,7 @@ escapes them; never write `"{{ question }}"`.
   Hugging Face image or audio column, a URL, or a path inside a `folder`
   dataset (a path that leaves its folder is refused). A local file is read into
   the message when its row is rendered, and over 20 MB is refused (a URL is downloaded by the engine when
-  the request is made, with no size limit);
+  the request is made, up to 50 MiB and for up to 60 seconds);
   a row's own `image_url` or `input_audio` part with a local path or `file:`
   URL is refused, so always go through the filters. A missing, outside or
   oversized file fails the cell at the row where it is met; a batch's files
@@ -285,10 +285,10 @@ datasets:
 
 `metrics:` adds columns to every cell of the dataset, beside `reward`. Each is
 a catalog reward type, averaged over the rows (no extra call for a
-deterministic one), or a plain metric (`accuracy`, `f1_score`, ...), which
-counts over all the rows together (one pooled count, not a mean of per-row scores like `answer_accuracy`) and
-scores the answer alone (not a chain of thought's `thinking` or an agent's
-`messages`) unless the entry sets an `in_mask` or `out_mask`; a bare name or a mapping with
+deterministic one), or a plain metric (`accuracy`, `f1_score`, ...): `accuracy` is averaged over the rows too, while
+`f1_score`, `precision` and `recall` count over all the rows together (one pooled count, not a mean of per-row scores).
+A plain metric scores the answer alone (not a chain of thought's `thinking` or an agent's
+`messages`) unless the entry sets an `in_mask` or `out_mask`. An entry is a bare name or a mapping with
 `class`, an `alias` (the column's name, never `reward`), `direction`
 (optional, see below) and the type's settings:
 

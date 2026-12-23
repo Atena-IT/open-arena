@@ -314,7 +314,7 @@ wheels = [
 
 [[package]]
 name = "atena-synalinks"
-version = "0.11.7.post1"
+version = "0.11.7.post2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "absl-py" },
@@ -353,9 +353,9 @@ dependencies = [
     { name = "synaops" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bb/f9/cf363eb56bf63f384dbb072e1e0435fff78715b51793520be1c4d4177984/atena_synalinks-0.11.7.post1.tar.gz", hash = "sha256:ad1373e86d8cfce0e627556dac19db955e78401ea0c5baec6a4e45b3fdcadaed", size = 1364753, upload-time = "2026-12-09T16:42:11.821Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/dc/c9/5296429b5c17f3d3dc497359e3c10b11bc729051f717545a278cc5b3d62d/atena_synalinks-0.11.7.post2.tar.gz", hash = "sha256:3013f05e83f0951de52ffb683a41f869450faccc84cdc10c340c1a7a44503790", size = 1367219, upload-time = "2026-12-23T08:53:32.547Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/11/d5/6fc04192596af747403eb221a8cd8cbeb81a322482d82381b9e69ab94927/atena_synalinks-0.11.7.post1-py3-none-any.whl", hash = "sha256:e7f9821dfe8a7cb59ad47ff0cb04bd9904d05cac8cff27f7943f3ff0440b6b04", size = 1701787, upload-time = "2026-12-09T16:42:10.088Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/57/b5730f825432d3fdf26ce9c43dc3fb794bc108e1b6bcf931576c1ff5b386/atena_synalinks-0.11.7.post2-py3-none-any.whl", hash = "sha256:ca7aec895d12c7a016bf1644d9675d473f44a382869b7e9a4f1c3372825c318d", size = 1704136, upload-time = "2026-12-23T08:53:30.986Z" },
 ]
 
 [[package]]
@@ -3335,7 +3335,7 @@ wheels = [
 
 [[package]]
 name = "open-arena"
-version = "1.1.1"
+version = "1.1.2"
 source = { editable = "." }
 dependencies = [
     { name = "a2a-sdk" },
@@ -3397,7 +3397,7 @@ docs = [
 requires-dist = [
     { name = "a2a-sdk", specifier = ">=1.2.1" },
     { name = "arize-phoenix-client", marker = "extra == 'phoenix'" },
-    { name = "atena-synalinks", specifier = "==0.11.7.post1" },
+    { name = "atena-synalinks", specifier = "==0.11.7.post2" },
     { name = "braintrust", marker = "extra == 'braintrust'" },
     { name = "click", specifier = ">=8.5.0" },
     { name = "datasets", specifier = ">=5.0" },
@@ -4051,7 +4051,7 @@ name = "protobuf-py"
 version = "0.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "protobuf-py-ext", marker = "(platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')" },
+    { name = "protobuf-py-ext", marker = "platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin' or (platform_machine == 'aarch64' or platform_machine == 'x86_64') and platform_python_implementation == 'CPython' and sys_platform == 'linux' or (platform_machine == 'AMD64' or platform_machine == 'ARM64') and platform_python_implementation == 'CPython' and sys_platform == 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/72/ed/02fd902d9c51b7ff53dfc9a745eb11490722edfd30073af889e171f07b8e/protobuf_py-0.1.1.tar.gz", hash = "sha256:6bd08ac4d8f1661965bbe2685429d79043704cdd1ee720a7a89617331742240b", size = 133525, upload-time = "2026-06-24T19:02:15.271Z" }
 wheels = [

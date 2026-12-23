@@ -6,6 +6,28 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
+## [1.1.2] - 2026-12-23
+
+One change of scores, `accuracy` and `categorical_accuracy` under `metrics:`, whose **cells run again** the next time an
+evaluation runs, and a limit on the size of a media URL: see the lines marked **Scores change**, **Runs again** and
+**Stricter** under *Changed*.
+
+### Changed
+
+- **Scores change:** `accuracy` and `categorical_accuracy` under `metrics:` are the mean of the rows' scores. They pooled
+  the words, or the labels, of every row and divided once, so a run with 7 right answers out of 10 read 0.538, not 0.7,
+  when the wrong ones shared nothing with the expected answer. Partial credit within a row stays. A row with no label on
+  either side, which counted for nothing, is now a right one in `categorical_accuracy`. Unchanged:
+  `answer_accuracy`, which grades each row alone, and `f1_score`, `precision` and `recall`, which are still one
+  count over all the rows. **Runs again:** the cells of a dataset with one of the two under its `metrics:` or the
+  evaluation's, which a finished run kept with the older number, run again once the next time the evaluation runs; no
+  other cells do.
+  ([#273](https://github.com/Atena-IT/open-arena/pull/273))
+- **Stricter:** an image or audio URL in a row is downloaded up to 50 MiB and for up to 60 seconds; past either, the
+  call that needs it fails. It had no limit.
+  ([#273](https://github.com/Atena-IT/open-arena/pull/273))
+- Atena-IT's synalinks is `atena-synalinks` 0.11.7.post2, which brings the two changes above.
+
 ## [1.1.1] - 2026-12-22
 
 What a run says when it cannot start a cell (no rows, no Ollama), where `OLLAMA_API_BASE` is used, `openarena --version`
@@ -418,6 +440,7 @@ The first tagged version.
   ([#19](https://github.com/Atena-IT/open-arena/pull/19)).
 - The `forge_gpt54` verifier reproduction benchmark ([#14](https://github.com/Atena-IT/open-arena/pull/14)).
 
+[1.1.2]: https://github.com/Atena-IT/open-arena/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Atena-IT/open-arena/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Atena-IT/open-arena/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Atena-IT/open-arena/compare/8e40fea...v1.0.0

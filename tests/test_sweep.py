@@ -577,6 +577,46 @@ def test_the_cells_of_a_judge_under_metrics_told_its_scale_run_again_and_no_othe
     assert [k for k in now if now[k] != stored[k]] == (["reward"] if runs_again else [])
 
 
+@pytest.mark.parametrize(
+    "metric, runs_again",
+    [
+        ("accuracy", True),
+        ({"class": "Accuracy", "alias": "words"}, True),  # the class as written in a config
+        ({"class": "categorical_accuracy"}, True),
+        ({"class": "CategoricalAccuracy", "average": "macro"}, True),
+        ("binary_accuracy", False),
+        ("answer_accuracy", False),  # a reward: each row graded alone, as before
+        ("f1_score", False),
+        ("cost", False),
+    ],
+    ids=str,
+)
+@pytest.mark.parametrize("where", ["dataset", "evaluation"])
+def test_the_cells_scored_by_a_metric_the_framework_changed_run_again_and_no_other_does(tmp_path, monkeypatch, metric, runs_again, where):
+    """synalinks 0.11.7.post2 averages the rows where it pooled them: a cell kept from before beside a new one would compare two counts."""
+    raw = yaml.safe_load(_config(tmp_path).read_text())
+    raw["datasets"]["qa"]["metrics"], raw["evaluation"]["metrics"] = ([metric], []) if where == "dataset" else ([], [metric])
+    now = evaluate._fingerprints(raw, "qa", ["right"])["right"]
+    monkeypatch.setattr(evaluate, "_RESCORED", {})  # the hash as it was before
+    stored = evaluate._fingerprints(raw, "qa", ["right"])["right"]
+    assert [k for k in now if now[k] != stored[k]] == (["reward"] if runs_again else [])
+
+
+def test_accuracy_is_the_mean_of_the_rows_as_the_datasets_guide_says():
+    """The four rows of docs/guides/datasets.md: pooled, they read 0.5556."""
+
+    class Answer(synalinks.DataModel):
+        answer: str
+
+    async def run(metric) -> float:
+        for right, said in (("red green blue", "red green"), ("Paris", "Paris is the capital of France"), ("cat", "cat"), ("blue sky", "blue")):
+            await metric.update_state(Answer(answer=right), Answer(answer=said))
+        return float(metric.result())
+
+    assert asyncio.run(run(synalinks.metrics.Accuracy(average="macro"))) == pytest.approx(0.625, abs=1e-3)
+    assert asyncio.run(run(synalinks.metrics.F1Score(average="macro"))) == pytest.approx(0.7143, abs=1e-3)
+
+
 def test_the_description_of_an_entry_a_model_names_is_out_of_the_hash_too(tmp_path):
     raw = yaml.safe_load(_config(tmp_path).read_text())
     raw["models"]["judge"] = {"model": "openai/gpt-4o-mini"}

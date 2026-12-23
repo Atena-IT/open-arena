@@ -970,6 +970,11 @@ _NOT_SCORED_BY_DATASET = ("batch_size",)
 _LANGUAGE_KWARGS = ("language_model", "panel_language_models", "smart_language_model", "sub_language_model")
 _EMBEDDING_KWARGS = ("embedding_model",)
 _METRIC_KEYS = ("class", "class_name", "alias", "direction", "objective")
+# Metrics the framework scores differently since a release, by class: a cell scored before it holds the older number. Never drop one.
+_RESCORED = {
+    synalinks.metrics.Accuracy: "atena-synalinks 0.11.7.post2: the mean of the rows",
+    synalinks.metrics.CategoricalAccuracy: "atena-synalinks 0.11.7.post2: the mean of the rows",
+}
 
 
 def _scoring(entry, *, dataset: bool = False):
@@ -992,6 +997,17 @@ def _scale_part(reward) -> list:
     cls = _REWARD_TYPES.get(reward.get("type")) if isinstance(reward, dict) else None
     config = reward.get("config") if isinstance(reward, dict) else None
     return [SCALE_ADVICE] if cls is not None and isinstance(config, dict) and states_scale(cls, config) else []
+
+
+def _rescored_part(name) -> list:
+    """What the framework changed in how the metric `name` scores (`_RESCORED`): the cells scored before are not this metric's.
+
+    Nothing for any other metric, nor for a reward (`answer_accuracy` grades each row alone, as before), so their cells stay cached.
+    """
+    from synalinks.src.metrics import ALL_OBJECTS_DICT
+
+    cls = ALL_OBJECTS_DICT.get(name.lower())
+    return [_RESCORED[cls]] if cls in _RESCORED else []
 
 
 def _defaults_used(name, kwargs: dict) -> set[str]:
@@ -1061,10 +1077,10 @@ def _fingerprints(raw: dict, ds_name: str, model_ids: list[str]) -> dict[str, di
         used |= _defaults_used(name, kwargs if isinstance(kwargs, dict) else {})
     dataset_part = [_scoring(dataset, dataset=True), evaluation.get("metrics")]
     # A judge under `metrics:` is told its scale as a reward is (`_instantiate_metrics` builds it through `get`).
-    metric_scales = [part for name, kwargs in map(_metric_spec, metrics) if isinstance(name, str)
-                     for part in _scale_part({"type": to_snake_case(name), "config": kwargs})]
+    metric_changes = [part for name, kwargs in map(_metric_spec, metrics) if isinstance(name, str)
+                     for part in (*_scale_part({"type": to_snake_case(name), "config": kwargs}), *_rescored_part(name))]
     reward_part = [_scoring(reward), evaluation.get("default_language_model") if "language" in used else None,
-                   evaluation.get("default_embedding_model") if "embedding" in used else None, *_scale_part(reward), *metric_scales]
+                   evaluation.get("default_embedding_model") if "embedding" in used else None, *_scale_part(reward), *metric_changes]
     digest = lambda *value: hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]  # noqa: E731
     shared = {"dataset": digest(dataset_part, _declared(raw, *dataset_part)), "reward": digest(reward_part, _declared(raw, *reward_part))}
     entry = lambda m: _scoring((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m))  # noqa: E731
