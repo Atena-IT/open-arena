@@ -265,6 +265,35 @@ def test_a_named_pool_has_slots_of_its_own(monkeypatch):
     assert harbor.provider_slots("e2b") is shared
 
 
+def test_the_pools_of_a_provider_start_their_sandboxes_apart(monkeypatch):
+    """The provider counts the starts a second of a key, which pools may share: the next pool waits its turn too."""
+    monkeypatch.setattr(harbor, "START_SPACING", 0.2)
+    monkeypatch.setattr(harbor, "POLL", 0.01)
+    started: list[float] = []
+
+    async def start(pool: str):
+        monkeypatch.setenv(harbor.SANDBOX_POOL, pool)
+        slot = harbor.sandbox_slot("e2b")
+        await slot.__aenter__()
+        started.append(time.monotonic())
+        await slot.__aexit__(None, None, None)
+
+    async def main():
+        for pool in ("first", "second", ""):
+            await start(pool)
+
+    asyncio.run(main())
+    assert all(later - earlier >= 0.2 for earlier, later in zip(started, started[1:]))
+
+
+def test_the_local_docker_has_no_pools(monkeypatch):
+    """It is one machine, whoever runs on it."""
+    monkeypatch.delenv(harbor.SANDBOX_POOL, raising=False)
+    shared = harbor.provider_slots("docker")
+    monkeypatch.setenv(harbor.SANDBOX_POOL, "one")
+    assert harbor.provider_slots("docker") is shared
+
+
 # -- a Harbor cell ---------------------------------------------------------------------
 
 

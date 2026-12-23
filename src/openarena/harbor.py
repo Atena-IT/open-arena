@@ -623,16 +623,18 @@ class Slots:
     Polled: sweeps, their Harbor cells and environment checks run on event loops of their own threads, and a cancelled
     wait never holds a slot or a turn. Two holders start `spacing` seconds apart at least. `halve` lowers the limit
     for the holders still to come; `stop` lets none more in, and each wait then raises why once no slot is held.
+    Slots made `beside` others start `spacing` seconds apart from theirs too; the rest is their own.
     """
 
-    def __init__(self, limit: int, spacing: float = 0.0):
+    def __init__(self, limit: int, spacing: float = 0.0, beside: "Slots | None" = None):
         self.limit = max(1, limit)
         self.spacing = spacing
         self.held = 0
-        self._lock = threading.Lock()
+        # The last start and the lock it is read under, one for all the slots beside each other.
+        self._lock: threading.Lock = beside._lock if beside else threading.Lock()
+        self._last: list[float] = beside._last if beside else [float("-inf")]
         self._tickets = itertools.count()
         self._queue: list[int] = []
-        self._last = float("-inf")
         self._halved = float("-inf")
         self._stop: BaseException | None = None
 
@@ -668,11 +670,11 @@ class Slots:
     def _take(self, ticket: int) -> bool:
         with self._lock:
             now = time.monotonic()
-            if self._stop or self._queue[0] != ticket or self.held >= self.limit or now - self._last < self.spacing:
+            if self._stop or self._queue[0] != ticket or self.held >= self.limit or now - self._last[0] < self.spacing:
                 return False
             self._queue.pop(0)
             self.held += 1
-            self._last = now
+            self._last[0] = now
             return True
 
     @asynccontextmanager
@@ -703,7 +705,8 @@ class Slots:
 
 
 # Names the pool a provider's slots are counted in, for a process that runs for several accounts at once: each pool has
-# its own slots and reads its own limit. Unset, every run of the process shares one.
+# its own slots and reads its own limit, and their sandboxes still start `START_SPACING` apart: pools may share a key.
+# Unset, every run of the process shares one, as every run on the local Docker does: it is one machine.
 SANDBOX_POOL = "ARENA_HARBOR_SANDBOX_POOL"
 _provider_slots: dict[tuple[str, str], Slots] = {}
 _provider_slots_lock = threading.Lock()
@@ -716,7 +719,9 @@ def provider_slots(sandbox: str) -> Slots:
     local = sandbox == LOCAL_SANDBOX
     name = "ARENA_HARBOR_LOCAL_TRIALS" if local else f"ARENA_HARBOR_{re.sub(r'[^A-Z0-9]', '_', sandbox.upper())}_TRIALS"
     with _provider_slots_lock:
-        slots = _provider_slots.setdefault((sandbox, os.environ.get(SANDBOX_POOL, "").strip()), Slots(1))
+        slots = _provider_slots.setdefault((sandbox, ""), Slots(1))
+        if (pool := os.environ.get(SANDBOX_POOL, "").strip()) and not local:
+            slots = _provider_slots.setdefault((sandbox, pool), Slots(1, beside=slots))
         slots.limit = _setting(name, LOCAL_TRIALS if local else CLOUD_TRIALS)
         slots.spacing = 0.0 if local else START_SPACING
         return slots
