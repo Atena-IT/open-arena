@@ -874,13 +874,18 @@ async def _on_own_thread(make: Callable[[], Awaitable], name: str):
     try:
         return await asyncio.shield(done)
     except asyncio.CancelledError:
-        while not inner and not done.done():
-            await asyncio.sleep(0.01)
-        if inner:
-            with contextlib.suppress(RuntimeError):  # its loop has closed: it is ending anyway
-                inner[0].call_soon_threadsafe(inner[1].cancel)
-        with contextlib.suppress(BaseException):
-            await done
+        # A cancel may come again (`gather` ends with its first cell cancelled, and the sweep then cancels the rest):
+        # it must not end this wait, or the sweep closes its loop under a thread still ending.
+        asked = False  # once: a second one there would cut its cleanup short
+        while not done.done():
+            if inner and not asked:
+                asked = True
+                with contextlib.suppress(RuntimeError):  # its loop has closed: it is ending anyway
+                    inner[0].call_soon_threadsafe(inner[1].cancel)
+            with contextlib.suppress(asyncio.CancelledError):
+                # `wait`, not `await done`: a cancel would cancel the future itself. Polls until the thread has a task.
+                await asyncio.wait([done], timeout=None if asked else 0.01)
+        done.exception()  # read, so asyncio does not log it as never retrieved: the cancel is what is raised
         raise
 
 
