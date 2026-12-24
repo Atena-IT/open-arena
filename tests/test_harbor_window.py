@@ -666,3 +666,57 @@ def test_rows_waiting_for_the_sandbox_cap_see_the_runs_stop(monkeypatch, tmp_pat
         ("t2", "failed", True),
         ("t3", "failed", True),
     ]
+
+
+def test_a_cancelled_sweep_returns_once_every_harbor_cell_thread_has_ended(
+    monkeypatch, tmp_path
+):
+    """A Stop, and one cell takes longer than the other to close its sandbox: the first to end cancelled must not cut
+    the wait for the other short, or the sweep returns before it and it ends on a closed loop."""
+    from harbor.trial.trial import Trial
+
+    from openarena.evaluate import run_sweep
+
+    _fake_trials(monkeypatch, [])
+    cells: list[threading.Thread] = []
+    closed: list[str] = []
+
+    async def create(config):
+        class Ran:
+            async def run(self):
+                cells.append(threading.current_thread())
+                try:
+                    await asyncio.sleep(60)
+                finally:  # the sandbox closing, slower for one model
+                    name = threading.current_thread().name
+                    await asyncio.sleep(0.3 if name.endswith(" gpt-4o") else 0)
+                    closed.append(name)
+
+        return Ran()
+
+    monkeypatch.setattr(Trial, "create", staticmethod(create))
+    raised: list = []
+    monkeypatch.setattr(threading, "excepthook", raised.append)
+    tasks = _tasks(tmp_path, ["t0"])
+
+    async def main():
+        sweep = asyncio.ensure_future(
+            run_sweep(
+                str(_harbor_config(tmp_path, tasks)), state_dir=tmp_path / "state"
+            )
+        )
+        while len(cells) < 2 and not sweep.done():
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)  # past the sweep's poll for the last cell's build
+        sweep.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await sweep
+        return len(closed)
+
+    closed_on_return = asyncio.run(main())
+    # Joined once the sweep's loop is closed: a thread still ending then has nowhere to report to.
+    for thread in cells:
+        thread.join(5)
+        assert not thread.is_alive()
+    errors = [f"{e.thread.name}: {e.exc_value}" for e in raised]
+    assert (closed_on_return, errors) == (2, [])
