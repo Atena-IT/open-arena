@@ -50,7 +50,8 @@ def walk_files(folder, *, skip=None, follow_links=False):
                 continue
             # The type the listing gives: a `stat` or a `realpath` per file is a round trip each on a network disk.
             try:
-                is_folder = entry.is_dir(follow_symlinks=follow_links)
+                # A Windows junction is no symlink, and leads anywhere: entered only as a linked folder is.
+                is_folder = entry.is_dir(follow_symlinks=follow_links) and (follow_links or not entry.is_junction())
                 is_file = not is_folder and entry.is_file()
             except OSError:
                 continue  # a link into itself, or into a folder that cannot be entered

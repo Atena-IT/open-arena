@@ -845,6 +845,19 @@ def test_a_link_that_leads_nowhere_it_can_be_followed_fails_no_hash(tmp_path):
     assert (folder.files_hash({}), HarborTasksDataset(tasks).files_hash({})) == before
 
 
+@pytest.mark.skipif(os.name != "nt", reason="junctions are a Windows thing")
+def test_a_junction_in_the_datasets_folder_is_not_hashed_through(tmp_path):
+    import _winapi
+
+    from openarena.datasets.dataset import walk_files
+
+    (tmp_path / "ds").mkdir()
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "out.txt").write_text("out")
+    _winapi.CreateJunction(str(tmp_path / "outside"), str(tmp_path / "ds" / "junction"))
+    assert list(walk_files(tmp_path / "ds")) == []
+
+
 def test_a_file_that_cannot_be_read_fails_no_hash(tmp_path, monkeypatch):
     from openarena.datasets import dataset
 
