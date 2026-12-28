@@ -86,6 +86,7 @@ from datetime import timedelta
 import shutil
 import socket
 import sys
+import traceback
 import webbrowser
 from pathlib import Path
 from urllib.parse import quote
@@ -102,6 +103,7 @@ from openarena import login as signin
 from openarena.cli.keys import keys
 from openarena.config.files import load_yaml, registries
 from openarena.config.tags import TagFilter, describe_tag_filter, lenient_tags
+from openarena.redaction import clean_error
 
 TEMPLATES = Path(__file__).parent / "templates"
 # The engine's Agent Skills, one per action; `init` copies them into the workspace's `.agents/skills/`.
@@ -827,7 +829,7 @@ def evaluations_run(
             name, batch_size=batch_size, on_event=on_event
         )
     except Refused as e:
-        raise click.ClickException(str(e)) from None
+        raise click.ClickException(clean_error(str(e))) from None
     except KeyboardInterrupt:
         # Each finished cell is already saved in the state dir, so the same command resumes; `--no-cache` would wipe it.
         # `--no-cache` has wiped every dataset's cells before the first cell is built: earlier than that, none is kept.
@@ -839,6 +841,12 @@ def evaluations_run(
         console.print()
         console.print(said, soft_wrap=True)
         raise SystemExit(130) from None
+    except (yaml.YAMLError, ModuleNotFoundError):
+        raise  # `_Arena` says these in a sentence
+    except Exception:
+        # Printed here, not by Python's own hook, which would show a provider's error with the key it repeats.
+        click.echo(clean_error(traceback.format_exc()), err=True, nl=False)
+        raise SystemExit(1) from None
     _finish(result, json_out)
 
 

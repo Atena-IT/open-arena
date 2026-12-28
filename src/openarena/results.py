@@ -15,6 +15,7 @@ import re
 from typing import Any
 
 from openarena.leaderboard import pareto_frontier
+from openarena.redaction import clean_error
 
 # A cell's status, as keras-tuner records a trial's.
 COMPLETED = "COMPLETED"
@@ -47,12 +48,13 @@ class SweepResults:
         self.errors[dataset] = {}
         for trial in oracle.trials.values():
             model = trial.hyperparameters.values.get("language_model")
-            if model is None:
-                continue  # a trial of another search space, left in the cache
+            if model is None or model not in self.models:
+                continue  # a trial of another search space, or of a model no longer asked for, left in the cache
             self.statuses[model, dataset] = trial.status
             self.scores[model, dataset] = {key: _best(trial, key) for key in ("reward", *(alias for alias, _ in metrics))}
             if trial.status != COMPLETED and getattr(trial, "message", None):
-                self.errors[dataset][model] = _last_line(trial.message)
+                # Masked before it is cut: an older engine stored the raw text, and half a key is not one to find.
+                self.errors[dataset][model] = _last_line(clean_error(trial.message))
 
     def status(self, model: str, dataset: str) -> str | None:
         return self.statuses.get((model, dataset))

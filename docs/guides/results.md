@@ -493,6 +493,16 @@ What lands in the server:
   and `language_model`, plus your `mlflow_tags`, holding the cell's metrics.
 - **One span per module call**, the model call's span carrying its cost.
 
+**Keys are masked as they leave.** A provider may repeat a refused key in its
+error. In the spans and run params of MLflow, in every log line and Python
+warning, and in an error `openarena evaluations run` prints, the value of a
+variable whose name says secret (`*_API_KEY`, `*_TOKEN`, `*_PASSWORD`, ...)
+and the password of any URL read `***`. A key written straight into a file is
+not one of them, so keep it in a variable. The text of an error or a log line
+also drops the value a validation error quotes and reduces an inlined file to
+its kind and size. A `trial.json` written by an older version keeps its raw
+traceback on disk, and Python code calling `run_sweep` gets the raw exception.
+
 Tracing never decides whether a cell runs:
 
 - A server that does not answer `GET /health` leaves tracing off, with a
