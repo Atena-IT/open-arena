@@ -312,8 +312,11 @@ that names a local path or a `file:` URL is refused, even inside the folder.
 
 What to know about a file that is sent inline:
 
-- A file that is missing, outside the folder or over the limit fails the cell
-  at the row where it is met, not only that row; the other cells go on.
+- Before a cell's first model call, every file its rows name (up to `limit`) is
+  checked: one that is missing, outside the folder or over the limit fails the
+  cell with nothing sent, naming the row and the file; the other cells go on.
+  `openarena check` says the same when it can read the folder. A URL is not
+  checked.
 - The files of one batch are in memory together, as base64. A `folder`
   dataset's batch is 1 unless you set a `batch_size`, and a Harbor cell renders
   every row in one batch: keep `batch_size` low when the files are large.
@@ -321,8 +324,9 @@ What to know about a file that is sent inline:
   output that echoes the input, as its kind and size
   (`<image/png, 20480 bytes>`), not its bytes; the message the model gets
   keeps them, and a URL stays as it is.
-- MLflow traces carry the inlined bytes whole, because the framework's monitor
-  stores every call's inputs. OpenTelemetry and Harbor traces do not.
+- Traces do not carry the inlined bytes. An MLflow or OpenTelemetry span shows
+  a file as its kind and size (`<image/png, 20480 bytes>`); for a message's
+  part, OpenTelemetry and Harbor traces keep the part's kind alone.
 
 The input is then chat messages, so leave `input_schema` out (keep an
 `output_schema` for the answer):
@@ -1179,6 +1183,14 @@ API would refuse the request. A `tools_template` on a dataset with no
 over the rows, or a plain metric (`accuracy`, `f1_score`, ...): a bare name,
 or a mapping with `class`, an `alias` (the column's name, never `reward`), a
 `direction` and the type's settings ([Rewards](rewards.md)).
+
+`pass_at_k`, `pass_hat_k` and `gap_k` take `k`, a whole number of 1 or more (1
+when left out): `{class: pass_at_k, k: 2}`. They give one value per batch of
+rows, and read a batch as the samples of one question: set the dataset's
+`repeat` to the largest `k` you ask for, and have the batch that runs be of the
+same size (`--batch-size`, else the evaluation's `batch_size`, else the
+dataset's). A batch smaller than `k` scores as a `k` of its own size. A Harbor
+cell is one batch of all its rows, so there the value is not per question.
 
 ```yaml
 datasets:

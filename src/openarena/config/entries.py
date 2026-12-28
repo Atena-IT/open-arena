@@ -150,10 +150,21 @@ class MetricEntry(BaseModel):
         return dict(self.__pydantic_extra__ or {})
 
 
+# The metrics that take a `k` (`pass_at_k`, or its class `PassAtK`), by name less its underscores.
+_SAMPLED_METRICS = ("passatk", "passhatk", "gapk")
+
+
 def _metrics(metrics: list[Any]) -> list[Any]:
-    """Each metric readable as a `MetricEntry`; kept as written, so a string stays a string."""
+    """Each metric readable as a `MetricEntry`, a `k` it takes usable; kept as written, so a string stays a string."""
     for m in metrics:
-        MetricEntry.model_validate(m)
+        entry = MetricEntry.model_validate(m)
+        k = entry.kwargs.get("k", 1)
+        # The framework takes 0 or -1 and scores nonsense, and cuts 1.5 to 1.
+        if entry.class_name.lower().replace("_", "") in _SAMPLED_METRICS and (type(k) is not int or k < 1):
+            raise Invalid(
+                f"`k` of `{entry.class_name}` must be a whole number, 1 or more, not {k!r}",
+                "write `k:` as a whole number, 1 or more, e.g. `k: 2`",
+            )
     return metrics
 
 

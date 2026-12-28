@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from openarena.datasets.dataset import Dataset
+from openarena.datasets.dataset import Dataset, walk_files
 from openarena.harbor import task_clock
 
 INPUT_TEMPLATE = '{"task": {{ task | tojson }}, "path": {{ path | tojson }}, "question": {{ question | tojson }}}'
@@ -94,6 +94,14 @@ class HarborTasksDataset(Dataset):
     def __len__(self):
         n = len(task_folders(self.path, self.tasks))
         return self._total_batches(min(n, self.limit) if self.limit is not None else n)
+
+    def _read_files(self, skip):
+        # Every file of each task it runs: a trial copies the task's folder whole, following its links (`copy_task`).
+        return {
+            f"{task.name}/{file.relative_to(task).as_posix()}": file
+            for task in task_folders(self.path, self.tasks)[: self.limit]
+            for file in walk_files(task, follow_links=True)
+        }
 
     def _iter_rows(self):
         for folder in task_folders(self.path, self.tasks):

@@ -90,11 +90,12 @@ escapes them; never write `"{{ question }}"`.
   the request is made, up to 50 MiB and for up to 60 seconds);
   a row's own `image_url` or `input_audio` part with a local path or `file:`
   URL is refused, so always go through the filters. A missing, outside or
-  oversized file fails the cell at the row where it is met; a batch's files
+  oversized file fails the cell before any model call, naming the row and the
+  file, and `openarena check` says the same; a batch's files
   are in memory together (a `folder` batch is 1 unless `batch_size` is set),
   so keep it low for large files.
-  Samples show an inlined file as its kind and size, MLflow traces carry its
-  bytes whole. The input is then `{"messages": [{"role": "user", "content":
+  Samples and traces show an inlined file as its kind and size, not its bytes.
+  The input is then `{"messages": [{"role": "user", "content":
   [{"type": "text", "text": ...}, <the parts>]}]}`, with no `input_schema`.
 - **Strict.** A variable the row lacks is an error, not an empty string. For
   an optional column write `{{ hint | default("") | tojson }}`.

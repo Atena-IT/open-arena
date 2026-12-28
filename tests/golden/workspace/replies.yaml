@@ -1,0 +1,67 @@
+# What the fake models of the golden results test say, and what it costs.
+#
+# `prices` are USD per token, [input, output]. Under each dataset, each model has
+# one reply per row, in the order of its rows file: `answer` (or `calls`, the
+# tools it chose) and `tokens`, [prompt, completion], the usage it reports.
+# `grade` is what the fake judge says of that answer, on the scale the request
+# asks it for. An answer of `advice` must be unlike every other one and the gold:
+# the judge tells them apart by it.
+prices:
+  golden-small: [1.0e-7, 4.0e-7]
+  golden-medium: [8.0e-7, 3.2e-6]
+  golden-large: [4.0e-6, 1.6e-5]
+  golden-judge: [2.0e-6, 8.0e-6]
+
+judge_tokens: [400, 60]
+
+facts:
+  golden-small:
+    - {answer: "42", tokens: [110, 8]}
+    - {answer: "canberra", tokens: [112, 9]}
+    - {answer: "carbon dioxide", tokens: [111, 10]}
+    - {answer: "6", tokens: [110, 8]}
+  golden-medium:
+    - {answer: "42", tokens: [110, 12]}
+    - {answer: "Sydney", tokens: [112, 14]}
+    - {answer: "carbon monoxide", tokens: [111, 15]}
+    - {answer: "6", tokens: [110, 12]}
+  golden-large:
+    - {answer: "42", tokens: [110, 25]}
+    - {answer: "Canberra", tokens: [112, 28]}
+    - {answer: "carbon dioxide", tokens: [111, 30]}
+    - {answer: "6", tokens: [110, 25]}
+
+weather:
+  golden-small:
+    - {calls: [{name: get_weather, arguments: {city: Paris}}], tokens: [180, 18]}
+    - {calls: [{name: convert, arguments: {amount: 10, source: USD, target: EUR}}], tokens: [182, 26]}
+    - {calls: [{name: get_weather, arguments: {city: Rome}}], tokens: [184, 19]}
+  golden-medium:
+    - {calls: [{name: get_weather, arguments: {city: Paris}}], tokens: [180, 24]}
+    - {calls: [{name: convert, arguments: {amount: 10, source: USD, target: GBP}}], tokens: [182, 33]}
+    - calls:
+        - {name: get_weather, arguments: {city: Rome}}
+        - {name: get_weather, arguments: {city: Oslo}}
+        - {name: convert, arguments: {amount: 1, source: EUR, target: NOK}}
+      tokens: [184, 61]
+  golden-large:
+    - {calls: [{name: get_weather, arguments: {city: Paris}}], tokens: [180, 40]}
+    - {calls: [{name: convert, arguments: {source: USD, target: EUR, amount: 10}}], tokens: [182, 48]}
+    - calls:
+        - {name: get_weather, arguments: {city: Oslo}}
+        - {name: get_weather, arguments: {city: Rome}}
+      tokens: [184, 66]
+
+advice:
+  golden-small:
+    - {answer: "Put it in a sunny window.", tokens: [130, 20], grade: 0.6}
+    - {answer: "Put some oil on it.", tokens: [131, 18], grade: 0.75}
+    - {answer: "Use a fan.", tokens: [132, 14], grade: 0.45}
+  golden-medium:
+    - {answer: "Light from a south window, water twice a week.", tokens: [130, 36], grade: 0.75}
+    - {answer: "Spray the hinges with water.", tokens: [131, 30], grade: 0.7}
+    - {answer: "Run a fan and drink cold water.", tokens: [132, 32], grade: 0.55}
+  golden-large:
+    - {answer: "Give it six hours of sun or a grow lamp, and water once the topsoil is dry.", tokens: [130, 70], grade: 1.0}
+    - {answer: "Lift each hinge pin, wipe it and coat it with oil.", tokens: [131, 64], grade: 0.9}
+    - {answer: "Close blinds against the sun, then air the room after dark with two windows open.", tokens: [132, 78], grade: 0.95}

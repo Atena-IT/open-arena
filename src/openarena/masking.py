@@ -30,15 +30,17 @@ MASK = "***"
 # PASSTHROUGH). The weaker words only as the last segment, so AUTH_MODE or KEY_FILE stay readable; PGPASSWORD glued on.
 _SECRET_NAME = re.compile(
     r"(?:^|_)(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|(?:API|PRIVATE|ENCRYPTION)_?KEY|DSN)(?:_|$)"
-    r"|(?:^|_)(?:KEY|AUTH|PASS)$|_PWD$|PASSW(?:OR)?D$",
+    r"|(?:^|_)(?:KEY|AUTH|AUTHORIZATION|PASS)$|_PWD$|PASSW(?:OR)?D$",
     re.I,
 )
 # A URL's userinfo password (group 2) in free text, in RFC 3986's characters; an apostrophe only between word
 # characters (`o'brien`), so a quote that closes a JSON or code string ends it. A password with `#`, `?` or `/`
-# in it is found through the variable that holds it (`_VALUE_URL_PASSWORD`).
+# in it is found through the variable that holds it (`_VALUE_URL_PASSWORD`). The scheme is tried only where a run of
+# its characters starts (with what may come before its first letter): tried at every `.` or `-`, long text takes minutes.
 _APOSTROPHE = r"(?<=\w)'(?=\w)"
 _URL_PASSWORD = re.compile(
-    rf"(\b[a-z][a-z0-9+.-]*://(?:[\w.~%!$&()*+,;=-]|{_APOSTROPHE})*:)((?:[\w.~%!$&()*+,;=:@-]|{_APOSTROPHE})+)(?=@)",
+    rf"((?<![a-z0-9+.-])[0-9+.-]*[a-z][a-z0-9+.-]*://(?:[\w.~%!$&()*+,;=-]|{_APOSTROPHE})*:)"
+    rf"((?:[\w.~%!$&()*+,;=:@-]|{_APOSTROPHE})+)(?=@)",
     re.I,
 )
 # A variable's whole value that is a URL with a password: all between the user's colon and the last `@`, whatever it holds.

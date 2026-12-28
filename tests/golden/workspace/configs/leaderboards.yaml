@@ -1,0 +1,12 @@
+leaderboards:
+  # Weights on the metrics and on the datasets, every model ranked.
+  overall:
+    title: Overall
+    shares: {reward: 60, cost: 30, total_tokens: 10}
+    dataset_shares: {advice: 2}
+  # The same scores under a budget: `large` costs more than it allows.
+  within-budget:
+    title: Within budget
+    shares: {reward: 70, cost: 30}
+    budgets:
+      - {metric: cost, op: lte, value: 0.001}

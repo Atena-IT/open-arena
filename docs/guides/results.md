@@ -132,7 +132,7 @@ needs to be read alone.
 | status | meaning | what to do |
 |---|---|---|
 | `COMPLETED` | every row was asked and scored | read the value |
-| `FAILED` | the cell gave no score: no row got an answer (a missing key, a model server down, an unknown model id), an agent's MCP servers gave no tools, a Harbor cell where no task got an answer | read the error; it is the setup, not the model. Fix it and run again: the cell runs again |
+| `FAILED` | the cell gave no score: no row got an answer (a missing key, a model server down, an unknown model id), an agent's MCP servers gave no tools, a `folder` dataset names an image or audio file that cannot be sent, a Harbor cell where no task got an answer | read the error; it is the setup, not the model. Fix it and run again: the cell runs again |
 | `INVALID` | the cell raised any other error: a template, a reward that cannot be built | read the error, fix, run again |
 | `null` | the cell has no trial | the run did not reach it |
 
@@ -493,6 +493,16 @@ What lands in the server:
   and `language_model`, plus your `mlflow_tags`, holding the cell's metrics.
 - **One span per module call**, the model call's span carrying its cost.
 
+**Keys are masked as they leave.** A provider may repeat a refused key in its
+error. In the spans and run params of MLflow, in every log line and Python
+warning, and in an error `openarena evaluations run` prints, the value of a
+variable whose name says secret (`*_API_KEY`, `*_TOKEN`, `*_PASSWORD`, ...)
+and the password of any URL read `***`. A key written straight into a file is
+not one of them, so keep it in a variable. The text of an error or a log line
+also drops the value a validation error quotes and reduces an inlined file to
+its kind and size. A `trial.json` written by an older version keeps its raw
+traceback on disk, and Python code calling `run_sweep` gets the raw exception.
+
 Tracing never decides whether a cell runs:
 
 - A server that does not answer `GET /health` leaves tracing off, with a
@@ -508,7 +518,7 @@ only when you know what changed between them: diff their `config.yaml` first.
 | you want | do |
 |---|---|
 | the same evaluation after a fix | run it again; finished cells are kept, failed ones run again |
-| fresh numbers after changing a dataset's config, a model's params or a reward | run it again: the cells it changed run again. After editing a rows file in place, run with `--no-cache` |
+| fresh numbers after changing a dataset's config or local files, a model's params or a reward | run it again: the cells it changed run again |
 | to keep each run | `--json results/2026-10-15-math-compare.json`, or a new evaluation name |
 | two setups side by side | two evaluations with different names: each has its own folder |
 | less noise between runs | `seed:` on the evaluation, and `temperature: 0` on the models; the provider's sampling can still vary |

@@ -23,6 +23,7 @@ The trial picks one from the block the dataset declared (`agent:`, `a2a:`, `harb
 opaque `Program` instances.
 """
 
+from openarena import redaction
 from openarena.programs.a2a_program import build_a2a
 from openarena.programs.agent_program import build_agent
 from openarena.programs.embedding_program import build_embedding
@@ -30,4 +31,12 @@ from openarena.programs.generator_program import build_program
 from openarena.programs.harbor_program import build_harbor
 from openarena.programs.tools_program import build_tools
 
+# No provider key in a trace, a log line or a warning, for anything that builds a program.
+redaction.install()
+
 __all__ = ["build_a2a", "build_agent", "build_embedding", "build_harbor", "build_program", "build_tools"]
+
+from openarena import traced_media  # noqa: E402
+
+# A trace stores an inlined file as its kind and size, not its bytes.
+traced_media.install()

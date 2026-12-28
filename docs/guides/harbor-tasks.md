@@ -398,8 +398,8 @@ The `harbor_verifier` reward takes one setting, `key`: the key of
 A Harbor dataset cannot share an evaluation with other kinds of dataset. Give
 it its own evaluation ([Running evaluations](evaluations.md)).
 
-After editing a task, run with `--no-cache`. The tasks are copied again at
-every run, but a cell that already finished is reused as it is.
+After editing a task, run again: the dataset's finished cells notice that a
+file of a task they run changed, and run again.
 
 ## Agents and models
 
