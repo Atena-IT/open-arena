@@ -500,8 +500,8 @@ variable whose name says secret (`*_API_KEY`, `*_TOKEN`, `*_PASSWORD`, ...)
 and the password of any URL read `***`. A key written straight into a file is
 not one of them, so keep it in a variable. The text of an error or a log line
 also drops the value a validation error quotes and reduces an inlined file to
-its kind and size. A `trial.json` keeps the raw traceback on disk, and Python
-code calling `run_sweep` gets the raw exception.
+its kind and size. A `trial.json` written by an older version keeps its raw
+traceback on disk, and Python code calling `run_sweep` gets the raw exception.
 
 Tracing never decides whether a cell runs:
 
