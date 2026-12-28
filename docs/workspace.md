@@ -65,6 +65,7 @@ my-arena/
     datasets.yaml                   name -> rows, templates, what answers, reward
     mcp_servers.yaml                name -> MCP tool server
     a2a_agents.yaml                 name -> remote A2A agent
+    agent_servers.yaml              name -> agent behind an Agent Server API
     environments.yaml               name -> Harbor sandbox
     evaluations.yaml                name -> models x datasets, the sweep to run
     leaderboards.yaml               name -> how to rank finished runs
@@ -110,8 +111,9 @@ them by that name.
 | `datasets.yaml` | where rows come from, the Jinja templates over them, what answers them, the reward | `rewards`, `models`, `mcp_servers`, `environments` | [Datasets](guides/datasets.md) |
 | `mcp_servers.yaml` | MCP tool servers an agent dataset or an environment is given | nothing | [MCP tools](guides/mcp-tools.md) |
 | `a2a_agents.yaml` | remote A2A agents an `a2a` sweep compares | nothing | [A2A agents](guides/a2a-agents.md) |
+| `agent_servers.yaml` | agents behind an Agent Server API that answer an evaluation's datasets | `models` | [Agent servers](guides/agent-servers.md) |
 | `environments.yaml` | the Harbor sandboxes a `harbor:` dataset's agent works in | `mcp_servers` | [Environments](guides/environments.md) |
-| `evaluations.yaml` | saved sweeps: which models on which datasets | `models`, `datasets`, `a2a_agents` | [Evaluations](guides/evaluations.md) |
+| `evaluations.yaml` | saved sweeps: which models on which datasets | `models`, `datasets`, `a2a_agents`, `agent_servers` | [Evaluations](guides/evaluations.md) |
 | `leaderboards.yaml` | saved ways of ranking finished runs | `models`, `datasets` | [Leaderboards](guides/leaderboards.md) |
 
 ### The rules every file follows

@@ -113,6 +113,7 @@ bar, `-vv` for a line per batch.
 | `metric_directions` | per extra metric, its direction: as written in `metrics:`, else `min` for a cost, tokens or latency measurement and `max` for anything else |
 | `objectives_by_ds` | per dataset, the axes of its Pareto frontier: `reward`, plus every metric marked `objective: true` |
 | `frontier_by_ds` | per dataset, the models no other model beats on every axis; empty when the dataset has one axis |
+| `agent_servers` | only when the evaluation names [agent servers](agent-servers.md): per `<dataset>.<agent server>`, its `source_dataset` and `agent_server` |
 
 ### rows
 
@@ -126,6 +127,7 @@ needs to be read alone.
 | `status` | the cell's outcome, the same on all of its rows |
 | `direction` | `max` or `min`: which way is better |
 | `on_frontier` | whether the model is on the dataset's Pareto frontier |
+| `source_dataset`, `agent_server`, `answered_by` | only on a dataset an [agent server](agent-servers.md) answered: the dataset it came from, who answered it, and the model names the agent's replies gave |
 
 `status` tells "did not run" apart from "ran and scored 0":
 

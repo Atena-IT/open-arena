@@ -41,6 +41,7 @@ my-arena/
     datasets.yaml               name -> rows, templates, kind, reward (openarena-add-dataset)
     mcp_servers.yaml            name -> MCP tool server connection    (openarena-add-mcp-tools)
     a2a_agents.yaml             name -> remote A2A agent              (openarena-compare-a2a-agents)
+    agent_servers.yaml          name -> agent behind an Agent Server  (openarena-run-evaluation)
     environments.yaml           name -> Harbor sandbox                (openarena-add-environment)
     evaluations.yaml            name -> models x datasets sweep       (openarena-run-evaluation)
     leaderboards.yaml           name -> how to rank results           (openarena-rank-leaderboard)
@@ -121,7 +122,7 @@ everyone.
 
 1. Read the file's header comment and the entries already there: read
    `<registry>.yaml` (`openarena <registry> list` prints it: `models`,
-   `rewards`, `datasets`, `mcp-servers`, `a2a-agents`, `environments`,
+   `rewards`, `datasets`, `mcp-servers`, `a2a-agents`, `agent-servers`, `environments`,
    `evaluations`, `leaderboards`).
 2. Edit the YAML.
 3. `openarena check configs` until every file says no problems (it exits 1

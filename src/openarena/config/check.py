@@ -79,6 +79,7 @@ EXAMPLES: dict[str, str] = {
     ),
     "mcp_servers": "mcp_servers:\n  sandbox:\n    transport: stdio\n    command: python\n    args: [mcp_servers/python_sandbox.py]",
     "a2a_agents": "a2a_agents:\n  helper:\n    url: http://localhost:9999",
+    "agent_servers": "agent_servers:\n  helpdesk:\n    url: http://localhost:2024\n    assistant_id: agent",
     "environments": "environments:\n  python:\n    docker_image: python:3.12-slim\n    cpus: 2\n    memory_mb: 4096",
     "evaluations": "evaluations:\n  smoke:\n    language_models: [qwen]\n    datasets: [gsm8k]",
     "leaderboards": "leaderboards:\n  overall:\n    title: Overall\n    datasets: []\n    models: []\n    shares: {reward: 100}",
@@ -101,6 +102,7 @@ PLACEHOLDERS: dict[str, str] = {
 # A registry's own placeholder for a field another registry also has.
 SECTION_PLACEHOLDERS: dict[str, dict[str, str]] = {
     "a2a_agents": {"url": "http://localhost:9999"},
+    "agent_servers": {"url": "http://localhost:2024", "assistant_id": "agent"},
 }
 
 # Keys of a flat dataset the sweep reads rather than the provider.
@@ -543,6 +545,13 @@ def _a2a_agents(ctx: _Context, name: str, entry: dict, where: str) -> None:
     _validate(ctx, "a2a_agents", entry, where)
 
 
+def _agent_servers(ctx: _Context, name: str, entry: dict, where: str) -> None:
+    _validate(ctx, "agent_servers", entry, where)
+    mapped = entry.get("models")
+    for key in mapped if isinstance(mapped, dict) else []:
+        ctx.ref("models", key, f"{where}.models.{key}", level="warning", note="this name is mapped for no run")
+
+
 def _environments(ctx: _Context, name: str, entry: dict, where: str) -> None:
     _validate(ctx, "environments", entry, where)
     servers = entry.get("mcp_servers")
@@ -688,6 +697,17 @@ def _evaluations(ctx: _Context, name: str, entry: dict, where: str) -> None:
     only_a2a = bool(selected) and all(isinstance((datasets.get(ds) or {}).get("a2a"), dict) for ds in selected)
     for i, model in enumerate(names("language_models")):
         ctx.ref("a2a_agents" if only_a2a else "models", model, f"{where}.language_models[{i}]")
+    for i, server in enumerate(names("agent_servers")):
+        ctx.ref("agent_servers", server, f"{where}.agent_servers[{i}]")
+    if names("agent_servers"):
+        models = ctx.registry("models") or {}
+        for i, model in enumerate(names("language_models")):
+            if isinstance(declared := models.get(model), dict) and declared.get("params"):
+                ctx.report.warning(
+                    f"{where}.language_models[{i}]",
+                    f"{model!r} sets `params`, which an agent server is not sent: the agent calls the model its own way",
+                    "set them on the agent's side, if they matter to the comparison",
+                )
     ctx.model_refs(
         {"language_model": entry.get("default_language_model"), "embedding_model": entry.get("default_embedding_model")},
         where,
@@ -730,10 +750,13 @@ def _leaderboards(ctx: _Context, name: str, entry: dict, where: str) -> None:
         )
     # A leaderboard ranks the scores of runs, which outlive the entries they were made with.
     note = "only scores from runs made before it was removed can be ranked"
+    # A run scores a dataset an agent server answered as `<dataset>.<agent server>`.
+    variants = {f"{d}.{s}" for d in ctx.found.get("datasets", {}) for s in ctx.found.get("agent_servers", {})}
     for section in ("datasets", "models"):
         names = entry.get(section)
         for i, key in enumerate(names if isinstance(names, list) else []):
-            ctx.ref(section, key, f"{where}.{section}[{i}]", level="warning", note=note)
+            if not (section == "datasets" and isinstance(key, str) and key in variants):
+                ctx.ref(section, key, f"{where}.{section}[{i}]", level="warning", note=note)
 
 
 CHECKS = {
@@ -742,6 +765,7 @@ CHECKS = {
     "datasets": _datasets,
     "mcp_servers": _mcp_servers,
     "a2a_agents": _a2a_agents,
+    "agent_servers": _agent_servers,
     "environments": _environments,
     "evaluations": _evaluations,
     "leaderboards": _leaderboards,
@@ -754,8 +778,9 @@ _REFERS_TO = {
     "datasets": {"rewards", "models", "mcp_servers", "environments"},
     "mcp_servers": set(),
     "a2a_agents": set(),
+    "agent_servers": {"models"},
     "environments": {"mcp_servers"},
-    "evaluations": {"models", "datasets", "a2a_agents"},
+    "evaluations": {"models", "datasets", "a2a_agents", "agent_servers"},
     "leaderboards": {"models", "datasets"},
 }
 

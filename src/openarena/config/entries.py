@@ -82,6 +82,12 @@ def sandbox_types() -> list[str]:
     return [t.value for t in EnvironmentType]
 
 
+def _http_url(url: str, example: str) -> str:
+    if not url.lower().startswith(("http://", "https://")):
+        raise Invalid(f"`url` must start with http:// or https://, got {url!r}", f"write the full address, e.g. `url: {example}`")
+    return url.rstrip("/")
+
+
 def _clean_mapping(mapping: dict[str, str], what: str) -> dict[str, str]:
     cleaned = {k.strip(): v for k, v in mapping.items() if k.strip()}
     for key in cleaned:
@@ -730,9 +736,7 @@ class A2aAgentSpec(BaseModel):
     @field_validator("url")
     @classmethod
     def _http(cls, url: str) -> str:
-        if not url.lower().startswith(("http://", "https://")):
-            raise Invalid(f"`url` must start with http:// or https://, got {url!r}", "write the full address, e.g. `url: http://localhost:9999`")
-        return url.rstrip("/")
+        return _http_url(url, "http://localhost:9999")
 
     @field_validator("headers")
     @classmethod
@@ -754,6 +758,48 @@ class A2aAgentEntry(A2aAgentSpec):
 
     description: str | None = None
     tags: Tags = Field(default_factory=list, description="Labels for browsing, e.g. `coding`, `remote`.")
+
+
+class AgentServerSpec(BaseModel):
+    """How to reach an agent behind the LangSmith Agent Server API, and how it is told which model to use."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(min_length=1, description="The server's base URL, e.g. `http://localhost:2024`.")
+    assistant_id: str = Field(min_length=1, description="The graph's name, or an assistant's id.")
+    headers: dict[str, str] = Field(default_factory=dict, description="HTTP headers sent on every request, e.g. `x-api-key`.")
+    model_field: str = Field(default="model", min_length=1, description="The field of the assistant's `context` that takes the model.")
+    models: dict[str, str] = Field(
+        default_factory=dict,
+        description="The agent's name for a `models` entry, by the entry's name, where it differs from the entry's `model`.",
+    )
+    timeout_sec: float = Field(default=300, gt=0, description="How long one row may take, from sending it to the agent's last word.")
+
+    @field_validator("url")
+    @classmethod
+    def _http(cls, url: str) -> str:
+        return _http_url(url.strip(), "http://localhost:2024")
+
+    @field_validator("headers")
+    @classmethod
+    def _clean_headers(cls, headers: dict[str, str]) -> dict[str, str]:
+        return _clean_mapping(headers, "header")
+
+    def connection(self) -> dict[str, Any]:
+        """What `programs.agent_server_program.build_agent_server` reaches."""
+        return self.model_dump(include=set(AgentServerSpec.model_fields))
+
+    @property
+    def target(self) -> str:
+        """The url: the one line that says where the server is."""
+        return self.url
+
+
+class AgentServerEntry(AgentServerSpec):
+    """An `agent_servers.<name>:` entry: what an evaluation's `agent_servers` names."""
+
+    description: str | None = None
+    tags: Tags = Field(default_factory=list, description="Labels for browsing.")
 
 
 # -- Harbor environments -------------------------------------------------------
@@ -940,6 +986,13 @@ class EvaluationSpec(BaseModel):
         description="Models to compare, by their key in the models registry. An `a2a` sweep compares agents instead: keys of the A2A agents registry.",
     )
     datasets: list[str] = Field(min_length=1, description="Keys of the datasets registry to evaluate on.")
+    agent_servers: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Agents that answer the datasets' rows, each sent every model of `language_models`: keys of the agent "
+            "servers registry. A run then scores `<dataset>.<agent server>`. Empty: the models answer themselves."
+        ),
+    )
     metrics: Metrics = Field(default_factory=list, description="Metrics added to every dataset (string or `{class, ...}`).")
     batch_size: int | None = Field(
         default=None,
@@ -963,7 +1016,7 @@ class EvaluationSpec(BaseModel):
     def _each_name_once(self) -> EvaluationSpec:
         # A repeat is a cell run, and paid for, twice.
         repeated = {}
-        for key in ("language_models", "datasets"):
+        for key in ("language_models", "datasets", "agent_servers"):
             # One pass: `names.count(n)` per name made a long list quadratic (40,000 names took 29 s).
             if again := sorted(n for n, times in Counter(getattr(self, key)).items() if times > 1):
                 repeated[key] = again
@@ -1061,6 +1114,7 @@ ENTRIES: dict[str, type[BaseModel]] = {
     "datasets": DatasetEntry,
     "mcp_servers": McpServerEntry,
     "a2a_agents": A2aAgentEntry,
+    "agent_servers": AgentServerEntry,
     "environments": EnvironmentEntry,
     "evaluations": EvaluationEntry,
     "leaderboards": LeaderboardEntry,

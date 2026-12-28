@@ -1,0 +1,183 @@
+# Agent servers
+
+Some agents are built by somebody else, run behind a
+[LangSmith Agent Server API](https://docs.langchain.com/langsmith/server-api-ref),
+and let each run choose its model. openarena can compare **models inside such
+an agent**, without changing it: it asks the agent every row once per model,
+naming the model in the run's context, and scores what comes back.
+
+The dataset holds the questions, the expected answers and the reward, written
+once. The evaluation says who answers: which models, through which agents.
+
+```mermaid
+flowchart LR
+  R[row] -->|input_template| Q[the agent's input]
+  M[model name] -->|run context| A[agent server]
+  Q --> A
+  A -->|answer and steps| S[reward]
+  S --> C["cell: model x dataset.agent"]
+```
+
+## Agent server, A2A agent or MCP tools?
+
+| | agent server | [A2A agent](a2a-agents.md) | [model + MCP tools](mcp-tools.md) |
+|---|---|---|---|
+| what is compared | models, inside an agent as it is | agents | models, inside a loop openarena runs |
+| the evaluation lists | `agent_servers` and `models` keys | `a2a_agents` keys | `models` keys |
+| what openarena sees | the answer and the steps | the answer | the answer and the steps |
+| cost and tokens | measured per cell | not measured | measured per cell |
+| the provider's API key | on the agent's side | on the agent's side | on yours |
+
+## What the agent has to do
+
+openarena sends the model's name in the run's `context`, in a field named
+`model` (or the entry's `model_field`). The graph has to declare that field in
+its context schema and call whatever model it names. An agent with its model
+written in the code cannot be compared this way: openarena fails such a cell
+before the first row when the schema shows it, and warns when the replies name
+another model than the one asked for.
+
+## Registering an agent server
+
+```yaml
+agent_servers:
+  helpdesk:
+    url: http://localhost:2024           # required: the Agent Server's base URL
+    assistant_id: agent                  # required: an assistant id, or the graph's name
+    headers:                             # sent on every request
+      x-api-key: ${HELPDESK_API_KEY}     # read from the environment or .env
+    models:                              # the agent's name for a model, where it differs
+      gpt-4o-mini: openai:gpt-4o-mini
+    timeout_sec: 120                     # one row (default 300)
+    description: The helpdesk assistant.
+```
+
+| field | required | default | what it does |
+|---|---|---|---|
+| `url` | yes | | the server's base URL; must start with `http://` or `https://` |
+| `assistant_id` | yes | | the assistant every row is run on: its id, or the name of its graph |
+| `headers` | no | `{}` | HTTP headers sent on every request; their values are masked in errors |
+| `model_field` | no | `model` | the field of the run's context that takes the model |
+| `models` | no | `{}` | per `models.yaml` key, the name the agent knows it by; a key left out is sent as the entry's `model` |
+| `timeout_sec` | no | `300` | how long one row may take, in seconds; above 0 |
+| `description` | no | | for you and `openarena agent-servers list` |
+| `tags` | no | `[]` | labels for browsing |
+
+## The evaluation
+
+List the agent servers beside the models:
+
+```yaml
+evaluations:
+  helpdesk-models:
+    datasets: [support-questions]
+    agent_servers: [helpdesk]
+    language_models: [gpt-4o-mini, claude-haiku]
+```
+
+Every dataset, agent server and model makes one cell. In the tables a dataset
+answered by an agent server is named `<dataset>.<agent server>`, here
+`support-questions.helpdesk`, so the same questions through two agents are two
+columns. That name must be free: openarena refuses a dataset that already has
+it, and a name longer than 128 characters.
+
+Without `agent_servers`, the same datasets go to the models alone. Running
+both tells you what the agent adds to each model.
+
+Two models that would reach an agent under one name are refused, since their
+cells could not differ. A model's `params` are not sent, and openarena says so:
+the agent calls the model its own way. The models' provider keys stay with the
+agent: openarena needs none unless a reward's judge does.
+
+## Which datasets
+
+A dataset with no kind block, or with `generator:`. Any other kind beside
+`agent_servers` is refused: write a second evaluation for it. Of the
+`generator:` keys:
+
+| key | beside `agent_servers` |
+|---|---|
+| `instructions` | sent before the row: in the same message, or as a system message before chat messages that have no system prompt of their own |
+| `schema`, `return_inputs` | shape what is scored, as for a model |
+| `prompt_template`, `prompt_variables`, `examples` | refused: the agent would not be asked what the model alone is asked |
+| any other | not sent, and openarena says which |
+
+An output field cannot be named `messages`: that is where the agent's steps go.
+
+## What a row does
+
+Before the first row of a cell, openarena reads the assistant's schemas. The
+cell fails when the context schema has no `model_field`, or lists the models it
+takes and the one asked for is not among them. A server that gives no context
+schema is warned about and tried.
+
+Each row is then one stateless run (`POST /runs/stream`). A row of chat
+messages (a dataset with no `input_schema`) is sent as those messages, as a
+model alone gets them: images and audio stay parts of the message (a URL is
+downloaded and inlined first), and `instructions` are left out when a row has a
+`system` or `developer` message of its own. Any other row is sent as JSON text in
+one user message, after `instructions` when there are any.
+
+The answer is the run's `structured_response`, else the text of its last AI
+message after the last human one, so that a turn of the row's own history is not
+taken for it. With an `output_schema` it is read as JSON, fenced or not.
+
+A row the agent does not answer (an HTTP error, a run error, an interrupt, a
+stream that ends early, no answer, the timeout) is warned about, predicts
+nothing and scores 0. A cell where no row got an answer is `FAILED`, and the
+next run tries it again.
+
+## What gets recorded and scored
+
+- **The answer and the steps.** The run's messages are kept beside the answer,
+  in `messages`, as for an [`agent:` dataset](mcp-tools.md#what-gets-recorded-and-scored);
+  a file among them is kept as its kind and size. The dataset's `reward` does
+  not read the steps: a judge does when its `config` names a mask of its own
+  (`out_mask: [output_thinking]`, see [Rewards](rewards.md)). A tool-use judge
+  listed under `metrics:` reads them.
+- **The model that answered.** The names the agent's replies gave are kept in
+  each row of the results as `answered_by`, and one that does not match the
+  model asked for is warned about.
+- **Tokens and cost.** `metrics: [cost, total_tokens]` count every model call of
+  a run once, priced at the price of the model under test, also the calls an
+  agent makes to a model of its own. A model with no known price, or an agent
+  that reports no usage, reads a cost of 0 and is warned about.
+- **Latency.** `avg_latency` is a run's time over its model calls, the tools'
+  time included.
+
+Every row of `result.json` for such a dataset also has `source_dataset` and
+`agent_server`, and `meta.agent_servers` lists them by name, so nothing has to
+read them out of `<dataset>.<agent server>`. Events, samples and MLflow run
+tags carry the same two fields.
+
+## Reruns and the cache
+
+Cells are cached as any other ([Running evaluations](evaluations.md)). A
+changed `agent_servers` entry runs its own cells again, and a changed dataset
+runs every agent server's cells of it. A change **inside** the agent is not
+something openarena can see: run with `--no-cache` after one.
+
+## Leaderboards
+
+A board names what was scored, so it names the agent server's columns:
+
+```yaml
+leaderboards:
+  helpdesk:
+    title: Models inside the helpdesk agent
+    datasets: [support-questions.helpdesk]
+```
+
+A board that picks datasets by `dataset_tags` sees the datasets of
+`datasets.yaml` only, so it reads the cells of the models run alone.
+
+## Not yet
+
+- The platform does not run these. `openarena push` leaves such an evaluation
+  in the folder and says why, `agent_servers.yaml` is neither pushed nor
+  pulled, and `pull --force` replaces `evaluations.yaml` without it, as for any
+  entry the platform does not hold.
+- One question and one answer per row: no conversation of several turns, and no
+  reply to an interrupt.
+- The row is sent as `messages`: its own chat messages, or one user message. An
+  agent that wants an input of its own shape is not supported.

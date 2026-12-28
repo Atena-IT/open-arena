@@ -1,0 +1,21 @@
+# Agent servers: name -> an agent behind a LangSmith Agent Server API whose runs
+# choose their model. An evaluation that lists them under `agent_servers:` asks
+# each of its `language_models` every row through each agent, unchanged.
+#
+#   <name>:
+#     url: http://...            # required: the server's base URL
+#     assistant_id: ...          # required: an assistant id, or the graph's name
+#     headers: {}                # sent on every request, e.g. x-api-key
+#     model_field: model         # the field of the run's context that takes the model
+#     models: {}                 # `models` key -> the agent's name for it, where it differs
+#     timeout_sec: 300           # how long one row may take
+#     description: ...
+#     tags: [...]
+agent_servers: {}
+
+  # helpdesk:
+  #   url: http://localhost:2024
+  #   assistant_id: agent
+  #   models:
+  #     gpt-4o-mini: openai:gpt-4o-mini
+  #   description: A local agent to compare models inside.

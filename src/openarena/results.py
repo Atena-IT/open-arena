@@ -11,6 +11,7 @@ rows the CLI prints and the leaderboard reads, beside the run's `meta`.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -24,9 +25,12 @@ COMPLETED = "COMPLETED"
 class SweepResults:
     """What a sweep scored, cell by cell."""
 
-    def __init__(self, models: list[str], datasets: list[str]):
+    def __init__(self, models: list[str], datasets: list[str], origin: dict[str, dict[str, str]] | None = None):
         self.models = list(models)
         self.datasets = list(datasets)
+        # Per dataset an agent server answers (`<dataset>.<agent server>`): the `source_dataset` and the `agent_server`.
+        self.origin = origin or {}
+        self.answered_by: dict[tuple[str, str], list[str]] = {}  # (model, dataset) -> the models the agent's replies named
         self.scores: dict[tuple[str, str], dict[str, float | None]] = {}  # (model, dataset) -> metric -> value
         self.statuses: dict[tuple[str, str], str] = {}
         self.reward_directions: dict[str, str] = {}  # per dataset: the primary metric's
@@ -51,6 +55,8 @@ class SweepResults:
             if model is None or model not in self.models:
                 continue  # a trial of another search space, or of a model no longer asked for, left in the cache
             self.statuses[model, dataset] = trial.status
+            if dataset in self.origin and trial.status == COMPLETED:
+                self.answered_by[model, dataset] = _answered_by(getattr(trial, "message", None))
             self.scores[model, dataset] = {key: _best(trial, key) for key in ("reward", *(alias for alias, _ in metrics))}
             if trial.status != COMPLETED and getattr(trial, "message", None):
                 # Masked before it is cut: an older engine stored the raw text, and half a key is not one to find.
@@ -82,8 +88,10 @@ class SweepResults:
             frontier = set(self.frontier(dataset))
             for model in self.models:
                 for metric in self.metrics:
+                    said = {**self.origin[dataset], "answered_by": self.answered_by.get((model, dataset), [])} if dataset in self.origin else {}
                     rows.append(
                         {
+                            **said,
                             "model": model,
                             "dataset": dataset,
                             "metric": metric,
@@ -105,7 +113,16 @@ class SweepResults:
             "metric_directions": dict(self.metric_directions),
             "objectives_by_ds": {dataset: [list(axis) for axis in axes] for dataset, axes in self.objectives.items()},
             "frontier_by_ds": {dataset: self.frontier(dataset) for dataset in self.objectives},
+            **({"agent_servers": dict(self.origin)} if self.origin else {}),
         }
+
+
+def _answered_by(message) -> list[str]:
+    """What a completed agent server cell recorded in its trial's `message` (`evaluate._run_cell`)."""
+    try:
+        return list(json.loads(message)["answered_by"])
+    except (TypeError, ValueError, KeyError):
+        return []
 
 
 def _best(trial, metric: str) -> float | None:

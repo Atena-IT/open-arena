@@ -30,7 +30,7 @@ evaluations:
 
 These are the only fields: `language_models`, `datasets`, `batch_size`,
 `metrics`, `seed`, `default_language_model`, `default_embedding_model`,
-`description`, `tags`. Any other key is an error. In particular there is no
+`agent_servers`, `description`, `tags`. Any other key is an error. In particular there is no
 `concurrency`, `repeats`, `limit`, `budget` or `retry`:
 
 | you want | do |
@@ -49,6 +49,31 @@ Rules the run (and `openarena check`) enforces:
   `llm` otherwise, `a2a_agents` keys for A2A datasets).
 - A2A, Harbor and embedding datasets cannot share a sweep with other kinds:
   write one evaluation per kind.
+
+**`agent_servers`** compares models inside an agent somebody else runs behind a
+LangSmith Agent Server API, unchanged: the agent must take the model in its
+run context. Register it once in `agent_servers.yaml`, then list it:
+
+```yaml
+agent_servers:
+  helpdesk:
+    url: http://localhost:2024       # required
+    assistant_id: agent              # required: an assistant id or a graph name
+    models: {gpt-4o-mini: "openai:gpt-4o-mini"}   # the agent's name for a model, where it differs
+evaluations:
+  helpdesk-models:
+    language_models: [gpt-4o-mini]
+    datasets: [support-questions]    # no kind block, or `generator:`
+    agent_servers: [helpdesk]
+```
+
+Each cell is named `<dataset>.<agent server>` (a leaderboard lists that name).
+`generator.instructions` is sent before the question (chat rows with a system
+prompt of their own go without it, as for a model alone); `prompt_template`,
+`prompt_variables`, `examples` and every other kind block are refused; model
+`params` are not sent. The platform does not run these, so `openarena push`
+leaves such an evaluation in the folder. Guide:
+https://atena-it.github.io/open-arena/guides/agent-servers/.
 
 **`batch_size`** is the concurrency knob: rows sent at once, hence requests in
 flight (more with a judge reward). A cell uses the first one set of:

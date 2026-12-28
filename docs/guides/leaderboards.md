@@ -90,7 +90,8 @@ digits and `:+./-`, at most 40 characters each.
 ### `datasets`: what is compared
 
 Set it to the dataset names you used in your evaluations (the keys of
-`datasets.yaml`).
+`datasets.yaml`). A dataset that an [agent server](agent-servers.md) answered
+is named `<dataset>.<agent server>`.
 
 - **Empty** means every dataset that has at least one scored cell in the state
   folder. This is convenient while you explore. It is risky once you have run

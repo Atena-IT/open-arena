@@ -15,6 +15,7 @@ configs/                 the registries, one YAML each; read a file's header com
   datasets.yaml          name -> rows, Jinja templates, what answers them, the reward
   mcp_servers.yaml       name -> MCP tool server
   a2a_agents.yaml        name -> remote A2A agent
+  agent_servers.yaml     name -> agent behind an Agent Server API
   environments.yaml      name -> Harbor sandbox
   evaluations.yaml       name -> models x datasets, the sweep to run
   leaderboards.yaml      name -> how to rank finished runs
@@ -54,7 +55,7 @@ openarena evaluations list                      # what can run
 openarena evaluations run <name>                # sweep into .open-arena/<name>/; resumes if run again
 openarena evaluations run <name> --no-cache     # start over: every cell runs again (a changed config or dataset file alone reruns its cells)
 openarena leaderboards run <name>               # rank every result.json by a saved leaderboard
-openarena <registry> list                       # models, rewards, datasets, mcp-servers, a2a-agents,
+openarena <registry> list                       # models, rewards, datasets, mcp-servers, a2a-agents, agent-servers,
                                                 # environments, evaluations, leaderboards
 ```
 
