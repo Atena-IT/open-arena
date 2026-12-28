@@ -931,9 +931,12 @@ def _photos(tmp_path, *images, **kwargs):
         (None, "no image or audio"),
     ],
 )
-def test_a_folders_media_is_checked_before_a_row_is_sent_naming_the_row_and_the_file(tmp_path, monkeypatch, image, says):
+@pytest.mark.parametrize("hashed", [False, True])
+def test_a_folders_media_is_checked_before_a_row_is_sent_naming_the_row_and_the_file(tmp_path, monkeypatch, image, says, hashed):
     monkeypatch.setattr("openarena.datasets.dataset.MAX_MEDIA_BYTES", len(PNG))
     ds = _photos(tmp_path, "images/1.png", image)
+    if hashed:  # as a run does: the walk that hashed the folder listed its files
+        ds.files_hash({})
     with pytest.raises(MediaError) as raised:
         ds.check_media()
     message = str(raised.value)
@@ -948,6 +951,19 @@ def test_the_media_check_refuses_a_link_that_leads_out_of_the_folder(tmp_path):
     except OSError:
         pytest.skip("symlinks are not allowed here")
     with pytest.raises(MediaError, match=r"row 1 \(1.json\): 'link.png' is outside the dataset's folder"):
+        ds.check_media()
+
+
+def test_the_media_check_does_not_resolve_or_open_again_what_the_hashs_walk_listed(tmp_path, monkeypatch):
+    """One pass over the folder: on a network disk, resolving each file again cost more than hashing all of them."""
+    ds = _photos(tmp_path, "images/1.png", "images/1.png")
+    ds.files_hash({})
+    opened, real = [], os.open
+    monkeypatch.setattr(os, "open", lambda path, *args, **kwargs: opened.append(path) or real(path, *args, **kwargs))
+    ds.check_media()
+    assert opened == []
+    (tmp_path / "ds" / "images" / "1.png").unlink()  # gone since the walk: still refused, by its row
+    with pytest.raises(MediaError, match=r"row 1 \(1.json\): .*1.png cannot be read"):
         ds.check_media()
 
 

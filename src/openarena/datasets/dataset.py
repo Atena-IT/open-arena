@@ -21,7 +21,8 @@ from synalinks.src.datasets.dataset import TOOLS_FIELD  # noqa: F401 — the req
 
 # Where a relative image or audio path in a row is read from: the folder of a dataset that has one (`FolderDataset`).
 MEDIA_DIR = "__media_dir__"
-# Set in a render that only checks a row's media files, none of which is read (`Dataset.check_media`).
+# Set in a render that only checks a row's media files, none of which is read (`Dataset.check_media`): the paths a walk
+# of the dataset's folder has already listed as files inside it.
 CHECK_MEDIA = "__check_media__"
 # The first bytes of the image formats providers take, for an image that comes without a file name.
 _IMAGE_MAGIC = ((b"\x89PNG", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
@@ -110,6 +111,10 @@ def _media(context, value) -> tuple[bytes | None, str]:
     if "\0" in value:
         raise MediaError(f"{value!r} holds a NUL byte, so it names no file")
     path = os.path.abspath(os.path.join(folder, value))
+    checking = context.get(CHECK_MEDIA)
+    # Listed already, so a file and inside the folder: its size is all a check still asks, without resolving it again.
+    if checking is not None and path in checking and os.stat(path).st_size <= MAX_MEDIA_BYTES:
+        return b"", path
     # Resolved once: the path that is checked is the path that is read, so a link repointed in between changes nothing.
     real = os.path.realpath(path)
     if not Path(real).is_relative_to(os.path.realpath(folder)):
@@ -126,7 +131,7 @@ def _media(context, value) -> tuple[bytes | None, str]:
         raise
     with os.fdopen(fd, "rb") as file:
         size = info.st_size
-        raw = file.read(MAX_MEDIA_BYTES + 1) if size <= MAX_MEDIA_BYTES and not context.get(CHECK_MEDIA) else b""
+        raw = file.read(MAX_MEDIA_BYTES + 1) if size <= MAX_MEDIA_BYTES and checking is None else b""
     if size > MAX_MEDIA_BYTES or len(raw) > MAX_MEDIA_BYTES:
         raise MediaError(f"{value!r} ({path}) is {max(size, len(raw)):,} bytes, over the {MAX_MEDIA_BYTES:,}-byte limit for an image or audio file read into a message; use a smaller file")
     return raw, path
@@ -188,15 +193,15 @@ class RowTemplate:
         self.template = JINJA.from_string(source)
 
     def render(self, **row) -> str:
-        return self._render(row, check_media=False)
+        return self._render(row, checking=None)
 
-    def check_media(self, row: dict) -> None:
-        """Render `row` to check the files its media filters name, reading none of them."""
-        self._render(row, check_media=True)
+    def check_media(self, row: dict, listed: frozenset = frozenset()) -> None:
+        """Render `row` to check the files its media filters name, reading none of them; `listed` as `CHECK_MEDIA` says."""
+        self._render(row, checking=listed)
 
-    def _render(self, row: dict, check_media: bool) -> str:
+    def _render(self, row: dict, checking: frozenset | None) -> str:
         # The media folder is the dataset's, never a column's: a row must not be able to move or switch off the check.
-        return self.template.render({"row": row, **row, MEDIA_DIR: self.template.globals.get(MEDIA_DIR), CHECK_MEDIA: check_media})
+        return self.template.render({"row": row, **row, MEDIA_DIR: self.template.globals.get(MEDIA_DIR), CHECK_MEDIA: checking})
 
 
 class ToolsTemplate(RowTemplate):
@@ -340,6 +345,7 @@ class Dataset(synalinks.datasets.Dataset):
         return hashlib.sha256(_json.dumps(parts).encode()).hexdigest()[:16]
 
     _media_folder = None
+    _listed: frozenset = frozenset()  # the files inside that folder, when `files_hash` has walked it
 
     def _media_dir(self, folder) -> None:
         """Read a relative image or audio path in a row (`images/1.png`) from `folder`, the dataset's own."""
@@ -363,7 +369,7 @@ class Dataset(synalinks.datasets.Dataset):
             for number, row in enumerate(itertools.islice(self._iter_rows(), self.limit), 1):
                 for template in templates:
                     try:
-                        template.check_media(row)
+                        template.check_media(row, self._listed)
                     except (MediaError, OSError) as e:
                         why = f"{e.filename} cannot be read: {e.strerror}" if isinstance(e, OSError) else str(e)
                         name = row.get("_path")
