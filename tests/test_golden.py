@@ -138,10 +138,11 @@ class Providers:
             key += " again"  # asked twice: a new key in the golden file, not a lost request
         sent[key] = body
         if model == "golden-judge":
+            # The fields the request asks for: a framework that renames one still gets it.
+            fields = body["response_format"]["json_schema"]["schema"]["properties"]
+            graded = dict.fromkeys(fields, "Graded.") | {"reward": reply["grade"]}
             return _completion(
-                model,
-                self.canned["judge_tokens"],
-                content=json.dumps({"critique": "Graded.", "reward": reply["grade"]}),
+                model, self.canned["judge_tokens"], content=json.dumps(graded)
             )
         if "calls" in reply:
             return _completion(model, reply["tokens"], calls=reply["calls"])
@@ -310,10 +311,17 @@ def test_the_golden_results_do_not_move(providers, tmp_path):
     now = {
         name: _steady(value) for name, value in _results(providers, tmp_path).items()
     }
-    if os.environ.get(UPDATE):
+    if os.environ.get(UPDATE) == "1":
         assert not os.environ.get("CI"), (
             f"{UPDATE} is set in CI: the golden files are rewritten on your machine, never here"
         )
+        unfinished = [
+            f"{dataset} / {model}: {cell['status']}"
+            for dataset, models in now["scores"]["cells"].items()
+            for model, cell in models.items()
+            if cell["status"] != "COMPLETED"
+        ]
+        assert not unfinished, f"nothing rewritten, cells failed: {unfinished}"
         for name, value in now.items():
             (GOLDEN / f"{name}.json").write_text(
                 _written(name, value), encoding="utf-8", newline="\n"
