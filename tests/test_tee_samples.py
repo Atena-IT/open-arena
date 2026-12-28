@@ -5,7 +5,10 @@
 import asyncio
 from types import SimpleNamespace
 
+import numpy as np
+import synalinks
 from synalinks.src.backend import JsonDataModel
+from synalinks.src.backend import SymbolicDataModel
 
 from openarena.evaluate import _tee_samples
 
@@ -60,6 +63,40 @@ def test_each_row_carries_its_score_and_a_failed_row_is_kept():
 
     asyncio.run(evaluate())
     assert [(r["index"], r["output"], r["reward"]) for r in rows] == [(0, {"q": "a"}, 1.0), (1, None, 0.0)]
+
+
+def test_each_answer_shows_its_own_score_through_a_real_evaluate():
+    """The score is read inside `compute_metrics`: the framework must have the rewards of the batch being scored
+    there, not those of the one before. The test above sets them by hand, so only a real `evaluate` sees it."""
+
+    class Row(synalinks.DataModel):
+        q: str
+
+    class Echo(synalinks.Module):
+        async def call(self, inputs, training=False):
+            if inputs is None:
+                return None
+            return JsonDataModel(json={"q": inputs.get("q")}, schema=Row.get_schema())
+
+        async def compute_output_spec(self, inputs, training=False):
+            return SymbolicDataModel(schema=Row.get_schema())
+
+    async def same(y_true, y_pred):
+        return float(y_true.get("q") == y_pred.get("q"))
+
+    rows = []
+
+    async def evaluate():
+        inputs = synalinks.Input(data_model=Row)
+        program = synalinks.Program(inputs=inputs, outputs=await Echo()(inputs))
+        program.compile(reward=same)
+        _tee_samples(program, rows.append, limit=10)
+        x = np.array([Row(q=q) for q in "abcd"], dtype="object")
+        y = np.array([Row(q=q) for q in "axyd"], dtype="object")
+        await program.evaluate(x=x, y=y, batch_size=1, verbose=0)
+
+    asyncio.run(evaluate())
+    assert [r["reward"] for r in rows] == [1.0, 0.0, 0.0, 1.0]
 
 
 def test_a_program_built_from_the_start_has_its_first_batch_recorded():
