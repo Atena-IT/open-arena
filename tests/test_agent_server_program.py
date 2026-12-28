@@ -13,6 +13,7 @@ import warnings
 from types import SimpleNamespace
 
 import httpx
+import numpy as np
 import pytest
 import synalinks
 from synalinks.src.backend import JsonDataModel
@@ -394,6 +395,19 @@ def test_the_datasets_generator_block_shapes_the_program(monkeypatch):
     clash = {"type": "object", "properties": {"messages": {"type": "string"}}}
     with pytest.raises(ValueError, match="`messages`"):
         _build(dataset=SimpleNamespace(**{**vars(DATASET), "output_schema": clash}))
+
+
+def test_the_runs_usage_is_what_the_cells_cost_and_token_metrics_read(monkeypatch):
+    _serve(monkeypatch, _Server(*ANSWERED, context_schema=_schema(model={"type": "string"})))
+    metrics = [synalinks.metrics.InputTokens(), synalinks.metrics.OutputTokens(), synalinks.metrics.Cost()]
+    program = asyncio.run(
+        build_agent_server("helpdesk", DATASET, ENTRY, get("exact_match", out_mask=["messages"]), metrics, model_id="openai/gpt-5-mini", model_name="mini")
+    )
+    x = np.array([JsonDataModel(json=ROW, schema=Q_SCHEMA)] * 2, dtype=object)
+    y = np.array([JsonDataModel(json={"answer": "391"}, schema=A_SCHEMA)] * 2, dtype=object)
+    logs = asyncio.run(program.evaluate(x=x, y=y, batch_size=2, return_dict=True, verbose=0))
+    assert (logs["reward"], logs["input_tokens"], logs["output_tokens"]) == (1.0, 20, 10)
+    assert logs["cost"] == pytest.approx(20e-6 + 20e-6)
 
 
 def test_closing_the_program_closes_the_client(monkeypatch):
