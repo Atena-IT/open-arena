@@ -309,6 +309,7 @@ for thread in threads:
 for thread in threads:
     thread.join()
 
+mlflow.flush_trace_async_logging()  # traces are written in the background: a late one would be missing below
 client = mlflow.MlflowClient()
 traced = []
 for trace in client.search_traces(locations=[experiment], max_results=500):
