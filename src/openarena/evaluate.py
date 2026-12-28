@@ -1108,11 +1108,15 @@ def _fingerprints(
     shared = {"dataset": digest(dataset_part, _declared(raw, *dataset_part)), "reward": digest(reward_part, _declared(raw, *reward_part))}
     if files is not None:
         shared["files"] = files  # apart from `dataset`: a cell stored before files were hashed keeps the hash it has (ABC-361)
+    entry = lambda m: _scoring((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m))  # noqa: E731
+    parts = {m: {"model": digest(entry(m), _declared(raw, m)), **shared} for m in model_ids}
     if agent_server is not None:
         server = _scoring((raw.get("agent_servers") or {}).get(agent_server))
-        shared["agent server"] = digest(server, _declared(raw, server))
-    entry = lambda m: _scoring((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m))  # noqa: E731
-    return {m: {"model": digest(entry(m), _declared(raw, m)), **shared} for m in model_ids}
+        # Of the entry's `models`, only the name a cell's own model goes by: mapping another one reruns nothing.
+        names = server.pop("models", None) or {}
+        for m in model_ids:
+            parts[m]["agent server"] = digest(server, names.get(m), _declared(raw, server))
+    return parts
 
 
 def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Path, ds_name: str) -> dict[str, list[str]]:

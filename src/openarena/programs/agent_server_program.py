@@ -3,7 +3,8 @@
 """Agent server program: each row is answered by a remote agent behind the LangSmith Agent Server API.
 
 The agent stays as it is and the sweep's axis names models. Each row is one stateless streamed run
-(`POST /runs/stream`) with the model in `context`, which the agent has to read. The answer is the run's
+(`POST /runs/stream`) with the model in `context`, which the agent has to read. A row is sent as JSON in one user
+message; a row of chat messages, as those messages. The answer is the run's
 `structured_response`, else its last AI message's text, read as JSON when the dataset has an output schema, and the
 run's messages are kept beside it, as an `agent:` dataset keeps them. A row it does not answer (an HTTP or run error,
 an interrupt, a stream that ends before the run does, the timeout) is warned about and predicts nothing.
@@ -24,7 +25,7 @@ from typing import Any
 
 import httpx
 import synalinks
-from synalinks.src.backend import JsonDataModel, SymbolicDataModel, concatenate_schema
+from synalinks.src.backend import JsonDataModel, SymbolicDataModel, concatenate_schema, is_strictly_chat_messages
 from synalinks.src.modules.module import Module
 
 from openarena import masking
@@ -51,7 +52,8 @@ def same_model(sent: str, reported: str) -> bool:
     def bare(name: str) -> str:
         return _VERSION.sub("", name.strip().lower().rsplit("/", 1)[-1])
 
-    return bare(re.sub(r"^[a-z_]+:", "", sent)) == bare(reported)
+    # The name sent may start with a provider (`openai:`) or end with a tag (`qwen:7b`), which read alike.
+    return bare(reported) in (bare(sent), bare(re.sub(r"^[a-z_]+:", "", sent)))
 
 
 def _once(name: str) -> str:
@@ -205,7 +207,13 @@ class _Run:
         messages = self.state.get("messages") or []
         answer = self.state.get("structured_response")
         if answer is None:
-            last = next((m for m in reversed(messages) if m.get("type") == "ai"), {})
+            last = {}
+            for message in reversed(messages):
+                if message.get("type") == "human":  # an AI turn before it is the row's own history
+                    break
+                if message.get("type") == "ai":
+                    last = message
+                    break
             answer = _text(last.get("content"))
             if not answer:
                 raise ValueError("the run gave no answer: no `structured_response` and no text in its last AI message")
@@ -339,15 +347,22 @@ class AgentServerAgent(Module):
             raise AgentServerUnavailable(self._mask(f"Agent server {self.url}: HTTP {response.status_code}: {said}"))
         return response.json()
 
-    async def ask(self, row: dict) -> tuple[Any, list[dict]]:
-        """One run over `row`: the agent's answer and the run's messages.
+    def _sent(self, row: dict, chat: bool) -> list[dict]:
+        """What the agent is sent for `row`: the row as JSON in one user message, or with `chat` its own messages."""
+        if chat:
+            first = [{"role": "system", "content": self.instructions}] if self.instructions else []
+            return first + [{k: v for k, v in message.items() if v is not None} for message in row["messages"]]
+        text = json.dumps(row, ensure_ascii=False)
+        return [{"role": "user", "content": f"{self.instructions}\n\n{text}" if self.instructions else text}]
+
+    async def ask(self, row: dict, chat: bool = False) -> tuple[Any, list[dict]]:
+        """One run over `row` (`chat`: a row of chat messages): the agent's answer and the run's messages.
 
         Raises for a row it did not answer. What the run spent is counted either way.
         """
-        text = json.dumps(row, ensure_ascii=False)
         body = {
             "assistant_id": self.assistant_id,
-            "input": {"messages": [{"role": "user", "content": f"{self.instructions}\n\n{text}" if self.instructions else text}]},
+            "input": {"messages": self._sent(row, chat)},
             "context": {self.model_field: self.model},
             "stream_mode": ["values", "messages-tuple"],
             "stream_subgraphs": True,
@@ -388,7 +403,7 @@ class AgentServerAgent(Module):
         if inputs is None:
             return None
         try:
-            answer, messages = await self.ask(inputs.get_json())
+            answer, messages = await self.ask(inputs.get_json(), is_strictly_chat_messages(inputs))
             if isinstance(answer, str):
                 out = self._shape(answer)
             elif self.free_text:

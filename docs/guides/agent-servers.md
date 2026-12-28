@@ -11,7 +11,7 @@ once. The evaluation says who answers: which models, through which agents.
 
 ```mermaid
 flowchart LR
-  R[row] -->|input_template| Q[one user message]
+  R[row] -->|input_template| Q[the agent's input]
   M[model name] -->|run context| A[agent server]
   Q --> A
   A -->|answer and steps| S[reward]
@@ -97,7 +97,7 @@ A dataset with no kind block, or with `generator:`. Any other kind beside
 
 | key | beside `agent_servers` |
 |---|---|
-| `instructions` | sent before the question, in the same message |
+| `instructions` | sent before the row: in the same message, or as a system message before chat messages |
 | `schema`, `return_inputs` | shape what is scored, as for a model |
 | `prompt_template`, `prompt_variables`, `examples` | refused: the agent would not be asked what the model alone is asked |
 | any other | not sent, and openarena says which |
@@ -111,8 +111,10 @@ cell fails when the context schema has no `model_field`, or lists the models it
 takes and the one asked for is not among them. A server that gives no context
 schema is warned about and tried.
 
-Each row is then one stateless run (`POST /runs/stream`), with the row as JSON
-text in one user message, after `instructions` when there are any.
+Each row is then one stateless run (`POST /runs/stream`). A row of chat
+messages (a dataset with no `input_schema`) is sent as those messages, as a
+model alone gets them. Any other row is sent as JSON text in one user message,
+after `instructions` when there are any.
 
 The answer is the run's `structured_response`, else the text of its last AI
 message. With an `output_schema` it is read as JSON, fenced or not.
@@ -174,5 +176,5 @@ A board that picks datasets by `dataset_tags` sees the datasets of
   entry the platform does not hold.
 - One question and one answer per row: no conversation of several turns, and no
   reply to an interrupt.
-- The row is sent as one user message. An agent that wants an input of its own
-  shape is not supported.
+- The row is sent as `messages`: its own chat messages, or one user message. An
+  agent that wants an input of its own shape is not supported.

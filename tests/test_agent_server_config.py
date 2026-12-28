@@ -7,7 +7,7 @@ from click.testing import CliRunner
 
 from openarena.cli.main import cli
 from openarena.config import Config
-from openarena.config.check import check_registry
+from openarena.config.check import check_folder, check_registry
 from openarena.config.files import gather
 
 AGENT = {"url": "http://agent.example", "assistant_id": "agent"}
@@ -164,3 +164,13 @@ def test_the_cli_lists_agent_servers_from_the_folder_only(tmp_path):
     assert listed.exit_code == 0 and "helpdesk" in listed.output and "http://agent.example" in listed.output
     remote = CliRunner().invoke(cli, ["agent-servers", "list", "--remote"])
     assert remote.exit_code == 2 and "platform" in remote.output
+
+
+def test_check_lists_a_model_entry_it_cannot_read_beside_agent_servers(tmp_path):
+    configs = tmp_path / "configs"
+    configs.mkdir()
+    (configs / "models.yaml").write_text("models:\n  mini: openai/gpt-5-mini\n")
+    (configs / "agent_servers.yaml").write_text("agent_servers:\n  helpdesk: {url: 'http://agent.example', assistant_id: agent}\n")
+    (configs / "evaluations.yaml").write_text("evaluations:\n  e: {datasets: [q], language_models: [mini], agent_servers: [helpdesk]}\n")
+    reports = check_folder(configs)
+    assert any(p.where.startswith("models.mini") for r in reports for p in r.errors)

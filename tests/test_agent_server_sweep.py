@@ -48,7 +48,7 @@ class Servers:
         body = json.loads(request.content)
         model = body["context"]["model"]
         sent = body["input"]["messages"][0]["content"]
-        question = json.loads(sent[sent.index("{") :])["question"]
+        question = sent if sent in ANSWERS else json.loads(sent[sent.index("{") :])["question"]
         self.runs.append((request.url.host, model, question))
         if said := self.refuse.get(request.url.host):
             return self._stream(("error", {"error": "AuthError", "message": f"{said} {request.headers.get('x-api-key')}"}), ("end", {"status": "error"}))
@@ -231,3 +231,32 @@ def test_params_are_said_not_to_be_sent_once_for_each_model(servers, tmp_path):
         warnings.simplefilter("always")
         _run(tmp_path, models=models)
     assert [str(w.message).split(":")[0] for w in warned if "`params`" in str(w.message)] == ["mini"]
+
+
+def test_mapping_one_more_model_leaves_the_cells_already_scored(servers, tmp_path):
+    evaluation = {"datasets": ["questions"], "language_models": ["mini"], "agent_servers": ["helpdesk"]}
+    entry = {"url": "http://helpdesk.example", "assistant_id": "agent"}
+    _run(tmp_path, agent_servers={"helpdesk": entry}, evaluation=evaluation)
+    asked = len(servers.runs)
+    mapped = {**entry, "models": {"nano": "openai:gpt-5-nano"}}
+    result, events = _run(tmp_path, agent_servers={"helpdesk": mapped}, evaluation={**evaluation, "language_models": ["mini", "nano"]})
+    assert [e for e in events if e["event"] == "cell_stale"] == []
+    assert {model for _, model, _ in servers.runs[asked:]} == {"openai:gpt-5-nano"}
+
+
+def test_a_changed_name_for_a_model_runs_its_cell_again(servers, tmp_path):
+    evaluation = {"datasets": ["questions"], "language_models": ["mini", "nano"], "agent_servers": ["helpdesk"]}
+    entry = {"url": "http://helpdesk.example", "assistant_id": "agent"}
+    _run(tmp_path, agent_servers={"helpdesk": entry}, evaluation=evaluation)
+    asked = len(servers.runs)
+    mapped = {**entry, "models": {"nano": "openai:gpt-5-nano"}}
+    _, events = _run(tmp_path, agent_servers={"helpdesk": mapped}, evaluation=evaluation)
+    assert [(e["model"], e["changed"]) for e in events if e["event"] == "cell_stale"] == [("nano", ["agent server"])]
+    assert {model for _, model, _ in servers.runs[asked:]} == {"openai:gpt-5-nano"}
+
+
+def test_a_dataset_of_chat_messages_sends_them_as_they_are(servers, tmp_path):
+    config = {k: v for k, v in DATASET["config"].items() if k != "input_schema"}
+    chat = {**DATASET, "config": {**config, "input_template": '{"messages": [{"role": "user", "content": {{ q | tojson }}}]}'}}
+    _run(tmp_path, datasets={"questions": chat})
+    assert sorted({question for _, _, question in servers.runs}) == sorted(ANSWERS)

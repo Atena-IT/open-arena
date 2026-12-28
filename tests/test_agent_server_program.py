@@ -475,3 +475,34 @@ def test_an_agent_server_call_is_traced_as_an_agent_s():
     from openarena.hooks.otel import _describe
 
     assert _describe(_agent(name="helpdesk"))[0] == "invoke_agent"
+
+
+def test_a_row_of_chat_messages_is_sent_as_those_messages(monkeypatch):
+    server = _serve(monkeypatch, _Server(*ANSWERED))
+    row = {"messages": [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "What is 17*23?", "tool_calls": None}]}
+    chat = synalinks.ChatMessages.get_schema()
+    agent = _agent(instructions="Answer with JSON.")
+    asyncio.run(agent.call(JsonDataModel(json=row, schema=chat)))
+    assert json.loads(server.requests[0].content)["input"]["messages"] == [
+        {"role": "system", "content": "Answer with JSON."},
+        {"role": "system", "content": "Be brief."},
+        {"role": "user", "content": "What is 17*23?"},
+    ]
+
+
+def test_a_row_that_only_has_a_field_named_messages_is_still_sent_as_text(monkeypatch):
+    server = _serve(monkeypatch, _Server(*ANSWERED))
+    _answer(_agent(), {"messages": ["one", "two"]})
+    assert json.loads(server.requests[0].content)["input"]["messages"] == [{"role": "user", "content": '{"messages": ["one", "two"]}'}]
+
+
+def test_a_tagged_model_name_is_the_one_asked_for():
+    assert same_model("qwen:7b", "qwen:7b") and same_model("ollama:qwen:7b", "qwen:7b") and not same_model("qwen:7b", "mistral:7b")
+
+
+def test_an_ai_turn_of_the_rows_own_history_is_not_taken_for_the_answer(monkeypatch):
+    history = _ai("h2", '{"answer": "old"}', usage=None, name=None)
+    _serve(monkeypatch, _Server(_values(_human("q"), history, _human("and now?")), _end()))
+    agent = _agent()
+    with pytest.warns(UserWarning, match="the run gave no answer"):
+        assert _answer(agent) is None

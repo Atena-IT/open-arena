@@ -702,7 +702,7 @@ def _evaluations(ctx: _Context, name: str, entry: dict, where: str) -> None:
     if names("agent_servers"):
         models = ctx.registry("models") or {}
         for i, model in enumerate(names("language_models")):
-            if (models.get(model) or {}).get("params"):
+            if isinstance(declared := models.get(model), dict) and declared.get("params"):
                 ctx.report.warning(
                     f"{where}.language_models[{i}]",
                     f"{model!r} sets `params`, which an agent server is not sent: the agent calls the model its own way",
