@@ -43,6 +43,7 @@ import numpy as np
 import synalinks
 import yaml
 from synalinks.src import ops, tree
+from synalinks.src.metrics import ALL_OBJECTS_DICT
 
 synalinks.disable_keras_backend()  # MUST precede `import keras_tuner`
 
@@ -514,9 +515,11 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
             instance = SandboxCost(**{**entry.kwargs, "name": entry.alias or entry.kwargs.get("name") or key})
         elif entry.kwargs:
             # A model with params (`{model, ...params}`) is built here; the framework would read it as a saved config.
-            instance = synalinks.metrics.get(
-                {"class_name": entry.class_name, "config": build_models(entry.kwargs)}
-            )
+            kwargs = build_models(entry.kwargs)
+            cls = ALL_OBJECTS_DICT.get(entry.class_name.lower())
+            # The entry's arguments are the constructor's. `get` with a `config` rebuilds a saved metric, and
+            # `pass_at_k` and its like ask that for the `reward` they were saved with (ABC-364).
+            instance = cls(**kwargs) if inspect.isclass(cls) else synalinks.metrics.get({"class_name": entry.class_name, "config": kwargs})
         else:
             instance = synalinks.metrics.get(entry.class_name)
         if instance is not None:

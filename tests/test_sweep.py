@@ -981,3 +981,27 @@ def test_a_cells_error_keeps_every_line_of_its_exceptions_message():
     except ValueError:
         assert _last_line(traceback.format_exc()) == "ValueError: bad"  # any other exception keeps its name
     assert len(_last_line(failed("x" * 5000))) == MAX_ERROR
+
+
+# Of the batch's two rows one is answered right: the number each metric gives says which `k` it was built with.
+@pytest.mark.parametrize("name, at_1, at_2", [("pass_at_k", 0.25, 0.5), ("pass_hat_k", 0.25, 0.0), ("gap_k", 0.0, 0.5)])
+def test_a_sampled_metric_written_with_k_builds_and_scores_with_it(tmp_path, monkeypatch, name, at_1, at_2):
+    async def one_right(self, messages, schema=None, **kwargs):
+        right = "2 + 2?" in messages.get_json()["messages"][-1]["content"]
+        return JsonDataModel(json={"answer": "4" if right else "0"}, schema=schema)
+
+    monkeypatch.setattr(synalinks.LanguageModel, "__call__", one_right)
+    metrics = [name, {"class": name, "k": 2, "name": f"{name}_2"}]
+    result = asyncio.run(run_sweep(str(_config(tmp_path, metrics=metrics)), state_dir=tmp_path / "state"))
+    cells = _cells(result)
+    assert cells[("right", "reward")][1] == "COMPLETED"
+    assert cells[("right", name)][0] == pytest.approx(at_1) and cells[("right", f"{name}_2")][0] == pytest.approx(at_2)
+
+
+@pytest.mark.parametrize("class_name", ["PassAtK", "PassHatK", "GapK"])
+def test_a_sampled_metric_named_by_its_class_takes_k_too(class_name):
+    from openarena.config import MetricEntry
+    from openarena.evaluate import _instantiate_metrics
+
+    [(_, metric, _, _)] = _instantiate_metrics([MetricEntry.model_validate({"class": class_name, "k": 2})], context="metrics")
+    assert metric.k == 2
