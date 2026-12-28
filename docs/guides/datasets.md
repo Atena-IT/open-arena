@@ -321,8 +321,9 @@ What to know about a file that is sent inline:
   output that echoes the input, as its kind and size
   (`<image/png, 20480 bytes>`), not its bytes; the message the model gets
   keeps them, and a URL stays as it is.
-- MLflow traces carry the inlined bytes whole, because the framework's monitor
-  stores every call's inputs. OpenTelemetry and Harbor traces do not.
+- Traces do not carry the inlined bytes. An MLflow or OpenTelemetry span shows
+  a file as its kind and size (`<image/png, 20480 bytes>`); for a message's
+  part, OpenTelemetry and Harbor traces keep the part's kind alone.
 
 The input is then chat messages, so leave `input_schema` out (keep an
 `output_schema` for the answer):
