@@ -13,9 +13,11 @@ a tuner's trials, the metric merge, the grid hand-out.
 
 import asyncio
 import copy
+import errno
 import json
 import os
 import pathlib
+import shutil
 import threading
 from types import SimpleNamespace
 
@@ -388,7 +390,7 @@ def test_a_cell_whose_config_is_unchanged_is_served_from_the_cache(tmp_path, mon
     config, state = str(_config(tmp_path)), tmp_path / "state"
     asyncio.run(run_sweep(config, state_dir=state))
     stored = json.loads((state / "qa" / "cells.json").read_text())
-    assert set(stored["cells"]) == {"right", "wrong"} and all(set(parts) == {"model", "dataset", "reward"} for parts in stored["cells"].values())
+    assert set(stored["cells"]) == {"right", "wrong"} and all(set(parts) == {"model", "dataset", "reward", "files"} for parts in stored["cells"].values())
     asyncio.run(run_sweep(config, state_dir=state, on_event=events.append))
     assert len(calls) == 6 and not any(e["event"] in ("cell_start", "cell_stale") for e in events)
     assert json.loads((state / "qa" / "cells.json").read_text()) == stored
@@ -442,6 +444,81 @@ def test_a_judge_model_a_reward_names_is_part_of_what_the_reward_is_scored_from(
     raw["models"]["judge"]["model"] = "openai/gpt-4o"
     after = evaluate._fingerprints(raw, "qa", ["right"])
     assert before["right"]["reward"] != after["right"]["reward"] and before["right"]["model"] == after["right"]["model"] and before["right"]["dataset"] == after["right"]["dataset"]
+
+
+def test_a_row_edited_in_place_in_a_local_datasets_file_runs_its_cells_again(tmp_path, monkeypatch):
+    """ABC-361: the stored hash covered the config alone, so the old score was shown as the edited file's."""
+    calls, events = [], []
+    _fake_model(monkeypatch, calls)
+    path, state, rows = _config(tmp_path), tmp_path / "state", tmp_path / "rows.jsonl"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    rows.write_text(rows.read_text().replace('"answer": "4"', '"answer": "0"'))
+    with pytest.warns(UserWarning, match="qa · right: its files changed since it last ran"):
+        again = asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append))
+    assert len(calls) == 12 and [e["changed"] for e in events if e["event"] == "cell_stale"] == [["files"], ["files"]]
+    assert _cells(again)[("right", "reward")][0] == pytest.approx(2 / 3)
+
+
+def test_a_workspace_copied_or_checked_out_again_runs_nothing_again(tmp_path, monkeypatch):
+    """ABC-361: a copy or a branch switch changes where a file is, its time and maybe its line endings, not what it says."""
+    calls = []
+    _fake_model(monkeypatch, calls)
+    first = tmp_path / "first"
+    first.mkdir()
+    _edited(_config(first), lambda c: c["datasets"]["qa"]["config"].update(path="rows.jsonl"))
+    monkeypatch.chdir(first)
+    asyncio.run(run_sweep("config.yaml", state_dir="state"))
+    shutil.copytree(first, tmp_path / "copy")
+    monkeypatch.chdir(tmp_path / "copy")
+    rows = tmp_path / "copy" / "rows.jsonl"
+    rows.write_bytes(rows.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    os.utime(rows, (0, 0))
+    asyncio.run(run_sweep("config.yaml", state_dir="state"))
+    assert len(calls) == 6
+
+
+def test_files_that_cannot_be_read_this_time_invalidate_nothing(tmp_path, monkeypatch):
+    """ABC-361: a read error that passes must not drop scores already paid for."""
+    from openarena.datasets import dataset
+
+    calls = []
+    _fake_model(monkeypatch, calls)
+    path, state, rows = _config(tmp_path), tmp_path / "state", tmp_path / "rows.jsonl"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    cells = state / "qa" / "cells.json"
+    stored = json.loads(cells.read_text())
+
+    def lost(file):
+        raise OSError(errno.EIO, "Input/output error", str(file))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dataset, "file_digest", lost)
+        with pytest.warns(UserWarning, match="qa: .*a change to its files is not noticed"):
+            asyncio.run(run_sweep(str(path), state_dir=state))
+    assert len(calls) == 6 and json.loads(cells.read_text()) == stored
+    rows.write_text(rows.read_text().replace('"answer": "4"', '"answer": "0"'))
+    with pytest.warns(UserWarning, match="its files changed"):
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    assert len(calls) == 12
+
+
+def test_state_stored_before_files_were_hashed_is_reused_and_still_notices_a_changed_model(tmp_path, monkeypatch):
+    """ABC-361: a run resumed after a deploy pays for no finished cell twice."""
+    calls, events = [], []
+    _fake_model(monkeypatch, calls)
+    path, state = _config(tmp_path), tmp_path / "state"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    cells = state / "qa" / "cells.json"
+    stored = json.loads(cells.read_text())
+    for parts in stored["cells"].values():
+        parts.pop("files", None)  # what 1.2.0 stored
+    cells.write_text(json.dumps(stored))
+    _edited(path, lambda c: c["models"]["right"].update(model="openai/gpt-4o-mini-next"))
+    with pytest.warns(UserWarning):
+        asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append))
+    assert calls[6:] == ["openai/gpt-4o-mini-next"] * 3
+    assert [(e["model"], e["changed"]) for e in events if e["event"] == "cell_stale"] == [("right", ["model"])]
+    assert all("files" in parts for parts in json.loads(cells.read_text())["cells"].values())
 
 
 def test_state_from_before_the_hash_existed_is_reused_and_takes_the_current_config(tmp_path, monkeypatch):
@@ -981,6 +1058,49 @@ def test_a_cells_error_keeps_every_line_of_its_exceptions_message():
     except ValueError:
         assert _last_line(traceback.format_exc()) == "ValueError: bad"  # any other exception keeps its name
     assert len(_last_line(failed("x" * 5000))) == MAX_ERROR
+
+
+# Of the batch's two rows one is answered right: the number each metric gives says which `k` it was built with.
+@pytest.mark.parametrize("name, at_1, at_2", [("pass_at_k", 0.25, 0.5), ("pass_hat_k", 0.25, 0.0), ("gap_k", 0.0, 0.5)])
+def test_a_sampled_metric_written_with_k_builds_and_scores_with_it(tmp_path, monkeypatch, name, at_1, at_2):
+    async def one_right(self, messages, schema=None, **kwargs):
+        right = "2 + 2?" in messages.get_json()["messages"][-1]["content"]
+        return JsonDataModel(json={"answer": "4" if right else "0"}, schema=schema)
+
+    monkeypatch.setattr(synalinks.LanguageModel, "__call__", one_right)
+    metrics = [name, {"class": name, "k": 2, "name": f"{name}_2"}]
+    result = asyncio.run(run_sweep(str(_config(tmp_path, metrics=metrics)), state_dir=tmp_path / "state"))
+    cells = _cells(result)
+    assert cells[("right", "reward")][1] == "COMPLETED"
+    assert cells[("right", name)][0] == pytest.approx(at_1) and cells[("right", f"{name}_2")][0] == pytest.approx(at_2)
+
+
+def test_each_plain_metrics_alias_names_its_own_column(tmp_path, monkeypatch):
+    """Two `pass_at_k` with different `k` are told apart by `alias`, which left the column empty."""
+    _fake_model(monkeypatch, [])
+    metrics = [{"class": "pass_at_k", "alias": "at_1"}, {"class": "pass_at_k", "k": 2, "alias": "at_2"}, {"class": "accuracy", "alias": "words"}, {"class": "total_tokens", "alias": "tok"}]
+    cells = _cells(asyncio.run(run_sweep(str(_config(tmp_path, metrics=metrics)), state_dir=tmp_path / "state")))
+    assert [cells[("right", name)][0] for name in ("at_1", "at_2", "words")] == [1.0, 1.0, 1.0]
+    assert [cells[("wrong", name)][0] for name in ("at_1", "at_2", "words")] == [0.0, 0.0, 0.0]
+    assert cells[("right", "tok")][0] is not None
+
+
+def test_a_sampled_metric_given_its_reward_as_the_framework_saves_it_still_takes_it():
+    from openarena.config import MetricEntry
+    from openarena.evaluate import _instantiate_metrics
+
+    reward = synalinks.saving.serialize_synalinks_object(synalinks.rewards.ExactMatch(in_mask=["answer"]))
+    [(_, metric, _, _)] = _instantiate_metrics([MetricEntry.model_validate({"class": "pass_at_k", "k": 2, "reward": reward})], context="metrics")
+    assert metric.k == 2 and isinstance(metric.reward, synalinks.rewards.ExactMatch)
+
+
+@pytest.mark.parametrize("class_name", ["PassAtK", "PassHatK", "GapK"])
+def test_a_sampled_metric_named_by_its_class_takes_k_too(class_name):
+    from openarena.config import MetricEntry
+    from openarena.evaluate import _instantiate_metrics
+
+    [(_, metric, _, _)] = _instantiate_metrics([MetricEntry.model_validate({"class": class_name, "k": 2})], context="metrics")
+    assert metric.k == 2
 
 
 def test_a_bad_media_file_stops_a_cell_before_its_first_call(tmp_path, monkeypatch):

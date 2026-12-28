@@ -1,0 +1,336 @@
+{
+  "overall": {
+    "axes": [
+      {
+        "direction": "max",
+        "name": "reward"
+      },
+      {
+        "direction": "min",
+        "name": "cost"
+      },
+      {
+        "direction": "min",
+        "name": "total_tokens"
+      }
+    ],
+    "datasets": [
+      "advice",
+      "facts",
+      "weather"
+    ],
+    "excluded": [],
+    "gaps": {},
+    "leaderboard": {
+      "dataset_shares": {
+        "advice": 2
+      },
+      "name": "overall",
+      "shares": {
+        "cost": 30,
+        "reward": 60,
+        "total_tokens": 10
+      },
+      "title": "Overall"
+    },
+    "models": [
+      "large",
+      "small",
+      "medium"
+    ],
+    "rows": [
+      {
+        "contributions": [
+          {
+            "factor": 0.5824732842,
+            "metric": "reward",
+            "normalized": 0.4062499788,
+            "value": 0.7277777592,
+            "weight": 0.6
+          },
+          {
+            "factor": 1.0,
+            "metric": "cost",
+            "normalized": 1.0,
+            "value": 6.606666667e-05,
+            "weight": 0.3
+          },
+          {
+            "factor": 1.0,
+            "metric": "total_tokens",
+            "normalized": 1.0,
+            "value": 510.6666667,
+            "weight": 0.1
+          }
+        ],
+        "dataset_contributions": {
+          "advice": 0.08286135043,
+          "facts": 0.169838283,
+          "weather": 0.1919421381
+        },
+        "model": "small",
+        "on_frontier": true,
+        "per_dataset": {
+          "advice": 0.1657227009,
+          "facts": 0.6793531321,
+          "weather": 0.7677685522
+        },
+        "rank": 1,
+        "runs": [
+          "golden",
+          "golden",
+          "golden"
+        ],
+        "score": 0.4446417715,
+        "values": {
+          "cost": 6.606666667e-05,
+          "reward": 0.7277777592,
+          "total_tokens": 510.6666667
+        }
+      },
+      {
+        "contributions": [
+          {
+            "factor": 1.0,
+            "metric": "reward",
+            "normalized": 1.0,
+            "value": 0.9833333294,
+            "weight": 0.6
+          },
+          {
+            "factor": 0.4070905315,
+            "metric": "cost",
+            "normalized": 0.05,
+            "value": 0.004370666667,
+            "weight": 0.3
+          },
+          {
+            "factor": 0.7411344491,
+            "metric": "total_tokens",
+            "normalized": 0.05,
+            "value": 618.6666667,
+            "weight": 0.1
+          }
+        ],
+        "dataset_contributions": {
+          "advice": 0.1508544084,
+          "facts": 0.07542720421,
+          "weather": 0.07542720421
+        },
+        "model": "large",
+        "on_frontier": true,
+        "per_dataset": {
+          "advice": 0.3017088168,
+          "facts": 0.3017088168,
+          "weather": 0.3017088168
+        },
+        "rank": 2,
+        "runs": [
+          "golden",
+          "golden",
+          "golden"
+        ],
+        "score": 0.3017088168,
+        "values": {
+          "cost": 0.004370666667,
+          "reward": 0.9833333294,
+          "total_tokens": 618.6666667
+        }
+      },
+      {
+        "contributions": [
+          {
+            "factor": 0.2664321702,
+            "metric": "reward",
+            "normalized": 0.1103175065,
+            "value": 0.5740740895,
+            "weight": 0.6
+          },
+          {
+            "factor": 0.8028019842,
+            "metric": "cost",
+            "normalized": 0.4808704877,
+            "value": 0.0006554666667,
+            "weight": 0.3
+          },
+          {
+            "factor": 0.9532613634,
+            "metric": "total_tokens",
+            "normalized": 0.619612128,
+            "value": 550.3333333,
+            "weight": 0.1
+          }
+        ],
+        "dataset_contributions": {
+          "advice": 0.1620695048,
+          "facts": 0.03252410787,
+          "weather": 0.02996517651
+        },
+        "model": "medium",
+        "on_frontier": false,
+        "per_dataset": {
+          "advice": 0.3241390095,
+          "facts": 0.1300964315,
+          "weather": 0.1198607061
+        },
+        "rank": 3,
+        "runs": [
+          "golden",
+          "golden",
+          "golden"
+        ],
+        "score": 0.2245587891,
+        "values": {
+          "cost": 0.0006554666667,
+          "reward": 0.5740740895,
+          "total_tokens": 550.3333333
+        }
+      }
+    ],
+    "shares": {
+      "cost": 30.0,
+      "reward": 60.0,
+      "total_tokens": 10.0
+    },
+    "skipped": []
+  },
+  "within-budget": {
+    "axes": [
+      {
+        "direction": "max",
+        "name": "reward"
+      },
+      {
+        "direction": "min",
+        "name": "cost"
+      }
+    ],
+    "datasets": [
+      "advice",
+      "facts",
+      "weather"
+    ],
+    "excluded": [
+      {
+        "failed": [
+          {
+            "metric": "cost",
+            "op": "lte",
+            "value": 0.001
+          }
+        ],
+        "model": "large"
+      }
+    ],
+    "gaps": {},
+    "leaderboard": {
+      "budgets": [
+        {
+          "metric": "cost",
+          "op": "lte",
+          "value": 0.001
+        }
+      ],
+      "name": "within-budget",
+      "shares": {
+        "cost": 30,
+        "reward": 70
+      },
+      "title": "Within budget"
+    },
+    "models": [
+      "large",
+      "small",
+      "medium"
+    ],
+    "rows": [
+      {
+        "contributions": [
+          {
+            "factor": 0.76602479,
+            "metric": "reward",
+            "normalized": 0.6833333333,
+            "value": 0.7277777592,
+            "weight": 0.7
+          },
+          {
+            "factor": 1.0,
+            "metric": "cost",
+            "normalized": 1.0,
+            "value": 6.606666667e-05,
+            "weight": 0.3
+          }
+        ],
+        "dataset_contributions": {
+          "advice": 0.0409409342,
+          "facts": 0.3333333333,
+          "weather": 0.3333333333
+        },
+        "model": "small",
+        "on_frontier": true,
+        "per_dataset": {
+          "advice": 0.1228228026,
+          "facts": 1.0,
+          "weather": 1.0
+        },
+        "rank": 1,
+        "runs": [
+          "golden",
+          "golden",
+          "golden"
+        ],
+        "score": 0.7076076009,
+        "values": {
+          "cost": 6.606666667e-05,
+          "reward": 0.7277777592
+        }
+      },
+      {
+        "contributions": [
+          {
+            "factor": 0.4954387843,
+            "metric": "reward",
+            "normalized": 0.3666666667,
+            "value": 0.5740740895,
+            "weight": 0.7
+          },
+          {
+            "factor": 0.4070905315,
+            "metric": "cost",
+            "normalized": 0.05,
+            "value": 0.0006554666667,
+            "weight": 0.3
+          }
+        ],
+        "dataset_contributions": {
+          "advice": 0.1356968438,
+          "facts": 0.01666666667,
+          "weather": 0.01666666667
+        },
+        "model": "medium",
+        "on_frontier": false,
+        "per_dataset": {
+          "advice": 0.4070905315,
+          "facts": 0.05,
+          "weather": 0.05
+        },
+        "rank": 2,
+        "runs": [
+          "golden",
+          "golden",
+          "golden"
+        ],
+        "score": 0.1690301772,
+        "values": {
+          "cost": 0.0006554666667,
+          "reward": 0.5740740895
+        }
+      }
+    ],
+    "shares": {
+      "cost": 30.0,
+      "reward": 70.0
+    },
+    "skipped": []
+  }
+}

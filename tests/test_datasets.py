@@ -11,6 +11,9 @@ YAML entry into a provider, and the three providers that read files: `local`,
 
 import json
 import os
+import contextlib
+import errno
+import shutil
 
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
@@ -736,6 +739,172 @@ def test_a_harbor_dataset_over_rows_reads_a_question_and_an_answer_when_it_names
     assert next(iter(kept))[0][0].get_json() == {"question": "2+2", "hint": "x"}
     chat = {k: v for k, v in entry.items() if k != "harbor"}
     assert load_dataset_from_config({"datasets": {"d": chat}}, "d").input_data_model is synalinks.ChatMessages
+
+
+# -- ABC-361: what a dataset reads from files is hashed, for the cells cached under it ----
+
+
+def test_a_dataset_that_reads_no_local_file_has_no_files_hash():
+    assert Rows().files_hash({}) is None
+
+
+def test_a_files_hash_changes_with_the_content_and_not_with_line_endings_time_or_place(tmp_path):
+    def of(folder, content):
+        folder.mkdir(exist_ok=True)
+        (folder / "rows.jsonl").write_bytes(content)
+        os.utime(folder / "rows.jsonl", (len(content), len(content)))
+        return LocalDataset(folder / "rows.jsonl", **TEMPLATES).files_hash({})
+
+    lines = b'{"q": "2+2", "a": "4"}\n{"q": "3+3", "a": "6"}\n'
+    first = of(tmp_path / "a", lines)
+    assert of(tmp_path / "b", lines.replace(b"\n", b"\r\n")) == first
+    assert of(tmp_path / "a", lines.replace(b'"4"', b'"5"')) != first
+
+
+def test_a_line_ending_cut_by_the_read_size_is_one_line_ending_and_a_binary_files_bytes_are_all_its_own(tmp_path):
+    from openarena.datasets.dataset import file_digest
+
+    def digest(content):
+        (tmp_path / "f").write_bytes(content)
+        return file_digest(tmp_path / "f")
+
+    head = b"a" * ((1 << 20) - 1)  # the carriage return is the last byte of the first read, the line feed the next one's first
+    assert digest(head + b"\r\nb\r") == digest(head + b"\nb\r")
+    assert digest(head + b"\r\nb") != digest(head + b"\rb")  # one alone stays
+    assert digest(b"\0\r\n") != digest(b"\0\n")
+
+
+def test_a_folder_datasets_files_hash_covers_its_records_and_the_media_its_rows_may_name(tmp_path):
+    folder, state = tmp_path / "ds", tmp_path / "ds" / "state"
+    (folder / "img").mkdir(parents=True)
+    (folder / "1.json").write_text('{"q": "2+2", "m": "img/p.png"}')
+    (folder / "img" / "p.png").write_bytes(b"\x89PNG\0one")
+
+    def of(template):
+        return FolderDataset(folder, pattern="*.json", input_template=template).files_hash({}, skip=state)
+
+    plain, media = '{"q": {{ q | tojson }}}', WITH_MEDIA % "as_image"
+    before = of(plain), of(media)
+    # What browsing the folder, copying it, or running into it leaves there is not the dataset's.
+    for junk in (".DS_Store", "Thumbs.db", "desktop.ini", "img/._p.png", "__pycache__/x.pyc", "state/qa/trial.json"):
+        (folder / junk).parent.mkdir(parents=True, exist_ok=True)
+        (folder / junk).write_bytes(b"junk")
+    assert (of(plain), of(media)) == before
+    (folder / "img" / "p.png").write_bytes(b"\x89PNG\0two")
+    assert of(plain) == before[0] and of(media) != before[1]
+    (folder / "1.json").write_text('{"q": "2+3", "m": "img/p.png"}')
+    assert of(plain) != before[0]
+
+
+def test_a_harbor_datasets_files_hash_covers_every_file_of_the_tasks_it_runs(tmp_path):
+    from openarena.datasets.harbor_tasks_dataset import HarborTasksDataset
+
+    root = _tasks(tmp_path)
+    (root / "b-task" / "tests").mkdir()
+    (root / "b-task" / "tests" / "test.sh").write_text("exit 0\n")
+
+    def of(folder=root, **kwargs):
+        return HarborTasksDataset(folder, **kwargs).files_hash({})
+
+    before = of(), of(tasks=["a-task"]), of(limit=1)
+    assert of(shutil.copytree(root, tmp_path / "copy")) == before[0]
+    (root / "b-task" / "__pycache__").mkdir()
+    (root / "b-task" / "__pycache__" / "x.pyc").write_bytes(b"junk")
+    (root / "b-task" / "._task.toml").write_bytes(b"junk")  # what a Mac writes beside a file on a network disk
+    assert of() == before[0]
+    (root / "b-task" / "tests" / "test.sh").write_text("exit 1\n")
+    assert of() != before[0] and (of(tasks=["a-task"]), of(limit=1)) == before[1:]
+
+
+def test_a_harbor_tasks_linked_folder_is_hashed_as_the_trial_copies_it(tmp_path):
+    from openarena.datasets.harbor_tasks_dataset import HarborTasksDataset
+
+    root, shared = _tasks(tmp_path), tmp_path / "shared"
+    shared.mkdir()
+    (shared / "data.txt").write_text("one")
+    try:
+        (root / "a-task" / "environment").symlink_to(shared, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+    before = HarborTasksDataset(root).files_hash({})
+    (shared / "data.txt").write_text("two")
+    assert HarborTasksDataset(root).files_hash({}) != before
+
+
+def test_a_link_that_leads_nowhere_it_can_be_followed_fails_no_hash(tmp_path):
+    from openarena.datasets.harbor_tasks_dataset import HarborTasksDataset
+
+    (tmp_path / "ds").mkdir()
+    (tmp_path / "ds" / "1.json").write_text('{"m": "p.png"}')
+    folder = FolderDataset(tmp_path / "ds", pattern="*.json", input_template="{{ m | as_image }}")
+    tasks = _tasks(tmp_path)
+    before = folder.files_hash({}), HarborTasksDataset(tasks).files_hash({})
+    try:
+        (tmp_path / "ds" / "loop").symlink_to("loop")
+        (tasks / "a-task" / "loop").symlink_to("loop")
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+    assert (folder.files_hash({}), HarborTasksDataset(tasks).files_hash({})) == before
+
+
+@pytest.mark.skipif(os.name != "nt", reason="junctions are a Windows thing")
+def test_a_junction_in_the_datasets_folder_is_not_hashed_through(tmp_path):
+    import _winapi
+
+    from openarena.datasets.dataset import walk_files
+
+    (tmp_path / "ds").mkdir()
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "out.txt").write_text("out")
+    _winapi.CreateJunction(str(tmp_path / "outside"), str(tmp_path / "ds" / "junction"))
+    assert list(walk_files(tmp_path / "ds")) == []
+
+
+def test_a_file_or_folder_that_cannot_be_read_gives_an_error_and_not_another_hash(tmp_path, monkeypatch):
+    from openarena.datasets import dataset
+
+    (tmp_path / "1.json").write_text('{"q": "2+2", "m": "media/p.png"}')
+    (tmp_path / "media").mkdir()
+    (tmp_path / "media" / "p.png").write_bytes(b"x")
+    folder = FolderDataset(tmp_path, pattern="*.json", input_template=WITH_MEDIA % "as_image")
+    listed = os.scandir
+
+    def lost(path, *args):
+        raise OSError(errno.EIO, "Input/output error", str(path))
+
+    class Entry:  # a listing that does not say the type, and a disk that fails the `stat` for it
+        name, path = "q.png", str(tmp_path / "q.png")
+
+        def is_dir(self, follow_symlinks=True):
+            lost(self.path)
+
+    for target, name, broken in (
+        (os, "scandir", lambda path: lost(path) if str(path).endswith("media") else listed(path)),
+        (os, "scandir", lambda path: contextlib.nullcontext([Entry()])),
+        (dataset, "file_digest", lost),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(target, name, broken)
+            with pytest.raises(OSError, match="Input/output error"):
+                folder.files_hash({})
+
+
+def test_a_link_that_leaves_the_folder_is_not_read_for_the_hash(tmp_path):
+    folder, outside = tmp_path / "ds", tmp_path / "secret.bin"
+    folder.mkdir()
+    outside.write_bytes(b"one")
+    (folder / "1.json").write_text('{"q": "2+2", "m": "link.bin"}')
+    try:
+        (folder / "link.bin").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+
+    def of():
+        return FolderDataset(folder, pattern="*.json", input_template=WITH_MEDIA % "as_image").files_hash({})
+
+    before = of()
+    outside.write_bytes(b"two")
+    assert of() == before
 
 
 # -- a folder's media, checked before the first call -----------------------------

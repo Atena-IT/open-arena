@@ -1183,6 +1183,14 @@ over the rows, or a plain metric (`accuracy`, `f1_score`, ...): a bare name,
 or a mapping with `class`, an `alias` (the column's name, never `reward`), a
 `direction` and the type's settings ([Rewards](rewards.md)).
 
+`pass_at_k`, `pass_hat_k` and `gap_k` take `k`, a whole number of 1 or more (1
+when left out): `{class: pass_at_k, k: 2}`. They give one value per batch of
+rows, and read a batch as the samples of one question: set the dataset's
+`repeat` to the largest `k` you ask for, and have the batch that runs be of the
+same size (`--batch-size`, else the evaluation's `batch_size`, else the
+dataset's). A batch smaller than `k` scores as a `k` of its own size. A Harbor
+cell is one batch of all its rows, so there the value is not per question.
+
 ```yaml
 datasets:
   gsm8k-20:

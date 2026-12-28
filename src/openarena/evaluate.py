@@ -43,6 +43,7 @@ import numpy as np
 import synalinks
 import yaml
 from synalinks.src import ops, tree
+from synalinks.src.metrics import ALL_OBJECTS_DICT
 
 synalinks.disable_keras_backend()  # MUST precede `import keras_tuner`
 
@@ -515,9 +516,13 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
             instance = SandboxCost(**{**entry.kwargs, "name": entry.alias or entry.kwargs.get("name") or key})
         elif entry.kwargs:
             # A model with params (`{model, ...params}`) is built here; the framework would read it as a saved config.
-            instance = synalinks.metrics.get(
-                {"class_name": entry.class_name, "config": build_models(entry.kwargs)}
-            )
+            kwargs = build_models(entry.kwargs)
+            cls = ALL_OBJECTS_DICT.get(entry.class_name.lower())
+            # The entry's arguments are the constructor's. `get` with a `config` rebuilds a saved metric, and
+            # `pass_at_k` and its like ask that for the `reward` they were saved with (ABC-364). An entry that writes
+            # that `reward` out is such a saved metric, and `get` rebuilds it.
+            built = inspect.isclass(cls) and "reward" not in kwargs
+            instance = cls(**kwargs) if built else synalinks.metrics.get({"class_name": entry.class_name, "config": kwargs})
         else:
             instance = synalinks.metrics.get(entry.class_name)
         if instance is not None:
@@ -527,6 +532,8 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
                 f"{context}: identifier {entry.class_name!r} resolved to None — "
                 f"not a known metric or reward class."
             )
+        if entry.alias and isinstance(instance, synalinks.metrics.Metric):
+            instance.name = entry.alias  # a result is read by the metric's own name: under another, the column is empty
         if (
             beside
             and key not in _REWARD_TYPES
@@ -963,7 +970,8 @@ def _resume_grid(oracle, models=None):
 # What a cell's cached score depends on, kept beside the tuner's state: `<state_dir>/<dataset>/cells.json`,
 # `{"version": CELLS_VERSION, "cells": {model: {part: hash}}}`.
 CELLS_FILE = "cells.json"
-# Changes with what is hashed. A file of another version is read as state with no hash: reused, and taken to today's config.
+# Changes when a part is hashed another way. A file of another version is read as state with no hash: reused, and taken to
+# today's config. A new part needs no new version: a cell stored without it takes today's (`_follow_config`).
 CELLS_VERSION = 1
 
 # What no score depends on, by exclusion: a key not listed here, one this code has not heard of included, is hashed.
@@ -1067,12 +1075,13 @@ def _written(config_path: str) -> dict:
     return yaml.load(Path(config_path).read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
 
 
-def _fingerprints(raw: dict, ds_name: str, model_ids: list[str]) -> dict[str, dict[str, str]]:
-    """Per model of the axis, a hash of each part its cell on `ds_name` is scored from: its `model`, the `dataset`, the `reward`.
+def _fingerprints(raw: dict, ds_name: str, model_ids: list[str], files: str | None = None) -> dict[str, dict[str, str]]:
+    """Per model of the axis, a hash of each part its cell on `ds_name` is scored from: its `model`, the `dataset`, the `reward`,
+    and `files`, the content of the local files the dataset reads, when it reads any (`Dataset.files_hash`).
 
     The model's entry, the dataset's entry with the metrics every dataset gets, the reward's entry with the default models it falls back to,
     each with the registry entries they name, all less what no score depends on (`_NOT_SCORED`). An evaluation's default model is
-    in the reward's hash only when the reward, or a metric, takes a model it does not name. What a dataset reads from a file is not in it.
+    in the reward's hash only when the reward, or a metric, takes a model it does not name.
     """
     evaluation = raw.get("evaluation") or {}
     dataset = (raw.get("datasets") or {}).get(ds_name)
@@ -1089,6 +1098,8 @@ def _fingerprints(raw: dict, ds_name: str, model_ids: list[str]) -> dict[str, di
                    evaluation.get("default_embedding_model") if "embedding" in used else None, *_scale_part(reward), *metric_changes]
     digest = lambda *value: hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]  # noqa: E731
     shared = {"dataset": digest(dataset_part, _declared(raw, *dataset_part)), "reward": digest(reward_part, _declared(raw, *reward_part))}
+    if files is not None:
+        shared["files"] = files  # apart from `dataset`: a cell stored before files were hashed keeps the hash it has (ABC-361)
     entry = lambda m: _scoring((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m))  # noqa: E731
     return {m: {"model": digest(entry(m), _declared(raw, m)), **shared} for m in model_ids}
 
@@ -1108,7 +1119,8 @@ def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Pa
         stored = {}
     if not isinstance(stored, dict):
         stored = {}
-    changed = {m: [k for k, v in found.items() if stored[m].get(k) != v] for m, found in fingerprints.items() if isinstance(stored.get(m), dict)}
+    # A part the stored cell has none of is taken as it is today, as a cell with no hash at all is.
+    changed = {m: [k for k, v in found.items() if stored[m].get(k, v) != v] for m, found in fingerprints.items() if isinstance(stored.get(m), dict)}
     changed = {m: parts for m, parts in changed.items() if parts}
     for trial in tuner.oracle.trials.values():
         if (model := trial.hyperparameters.values.get("language_model")) in changed:
@@ -1118,10 +1130,13 @@ def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Pa
             tuner.oracle._save_trial(trial)
     for model in changed:
         _set_aside_harbor_trials(state_dir, ds_name, model)
-    if {**stored, **fingerprints} != stored:
+    # `files` this run could not read stays as stored, so that the next run still compares it; a cell that runs again drops it.
+    held = {m: {"files": p["files"]} for m, p in stored.items() if m not in changed and isinstance(p, dict) and "files" in p}
+    stamped = {m: {**held.get(m, {}), **parts} for m, parts in fingerprints.items()}
+    if {**stored, **stamped} != stored:
         # Written whole and put in place, so a crash leaves the file as it was or as it is now, never half.
         new = cells.with_suffix(".json.new")
-        new.write_text(json.dumps({"version": CELLS_VERSION, "cells": {**stored, **fingerprints}}, indent=1))
+        new.write_text(json.dumps({"version": CELLS_VERSION, "cells": {**stored, **stamped}}, indent=1))
         new.replace(cells)
     return changed
 
@@ -1229,11 +1244,13 @@ async def run_sweep(
     model's entry, its dataset's entry, its reward's entry, with the entries
     they name, as written: `_fingerprints`, in `<dataset>/cells.json`). A
     cell whose hash differs runs again, and `cell_stale` / a warning say why;
-    state with no hash is reused as it is. A file a dataset reads is not in it.
+    state with no hash is reused as it is. So does a cell whose dataset's local
+    files (`local`, `folder`, Harbor task folders) hold something else now: their
+    content, not their path, time or line endings.
 
     `no_cache=True` drops every per-dataset cache before starting — use
-    it to redo cells the hash cannot tell changed (a rows file edited in
-    place) or whose rows scored 0. It is also what makes a run un-resumable,
+    it to redo cells the hash cannot tell changed (rows that changed behind a
+    platform's or the Hub's name) or whose rows scored 0. It is also what makes a run un-resumable,
     so a resume must never set it.
     `verbose` is forwarded to `Program.evaluate` (0 silent,
     1 progress bar, 2 per-batch).
@@ -1339,6 +1356,7 @@ async def run_sweep(
     # partitions the trial cache so changing one dataset's config doesn't
     # invalidate the others.
     results = SweepResults(model_ids, dataset_names)
+    digests: dict[str, str] = {}  # each local file's content, read once however many datasets read it
 
     # Every dataset is prepared — tuner, programs, callbacks — before any
     # trial runs, so the grid can then be walked model by model: all of one
@@ -1437,7 +1455,13 @@ async def run_sweep(
             # for a clean run; otherwise the tuner has just reloaded whatever the
             # previous attempt left behind, and this decides what is left to do.
             # A cell cached under another config (its model, dataset or reward changed) runs again: said, a line each.
-            for model, parts in _follow_config(tuner, _fingerprints(written, ds_name, model_ids), Path(state_dir), ds_name).items():
+            try:
+                files = ds.files_hash(digests, skip=state_dir)
+            except OSError as e:
+                files = None  # `_follow_config` keeps what each cell was stored with
+                warnings.warn(f"{ds_name}: {e}, so a change to its files is not noticed by this run")
+            fingerprints = _fingerprints(written, ds_name, model_ids, files)
+            for model, parts in _follow_config(tuner, fingerprints, Path(state_dir), ds_name).items():
                 why = f"{ds_name} · {model}: its {' and '.join(parts)} changed since it last ran, so it runs again (not served from the cache)"
                 warnings.warn(why)
                 emit({"event": "cell_stale", "dataset": ds_name, "model": model, "changed": parts, "why": why})

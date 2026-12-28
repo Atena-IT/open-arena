@@ -5,11 +5,12 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import yaml
 
-from openarena.datasets.dataset import Dataset
+from openarena.datasets.dataset import Dataset, walk_files
 
 # How a file's text becomes its record: parsed, or kept as text.
 PARSERS = {"json": json.loads, "yaml": yaml.safe_load, "text": None}
@@ -106,6 +107,13 @@ class FolderDataset(Dataset):
             return {**origin, "text": text}
         value = PARSERS[format](text)
         return {**origin, **value} if isinstance(value, dict) else {**origin, "record": value}
+
+    def _read_files(self, skip):
+        files = self.files()[: self.limit]
+        templates = (self.input_template, self.output_template, self.tools_template)
+        if any(source and re.search("as_(image|audio)", source) for source in templates):
+            files += walk_files(self.path, skip=skip)  # a row may name any file inside the folder, known only row by row
+        return {file.relative_to(self.path).as_posix(): file for file in files}
 
     def _iter_rows(self):
         for file in self.files():

@@ -1,0 +1,5 @@
+evaluations:
+  golden:
+    language_models: [small, medium, large]
+    datasets: [facts, weather, advice]
+    batch_size: 2

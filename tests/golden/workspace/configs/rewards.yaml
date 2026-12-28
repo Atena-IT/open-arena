@@ -1,0 +1,9 @@
+rewards:
+  exact:
+    type: exact_match
+  calls:
+    type: tool_calls_accuracy
+  # No `instructions`: the framework's own are what a new version of it may change.
+  graded:
+    type: lm_as_judge
+    config: {language_model: judge}
