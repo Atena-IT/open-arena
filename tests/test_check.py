@@ -43,7 +43,7 @@ def configs(tmp_path):
 def test_the_template_is_clean(configs):
     reports = check_folder(configs)
     assert {r.section for r in reports} == {
-        "models", "rewards", "datasets", "mcp_servers", "a2a_agents", "environments", "evaluations", "leaderboards"
+        "models", "rewards", "datasets", "mcp_servers", "a2a_agents", "agent_servers", "environments", "evaluations", "leaderboards"
     }
     assert [p for r in reports for p in r.problems] == []
 
