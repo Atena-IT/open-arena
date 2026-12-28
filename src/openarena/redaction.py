@@ -21,7 +21,7 @@ import warnings
 from openarena import masking
 
 # Pydantic quotes the value it refused, cut in the middle when long: half a key is not one `masking.mask` can find.
-_INPUT_VALUE = re.compile(r", input_value=.*?(?=, input_type=)")
+_INPUT_VALUE = re.compile(r", input_value=.{0,500}?(?=, input_type=)")  # bounded: pydantic quotes about 50 characters
 # A file inlined in an error's or a log's text: a `data:` URI, or a run of base64 longer than anything to be read.
 _DATA_URI = re.compile(r"data:([\w.+-]+/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})")
 _BASE64 = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{512,}={0,2}")  # from a run's start: not at each of its characters

@@ -27,6 +27,7 @@ os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 import openarena.programs  # noqa: E402, F401  what a run imports
 from openarena.cli.main import cli  # noqa: E402
 from openarena.executors import LocalExecutor  # noqa: E402
+from openarena.redaction import clean_error  # noqa: E402
 from openarena.results import MAX_ERROR, SweepResults  # noqa: E402
 
 KEY = "sk-QA401-FAKE-KEY-DO-NOT-USE-7391"
@@ -382,3 +383,10 @@ def test_whatever_a_span_holds_is_masked(tmp_path, monkeypatch, key):
         mlflow.log_params({"lm.m.api_base": f"http://user:{key}@host/v1", "lm.m.api_key": key, "seed": 1})
     params = mlflow.MlflowClient().get_run(run.info.run_id).data.params
     assert params == {"lm.m.api_base": "http://user:***@host/v1", "lm.m.api_key": "***", "seed": "1"}
+
+
+def test_an_error_that_repeats_what_pydantic_quotes_is_read_in_time():
+    text = ", input_value=" * 20000
+    start = time.perf_counter()
+    assert clean_error(text) == text
+    assert time.perf_counter() - start < 2
