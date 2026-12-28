@@ -405,7 +405,9 @@ the run says so in one line
 saved before the hash existed, or by a version of the engine that hashes
 differently, is reused as it is and takes the config of that run: a change
 made on the first run after an upgrade is not noticed, the next one is. The same
-holds for the files, in state saved before they were hashed.
+holds for the files, in state saved before they were hashed. A file or folder
+that cannot be read invalidates nothing: the run says so, and the next one
+compares again.
 The engine's own version is not in the hash, so upgrading it runs nothing
 again: after a release whose notes say a score is computed differently, use
 `--no-cache`. The score a rerun cell had is not kept.

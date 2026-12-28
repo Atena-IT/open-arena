@@ -1122,10 +1122,13 @@ def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Pa
             tuner.oracle._save_trial(trial)
     for model in changed:
         _set_aside_harbor_trials(state_dir, ds_name, model)
-    if {**stored, **fingerprints} != stored:
+    # `files` this run could not read stays as stored, so that the next run still compares it; a cell that runs again drops it.
+    held = {m: {"files": p["files"]} for m, p in stored.items() if m not in changed and isinstance(p, dict) and "files" in p}
+    stamped = {m: {**held.get(m, {}), **parts} for m, parts in fingerprints.items()}
+    if {**stored, **stamped} != stored:
         # Written whole and put in place, so a crash leaves the file as it was or as it is now, never half.
         new = cells.with_suffix(".json.new")
-        new.write_text(json.dumps({"version": CELLS_VERSION, "cells": {**stored, **fingerprints}}, indent=1))
+        new.write_text(json.dumps({"version": CELLS_VERSION, "cells": {**stored, **stamped}}, indent=1))
         new.replace(cells)
     return changed
 
@@ -1444,7 +1447,12 @@ async def run_sweep(
             # for a clean run; otherwise the tuner has just reloaded whatever the
             # previous attempt left behind, and this decides what is left to do.
             # A cell cached under another config (its model, dataset or reward changed) runs again: said, a line each.
-            fingerprints = _fingerprints(written, ds_name, model_ids, ds.files_hash(digests, skip=state_dir))
+            try:
+                files = ds.files_hash(digests, skip=state_dir)
+            except OSError as e:
+                files = None  # `_follow_config` keeps what each cell was stored with
+                warnings.warn(f"{ds_name}: {e}, so a change to its files is not noticed by this run")
+            fingerprints = _fingerprints(written, ds_name, model_ids, files)
             for model, parts in _follow_config(tuner, fingerprints, Path(state_dir), ds_name).items():
                 why = f"{ds_name} · {model}: its {' and '.join(parts)} changed since it last ran, so it runs again (not served from the cache)"
                 warnings.warn(why)

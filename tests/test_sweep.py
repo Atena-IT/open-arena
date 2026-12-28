@@ -13,6 +13,7 @@ a tuner's trials, the metric merge, the grid hand-out.
 
 import asyncio
 import copy
+import errno
 import json
 import os
 import pathlib
@@ -474,6 +475,31 @@ def test_a_workspace_copied_or_checked_out_again_runs_nothing_again(tmp_path, mo
     os.utime(rows, (0, 0))
     asyncio.run(run_sweep("config.yaml", state_dir="state"))
     assert len(calls) == 6
+
+
+def test_files_that_cannot_be_read_this_time_invalidate_nothing(tmp_path, monkeypatch):
+    """ABC-361: a read error that passes must not drop scores already paid for."""
+    from openarena.datasets import dataset
+
+    calls = []
+    _fake_model(monkeypatch, calls)
+    path, state, rows = _config(tmp_path), tmp_path / "state", tmp_path / "rows.jsonl"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    cells = state / "qa" / "cells.json"
+    stored = json.loads(cells.read_text())
+
+    def lost(file):
+        raise OSError(errno.EIO, "Input/output error", str(file))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dataset, "file_digest", lost)
+        with pytest.warns(UserWarning, match="qa: .*a change to its files is not noticed"):
+            asyncio.run(run_sweep(str(path), state_dir=state))
+    assert len(calls) == 6 and json.loads(cells.read_text()) == stored
+    rows.write_text(rows.read_text().replace('"answer": "4"', '"answer": "0"'))
+    with pytest.warns(UserWarning, match="its files changed"):
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    assert len(calls) == 12
 
 
 def test_state_stored_before_files_were_hashed_is_reused_and_still_notices_a_changed_model(tmp_path, monkeypatch):

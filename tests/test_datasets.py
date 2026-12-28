@@ -11,6 +11,8 @@ YAML entry into a provider, and the three providers that read files: `local`,
 
 import json
 import os
+import contextlib
+import errno
 import shutil
 
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
@@ -858,24 +860,33 @@ def test_a_junction_in_the_datasets_folder_is_not_hashed_through(tmp_path):
     assert list(walk_files(tmp_path / "ds")) == []
 
 
-def test_a_file_that_cannot_be_read_fails_no_hash(tmp_path, monkeypatch):
+def test_a_file_or_folder_that_cannot_be_read_gives_an_error_and_not_another_hash(tmp_path, monkeypatch):
     from openarena.datasets import dataset
 
-    (tmp_path / "1.json").write_text('{"q": "2+2", "m": "p.png"}')
-    real = dataset.file_digest
+    (tmp_path / "1.json").write_text('{"q": "2+2", "m": "media/p.png"}')
+    (tmp_path / "media").mkdir()
+    (tmp_path / "media" / "p.png").write_bytes(b"x")
+    folder = FolderDataset(tmp_path, pattern="*.json", input_template=WITH_MEDIA % "as_image")
+    listed = os.scandir
 
-    def locked(path):
-        if str(path).endswith("locked.bin"):
-            raise PermissionError(13, "Permission denied", str(path))
-        return real(path)
+    def lost(path, *args):
+        raise OSError(errno.EIO, "Input/output error", str(path))
 
-    def of():
-        return FolderDataset(tmp_path, pattern="*.json", input_template=WITH_MEDIA % "as_image").files_hash({})
+    class Entry:  # a listing that does not say the type, and a disk that fails the `stat` for it
+        name, path = "q.png", str(tmp_path / "q.png")
 
-    monkeypatch.setattr(dataset, "file_digest", locked)
-    before = of()
-    (tmp_path / "locked.bin").write_bytes(b"x")  # no row names it
-    assert of() not in (None, before)
+        def is_dir(self, follow_symlinks=True):
+            lost(self.path)
+
+    for target, name, broken in (
+        (os, "scandir", lambda path: lost(path) if str(path).endswith("media") else listed(path)),
+        (os, "scandir", lambda path: contextlib.nullcontext([Entry()])),
+        (dataset, "file_digest", lost),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(target, name, broken)
+            with pytest.raises(OSError, match="Input/output error"):
+                folder.files_hash({})
 
 
 def test_a_link_that_leaves_the_folder_is_not_read_for_the_hash(tmp_path):

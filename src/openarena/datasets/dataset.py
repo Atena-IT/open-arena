@@ -2,6 +2,7 @@
 
 import ast
 import base64
+import errno
 import hashlib
 import json as _json
 import mimetypes
@@ -34,16 +35,14 @@ def walk_files(folder, *, skip=None, follow_links=False):
     """Every file under `folder`, less what is `_LEFT_BEHIND` and the folder `skip` (a run's state, when inside it).
 
     `follow_links` goes wherever a linked folder or file leads. Without it no linked folder is entered, and a linked
-    file counts only when it stays inside `folder`.
+    file counts only when it stays inside `folder`. Raises OSError for a folder it cannot list: a list short of files
+    reads as files that are gone.
     """
     skip = None if skip is None else os.path.realpath(skip)
     root, folders = os.path.realpath(folder), [os.fspath(folder)]
     while folders:
-        try:
-            with os.scandir(folders.pop()) as listed:
-                entries = list(listed)
-        except OSError:
-            continue  # as `os.walk` passes over a folder it cannot list
+        with os.scandir(folders.pop()) as listed:
+            entries = list(listed)
         for entry in entries:
             # `._name`: what a Mac writes beside each file on a disk that keeps none of its attributes.
             if entry.name in _LEFT_BEHIND or entry.name.startswith("._"):
@@ -53,7 +52,9 @@ def walk_files(folder, *, skip=None, follow_links=False):
                 # A Windows junction is no symlink, and leads anywhere: entered only as a linked folder is.
                 is_folder = entry.is_dir(follow_symlinks=follow_links) and (follow_links or not entry.is_junction())
                 is_file = not is_folder and entry.is_file()
-            except OSError:
+            except OSError as e:
+                if e.errno not in (errno.ELOOP, errno.EACCES, errno.EPERM):
+                    raise
                 continue  # a link into itself, or into a folder that cannot be entered
             if is_folder:
                 if skip is None or os.path.realpath(entry.path) != skip:
@@ -308,6 +309,7 @@ class Dataset(synalinks.datasets.Dataset):
 
         Names and content alone: not where the source is, when a file was written, or the order they are listed in.
         `digests` keeps each file's by its path, so datasets sharing a file read it once; `skip` is the run's state.
+        Raises OSError when a file or folder cannot be read: what the files hold is then unknown, not changed.
         """
         files = self._read_files(skip)
         if files is None:
@@ -316,10 +318,7 @@ class Dataset(synalinks.datasets.Dataset):
         for name in sorted(files):
             path = os.path.abspath(files[name])  # no `realpath`: a round trip per part of the path on a network disk
             if path not in digests:
-                try:
-                    digests[path] = file_digest(path)
-                except OSError as e:
-                    digests[path] = f"unreadable ({e.errno})"  # the cell that needs it fails on it; the others run
+                digests[path] = file_digest(path)
             parts.append([name, digests[path]])
         return hashlib.sha256(_json.dumps(parts).encode()).hexdigest()[:16]
 
