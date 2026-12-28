@@ -22,7 +22,7 @@ import pytest
 import synalinks
 
 from openarena.datasets import get, load_dataset_from_config
-from openarena.datasets.dataset import MEDIA_DIR, Dataset, _close_objects, _coerce_schema
+from openarena.datasets.dataset import MEDIA_DIR, Dataset, MediaError, _close_objects, _coerce_schema
 from openarena.datasets.folder_dataset import FolderDataset
 from openarena.datasets.huggingface_dataset import HuggingFaceDataset
 from openarena.datasets.local_dataset import LocalDataset
@@ -905,3 +905,122 @@ def test_a_link_that_leaves_the_folder_is_not_read_for_the_hash(tmp_path):
     before = of()
     outside.write_bytes(b"two")
     assert of() == before
+
+
+# -- a folder's media, checked before the first call -----------------------------
+
+
+def _photos(tmp_path, *images, **kwargs):
+    """A folder dataset with one row per name in `images` (`images/1.png` is there, `images/big.png` is over a lowered cap)."""
+    (tmp_path / "ds" / "images").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "ds" / "images" / "1.png").write_bytes(PNG)
+    (tmp_path / "ds" / "images" / "big.png").write_bytes(PNG + b"x" * 100)
+    (tmp_path / "secret.png").write_bytes(PNG)
+    for number, image in enumerate(images, 1):
+        (tmp_path / "ds" / f"{number}.json").write_text(json.dumps({"q": "What is shown?", "m": image}))
+    return FolderDataset(tmp_path / "ds", pattern="*.json", **{"input_template": WITH_MEDIA % "as_image", **kwargs})
+
+
+@pytest.mark.parametrize(
+    "image, says",
+    [
+        ("images/gone.png", "cannot be read"),
+        ("../secret.png", "outside the dataset's folder"),
+        ("images/big.png", "over the"),
+        ("images", "is not a file"),
+        (None, "no image or audio"),
+    ],
+)
+@pytest.mark.parametrize("hashed", [False, True])
+def test_a_folders_media_is_checked_before_a_row_is_sent_naming_the_row_and_the_file(tmp_path, monkeypatch, image, says, hashed):
+    monkeypatch.setattr("openarena.datasets.dataset.MAX_MEDIA_BYTES", len(PNG))
+    ds = _photos(tmp_path, "images/1.png", image)
+    if hashed:  # as a run does: the walk that hashed the folder listed its files
+        ds.files_hash({})
+    with pytest.raises(MediaError) as raised:
+        ds.check_media()
+    message = str(raised.value)
+    assert message.startswith("row 2 (2.json): ") and says in message, message
+    assert image is None or image.rsplit("/", 1)[-1] in message, message
+
+
+def test_the_media_check_refuses_a_link_that_leads_out_of_the_folder(tmp_path):
+    ds = _photos(tmp_path, "link.png")
+    try:
+        (tmp_path / "ds" / "link.png").symlink_to(tmp_path / "secret.png")
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+    with pytest.raises(MediaError, match=r"row 1 \(1.json\): 'link.png' is outside the dataset's folder"):
+        ds.check_media()
+
+
+def test_the_media_check_does_not_resolve_or_open_again_what_the_hashs_walk_listed(tmp_path, monkeypatch):
+    """One pass over the folder: on a network disk, resolving each file again cost more than hashing all of them."""
+    ds = _photos(tmp_path, "images/1.png", "images/1.png")
+    ds.files_hash({})
+    opened, real = [], os.open
+    monkeypatch.setattr(os, "open", lambda path, *args, **kwargs: opened.append(path) or real(path, *args, **kwargs))
+    ds.check_media()
+    assert opened == []
+    (tmp_path / "ds" / "images" / "1.png").unlink()  # gone since the walk: still refused, by its row
+    with pytest.raises(MediaError, match=r"row 1 \(1.json\): .*1.png cannot be read"):
+        ds.check_media()
+
+
+def test_a_listed_file_the_hash_could_not_read_is_still_refused_by_the_media_check(tmp_path):
+    ds = _photos(tmp_path, "images/1.png")
+    image = tmp_path / "ds" / "images" / "1.png"
+    image.chmod(0)
+    if os.access(image, os.R_OK):
+        pytest.skip("a file cannot be made unreadable here")
+    with pytest.raises(PermissionError):
+        ds.files_hash({})
+    with pytest.raises(MediaError, match=r"row 1 \(1.json\): .*1.png cannot be read"):
+        ds.check_media()
+
+
+def test_the_media_check_reads_no_bytes_and_stops_at_the_limit(tmp_path, monkeypatch):
+    opened = os.fdopen
+
+    def unread(fd, *args, **kwargs):
+        file = opened(fd, *args, **kwargs)
+        monkeypatch.setattr(file, "read", lambda *a: pytest.fail("the check read a media file"), raising=False)
+        return file
+
+    ds = _photos(tmp_path, "images/1.png", "images/1.png", "images/gone.png", limit=2, output_template='{"a": {{ q | tojson }}}')
+    monkeypatch.setattr(os, "fdopen", unread)
+    ds.check_media()
+
+
+def test_a_template_error_or_a_record_that_does_not_parse_is_left_to_the_run(tmp_path):
+    ds = _photos(tmp_path, "images/1.png", output_template='{"a": {{ missing_column | tojson }}}')
+    ds.check_media()
+    (tmp_path / "ds" / "2.json").write_text("{not json")
+    ds.check_media()
+
+
+def test_a_dataset_that_sends_no_media_is_not_walked_for_it(tmp_path, monkeypatch):
+    ds = _photos(tmp_path, "images/gone.png", input_template='{"q": {{ q | tojson }}}')
+    monkeypatch.setattr(ds, "_iter_rows", lambda: pytest.fail("rows were read"))
+    ds.check_media()
+
+
+def test_the_media_check_refuses_a_path_holding_a_nul_byte(tmp_path):
+    with pytest.raises(MediaError, match=r"row 1 \(1.json\): .*NUL byte"):
+        _photos(tmp_path, "images/\x00.png").check_media()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes here")
+def test_the_media_check_refuses_a_named_pipe_and_does_not_wait_on_it(tmp_path):
+    ds = _photos(tmp_path, "pipe.png")
+    os.mkfifo(tmp_path / "ds" / "pipe.png")
+    with pytest.raises(MediaError, match=r"'pipe.png' .* is not a file"):
+        ds.check_media()
+
+
+def test_the_media_check_names_a_record_in_a_subfolder_by_its_path(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "1.json").write_text('{"q": "What is shown?", "m": "gone.png"}')
+    ds = FolderDataset(tmp_path, pattern="*.json", recursive=True, input_template=WITH_MEDIA % "as_image")
+    with pytest.raises(MediaError, match=r"row 1 \(sub/1.json\): "):
+        ds.check_media()

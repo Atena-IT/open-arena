@@ -4,6 +4,7 @@ import ast
 import base64
 import errno
 import hashlib
+import itertools
 import json as _json
 import mimetypes
 import os
@@ -20,6 +21,9 @@ from synalinks.src.datasets.dataset import TOOLS_FIELD  # noqa: F401 — the req
 
 # Where a relative image or audio path in a row is read from: the folder of a dataset that has one (`FolderDataset`).
 MEDIA_DIR = "__media_dir__"
+# Set in a render that only checks a row's media files, none of which is read (`Dataset.check_media`): the paths a walk
+# of the dataset's folder has already listed as files inside it.
+CHECK_MEDIA = "__check_media__"
 # The first bytes of the image formats providers take, for an image that comes without a file name.
 _IMAGE_MAGIC = ((b"\x89PNG", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
 _URL = re.compile(r"(https?|data):")
@@ -81,6 +85,10 @@ def file_digest(path) -> str:
     return digest.hexdigest()
 
 
+class MediaError(ValueError):
+    """A row's image or audio that cannot be read into its message."""
+
+
 def _media(context, value) -> tuple[bytes | None, str]:
     """An image or audio value as `(bytes, file name)` when it holds the file, Hugging Face's undecoded
     `{bytes, path}`, or a local file of the dataset's folder, read here; else `(None, the URL)`.
@@ -92,33 +100,40 @@ def _media(context, value) -> tuple[bytes | None, str]:
             return bytes(value["bytes"]), value.get("path") or ""
         value = value.get("path") or value.get("src")
     if not isinstance(value, str) or not value:
-        raise ValueError(f"no image or audio in {value!r}")
+        raise MediaError(f"no image or audio in {value!r}")
     if _URL.match(value):
         return None, value
     folder = context.get(MEDIA_DIR)
     if not folder:
-        raise ValueError(f"{value!r} is a local file, and only a `folder` dataset has a folder to read one from; use a URL")
+        raise MediaError(f"{value!r} is a local file, and only a `folder` dataset has a folder to read one from; use a URL")
     if value.startswith("file:"):
         value = urllib.request.url2pathname(urllib.parse.urlparse(value).path)
+    if "\0" in value:
+        raise MediaError(f"{value!r} holds a NUL byte, so it names no file")
     path = os.path.abspath(os.path.join(folder, value))
+    checking = context.get(CHECK_MEDIA)
+    # Listed already, so a file and inside the folder: its size is all a check still asks, without resolving it again.
+    if checking is not None and path in checking and os.stat(path).st_size <= MAX_MEDIA_BYTES:
+        return b"", path
     # Resolved once: the path that is checked is the path that is read, so a link repointed in between changes nothing.
     real = os.path.realpath(path)
     if not Path(real).is_relative_to(os.path.realpath(folder)):
-        raise ValueError(f"{value!r} is outside the dataset's folder {folder}; an image or audio file is read only from inside it")
+        raise MediaError(f"{value!r} is outside the dataset's folder {folder}; an image or audio file is read only from inside it")
     # shortcut: O_NOFOLLOW (refuse a link at the last part of the path) is not on Windows, where only the single resolution guards.
-    fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    # O_NONBLOCK: opening a named pipe waits for a writer otherwise, before it can be refused as no file.
+    fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
-            raise ValueError(f"{value!r} ({path}) is not a file")
+            raise MediaError(f"{value!r} ({path}) is not a file")
     except BaseException:
         os.close(fd)
         raise
     with os.fdopen(fd, "rb") as file:
         size = info.st_size
-        raw = file.read(MAX_MEDIA_BYTES + 1) if size <= MAX_MEDIA_BYTES else b""
+        raw = file.read(MAX_MEDIA_BYTES + 1) if size <= MAX_MEDIA_BYTES and checking is None else b""
     if size > MAX_MEDIA_BYTES or len(raw) > MAX_MEDIA_BYTES:
-        raise ValueError(f"{value!r} ({path}) is {max(size, len(raw)):,} bytes, over the {MAX_MEDIA_BYTES:,}-byte limit for an image or audio file read into a message; use a smaller file")
+        raise MediaError(f"{value!r} ({path}) is {max(size, len(raw)):,} bytes, over the {MAX_MEDIA_BYTES:,}-byte limit for an image or audio file read into a message; use a smaller file")
     return raw, path
 
 
@@ -178,8 +193,15 @@ class RowTemplate:
         self.template = JINJA.from_string(source)
 
     def render(self, **row) -> str:
+        return self._render(row, checking=None)
+
+    def check_media(self, row: dict, listed: frozenset = frozenset()) -> None:
+        """Render `row` to check the files its media filters name, reading none of them; `listed` as `CHECK_MEDIA` says."""
+        self._render(row, checking=listed)
+
+    def _render(self, row: dict, checking: frozenset | None) -> str:
         # The media folder is the dataset's, never a column's: a row must not be able to move or switch off the check.
-        return self.template.render({"row": row, **row, MEDIA_DIR: self.template.globals.get(MEDIA_DIR)})
+        return self.template.render({"row": row, **row, MEDIA_DIR: self.template.globals.get(MEDIA_DIR), CHECK_MEDIA: checking})
 
 
 class ToolsTemplate(RowTemplate):
@@ -318,15 +340,50 @@ class Dataset(synalinks.datasets.Dataset):
         for name in sorted(files):
             path = os.path.abspath(files[name])  # no `realpath`: a round trip per part of the path on a network disk
             if path not in digests:
-                digests[path] = file_digest(path)
+                try:
+                    digests[path] = file_digest(path)
+                except OSError:
+                    self._listed = frozenset()  # listed is not readable: `check_media` opens each again, to say which is not
+                    raise
             parts.append([name, digests[path]])
         return hashlib.sha256(_json.dumps(parts).encode()).hexdigest()[:16]
 
+    _media_folder = None
+    _listed: frozenset = frozenset()  # the files inside that folder, when `files_hash` has walked and read them
+
     def _media_dir(self, folder) -> None:
         """Read a relative image or audio path in a row (`images/1.png`) from `folder`, the dataset's own."""
+        self._media_folder = str(folder)
         for template in (self._input_tmpl, self._output_tmpl, self._tools_tmpl):
             if template is not None:
                 template.template.globals[MEDIA_DIR] = str(folder)
+
+    def check_media(self) -> None:
+        """Check, before a row is sent, every image and audio file the rows name: it is there, inside the dataset's
+        folder, under the cap. `MediaError` names the first bad row and its file. No media file is read.
+
+        A row is checked by rendering the templates that make media parts, so only a dataset with a folder and such a
+        template is walked. What else is wrong with a row, or with the source, is left to the run to say.
+        """
+        compiled = ((self._input_tmpl, self.input_template), (self._output_tmpl, self.output_template), (self._tools_tmpl, self.tools_template))
+        templates = [t for t, source in compiled if t is not None and re.search("as_(image|audio)", source)]
+        if not self._media_folder or not templates:
+            return
+        try:
+            for number, row in enumerate(itertools.islice(self._iter_rows(), self.limit), 1):
+                for template in templates:
+                    try:
+                        template.check_media(row, self._listed)
+                    except (MediaError, OSError) as e:
+                        why = f"{e.filename} cannot be read: {e.strerror}" if isinstance(e, OSError) else str(e)
+                        name = row.get("_path")
+                        raise MediaError(f"row {number}{f' ({name})' if name else ''}: {why}") from None
+                    except Exception:  # noqa: BLE001 - a row no template can render fails in the run, which says why
+                        pass
+        except MediaError:
+            raise
+        except Exception:  # noqa: BLE001 - so does a source that cannot be read to its end
+            return
 
 
 def _coerce_schema(schema):

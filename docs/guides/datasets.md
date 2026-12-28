@@ -312,8 +312,11 @@ that names a local path or a `file:` URL is refused, even inside the folder.
 
 What to know about a file that is sent inline:
 
-- A file that is missing, outside the folder or over the limit fails the cell
-  at the row where it is met, not only that row; the other cells go on.
+- Before a cell's first model call, every file its rows name (up to `limit`) is
+  checked: one that is missing, outside the folder or over the limit fails the
+  cell with nothing sent, naming the row and the file; the other cells go on.
+  `openarena check` says the same when it can read the folder. A URL is not
+  checked.
 - The files of one batch are in memory together, as base64. A `folder`
   dataset's batch is 1 unless you set a `batch_size`, and a Harbor cell renders
   every row in one batch: keep `batch_size` low when the files are large.

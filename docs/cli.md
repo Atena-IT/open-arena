@@ -243,6 +243,8 @@ folder, any other `.yaml` or `.yml` file is reported too, since nothing reads it
 run refuses a config `check` rejects, and `check` is fast, offline and free.
 It reads files only. It does not call a model, download a dataset or start a
 sandbox, so a wrong dataset path or a missing key still shows up at run time.
+Of your data it reads a `folder` dataset's records, to check the images and
+audio they name.
 It does look each `${NAME}` up in your shell and the workspace's `.env`, and
 warns (without failing) about one set in neither.
 
