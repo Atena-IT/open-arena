@@ -1001,10 +1001,11 @@ def test_a_sampled_metric_written_with_k_builds_and_scores_with_it(tmp_path, mon
 def test_each_plain_metrics_alias_names_its_own_column(tmp_path, monkeypatch):
     """Two `pass_at_k` with different `k` are told apart by `alias`, which left the column empty."""
     _fake_model(monkeypatch, [])
-    metrics = [{"class": "pass_at_k", "alias": "at_1"}, {"class": "pass_at_k", "k": 2, "alias": "at_2"}, {"class": "accuracy", "alias": "words"}]
+    metrics = [{"class": "pass_at_k", "alias": "at_1"}, {"class": "pass_at_k", "k": 2, "alias": "at_2"}, {"class": "accuracy", "alias": "words"}, {"class": "total_tokens", "alias": "tok"}]
     cells = _cells(asyncio.run(run_sweep(str(_config(tmp_path, metrics=metrics)), state_dir=tmp_path / "state")))
     assert [cells[("right", name)][0] for name in ("at_1", "at_2", "words")] == [1.0, 1.0, 1.0]
     assert [cells[("wrong", name)][0] for name in ("at_1", "at_2", "words")] == [0.0, 0.0, 0.0]
+    assert cells[("right", "tok")][0] is not None
 
 
 def test_a_sampled_metric_given_its_reward_as_the_framework_saves_it_still_takes_it():
