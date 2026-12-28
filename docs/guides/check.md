@@ -115,7 +115,8 @@ Warnings never fail the command. To fail CI on warnings too, use the
 
 A registry is read only from the file named after it: `models.yaml`,
 `rewards.yaml`, `datasets.yaml`, `mcp_servers.yaml`, `a2a_agents.yaml`,
-`environments.yaml`, `evaluations.yaml`, `leaderboards.yaml`. That file holds
+`agent_servers.yaml`, `environments.yaml`, `evaluations.yaml`,
+`leaderboards.yaml`. That file holds
 one top-level key, the registry's own. See [The workspace](../workspace.md)
 for the layout.
 
@@ -256,6 +257,7 @@ an error**, not something silently ignored. That is what catches typos.
 | `datasets` | `type` is a known provider. `config:` has every setting the provider requires and nothing it does not take (unless the provider accepts any setting); that includes `braintrust`'s `project` (or `project_id`) and `dataset_name`, and `mlflow`'s `name` (or `dataset_id`), which it refuses to load without. `config.input_template` is set and not blank. `config:` holds no top-level key (`reward`, `metrics`, a kind block). Only one of `generator`, `agent`, `a2a`, `embedding`, `tools`, `harbor`. `a2a: {}` takes no settings. `tools:` lists at least one `tool_schemas` entry, unless `config.tools_template` renders each row's, each in the request's shape `{type: function, function: {name, ...}}`; a `tools_template` needs a `tools:` block. `agent:` names at least one MCP server and does not set `language_model` or `tools`. A `harbor_tasks` dataset has `harbor:`, and no `harbor.environment`, `harbor.answer_file` or `harbor.instructions` (a task folder is run and scored as written); a `harbor:` dataset over rows has `harbor.environment`. `harbor.agent` is a known Harbor agent, `acp:<id>[@version]` or `module.path:ClassName`; a class's module is in `OPENARENA_HARBOR_AGENT_MODULES`; `agent_version` is a version and not set beside an `acp:` agent; `agent_env` names are environment variable names, none that holds a secret or redirects the model, and no value is a `${NAME}`. See [Datasets](datasets.md). |
 | `mcp_servers` | `transport` is known. A `stdio` server has `command`; any other transport has a `url` starting `http://`, `https://`, `ws://` or `wss://`. No field the transport does not read (`url` on a stdio server, `command` on an `sse` one). No whitespace in `env` or `headers` keys. See [MCP tools](mcp-tools.md). |
 | `a2a_agents` | `url` is set and starts `http://` or `https://`. Header values are text. `timeout_sec` is above 0. See [A2A agents](a2a-agents.md). |
+| `agent_servers` | `url` is set and starts `http://` or `https://`. `assistant_id` is set. Header values are text. `timeout_sec` is above 0. A key of `models:` that `models.yaml` does not have is a warning. See [Agent servers](agent-servers.md). |
 | `environments` | Exactly one of `docker_image` and `dockerfile`. `network_mode: allowlist` needs `allowed_hosts`, and `allowed_hosts` needs `allowlist`. No whitespace in `env` keys. See [Environments](environments.md). |
 | `evaluations` | Types and bounds, e.g. `batch_size` is 1 or more. A dataset or a model is listed once: a repeat is refused (``'gsm8k' is listed twice in `datasets:` ``), since the sweep would run its cells twice. See [Evaluations](evaluations.md). |
 | `leaderboards` | `title` is set. Each share is 0 or more, and at least one is above 0 when `shares:` is set. Group and dataset weights are 0 or more. See [Leaderboards](leaderboards.md). |
@@ -279,6 +281,7 @@ the registry beside the file:
 | `rewards` | `config.language_model` and the other model arguments | `models`, of the right type |
 | `environments` | `mcp_servers[i]` | `mcp_servers` |
 | `evaluations` | `datasets[i]` | `datasets` |
+| `evaluations` | `agent_servers[i]` | `agent_servers` |
 | `evaluations` | `language_models[i]` | `models`; `a2a_agents` when every dataset it selects is an `a2a` dataset |
 | `evaluations` | `default_language_model`, `default_embedding_model`, models named in `metrics[i]` | `models`, of the right type |
 | `leaderboards` | `datasets[i]`, `models[i]` | `datasets`, `models` (a warning, not an error) |

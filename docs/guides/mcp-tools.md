@@ -33,6 +33,7 @@ Four ways to evaluate something that acts. Pick by what you are testing.
 | models choosing and using live tools, in a loop the arena runs | `agent:` + MCP servers (this page) | the arena's tool loop, the real servers | models |
 | which function a model would call, with which arguments, without running anything | [`tools:`](datasets.md#tool-calls) | one call with the declared tools (the dataset's, or each row's own), nothing executed, `tool_calls_accuracy` | models |
 | an agent you built and deploy yourself, as a black box | [A2A agents](a2a-agents.md) | your service, its own loop and tools | agents |
+| models inside an agent somebody else runs, unchanged | [Agent servers](agent-servers.md) | the agent's server, its own loop and tools | models |
 | a model working in a sandbox: a terminal, files, packages | [Environments](environments.md), [Harbor tasks](harbor-tasks.md) | a Harbor agent in a container (MCP servers optional) | models |
 
 - **`agent:` versus `tools:`.** `tools:` grades the decision only: the gold

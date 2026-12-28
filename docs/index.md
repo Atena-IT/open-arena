@@ -146,7 +146,7 @@ is, so your first run tests your machine, not your YAML:
 
 | What | What it is for |
 |---|---|
-| `configs/` | The registries, one YAML file each: `models`, `rewards`, `datasets`, `mcp_servers`, `a2a_agents`, `environments`, `evaluations`, `leaderboards`. Every file explains its own fields in comments. |
+| `configs/` | The registries, one YAML file each: `models`, `rewards`, `datasets`, `mcp_servers`, `a2a_agents`, `agent_servers`, `environments`, `evaluations`, `leaderboards`. Every file explains its own fields in comments. |
 | `tasks/hello-world/` | A Harbor task folder, for evaluating agents in a sandbox (not used on this page). |
 | `environments/python/` | The build context of the `python` sandbox environment (not used on this page). |
 | `.env.template` | Every key and endpoint a run can read, commented out, each with a line on when you need it. |
@@ -607,6 +607,7 @@ more entries in the same files.
 | Score free text, with a judge or rubrics | [Rewards](guides/rewards.md) |
 | Evaluate a model that calls tools | [MCP tools](guides/mcp-tools.md) |
 | Compare remote agents | [A2A agents](guides/a2a-agents.md) |
+| Compare models inside an agent somebody else runs | [Agent servers](guides/agent-servers.md) |
 | Evaluate agents on tasks in a sandbox (the workspace's `harbor` evaluation; needs `OPENAI_API_KEY`, and Docker or `E2B_API_KEY`) | [Harbor tasks](guides/harbor-tasks.md), [Environments](guides/environments.md) |
 | Rank by quality, cost and latency together | [Leaderboards](guides/leaderboards.md) |
 | Let a coding agent do the editing | [With a coding agent](coding-agents.md) |

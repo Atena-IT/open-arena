@@ -53,6 +53,7 @@ keep it short.
 |---|---|---|---|
 | `language_models` | yes | | The models to compare, by their key in `models.yaml`. At least one. For an A2A dataset, keys of `a2a_agents.yaml` instead. |
 | `datasets` | yes | | The datasets to run them on, by key. At least one. Each must have a `reward:`. |
+| `agent_servers` | no | none | Agents that answer the datasets, by their key in `agent_servers.yaml`: each model is compared inside each of them ([Agent servers](agent-servers.md)). |
 | `batch_size` | no | each dataset's own, else 1 | Rows sent at once, for every dataset of this sweep. 1 to 1024. |
 | `metrics` | no | none | Columns added beside `reward` on every dataset. |
 | `seed` | no | none | Seeds the engine's own random number generators before anything is built. |

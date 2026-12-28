@@ -182,7 +182,7 @@ It writes:
 ```
 DEST/
   configs/          one registry per file: models, rewards, datasets, mcp_servers,
-                    a2a_agents, environments, evaluations, leaderboards
+                    a2a_agents, agent_servers, environments, evaluations, leaderboards
   tasks/            Harbor task folders (task.toml, instruction.md, environment/,
                     tests/test.sh, solution/solve.sh)
   environments/     an environment's build context
@@ -265,6 +265,7 @@ openarena rewards list        [--configs DIR | --remote [--workspace NAME]] [--j
 openarena datasets list       [--configs DIR | --remote [--workspace NAME]] [--json FILE]
 openarena mcp-servers list    [--configs DIR | --remote [--workspace NAME]] [--json FILE]
 openarena a2a-agents list     [--configs DIR | --remote [--workspace NAME]] [--json FILE]
+openarena agent-servers list  [--configs DIR] [--json FILE]
 openarena environments list   [--configs DIR | --remote [--workspace NAME]] [--json FILE]
 openarena evaluations list    [--configs DIR | --remote [--workspace NAME]] [--json FILE]
 openarena leaderboards list   [--configs DIR | --remote [--workspace NAME]] [--json FILE]
@@ -273,7 +274,8 @@ openarena leaderboards list   [--configs DIR | --remote [--workspace NAME]] [--j
 Each prints one registry of the configs folder as a table, a row per entry.
 They read the YAML as it is, without validating it: run `openarena check` for
 that. A registry with no file prints an empty table. With `--remote` they list the platform's workspace instead
-([What the platform holds](#what-the-platform-holds)).
+([What the platform holds](#what-the-platform-holds)); the platform holds no agent servers, so
+`agent-servers list --remote` is a usage error.
 
 | option | type | default | effect |
 |---|---|---|---|
@@ -289,6 +291,7 @@ that. A registry with no file prints an empty table. With `--remote` they list t
 | `openarena datasets list` | `type`, `reward`, `description` | [Datasets](guides/datasets.md) |
 | `openarena mcp-servers list` | `transport`, `command`, `url` | [MCP tools](guides/mcp-tools.md) |
 | `openarena a2a-agents list` | `url`, `description` | [A2A agents](guides/a2a-agents.md) |
+| `openarena agent-servers list` | `url`, `assistant_id`, `description` | [Agent servers](guides/agent-servers.md) |
 | `openarena environments list` | `docker_image`, `cpus`, `memory_mb`, `network_mode` | [Environments](guides/environments.md) |
 | `openarena evaluations list` | `language_models`, `datasets`, `description` | [Running evaluations](guides/evaluations.md) |
 | `openarena leaderboards list` | `title`, `datasets`, `models`, `description`; an empty scope shows as `all`, a tag scope as `tagged ...` | [Leaderboards](guides/leaderboards.md) |

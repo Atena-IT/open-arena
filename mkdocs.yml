@@ -89,6 +89,7 @@ nav:
       - Datasets: guides/datasets.md
       - MCP tools: guides/mcp-tools.md
       - A2A agents: guides/a2a-agents.md
+      - Agent servers: guides/agent-servers.md
       - Environments: guides/environments.md
       - Harbor tasks: guides/harbor-tasks.md
       - Running evaluations: guides/evaluations.md

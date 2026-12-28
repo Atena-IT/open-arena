@@ -38,6 +38,7 @@ openarena check drafts/datasets.yaml --configs configs   # a file elsewhere, ref
 
 A registry is read **only** from the file named after it: `models.yaml`,
 `rewards.yaml`, `datasets.yaml`, `mcp_servers.yaml`, `a2a_agents.yaml`,
+`agent_servers.yaml`,
 `environments.yaml`, `evaluations.yaml`, `leaderboards.yaml`, each holding one
 top-level key, its own. Any other `.yaml`/`.yml` in the folder is an error,
 even with the right top-level key, and a run never reads it:

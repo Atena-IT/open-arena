@@ -26,6 +26,7 @@ under `configs/`, each a mapping of names to entries.
 | [datasets](guides/datasets.md) | where the rows come from, how each row becomes a question and an expected answer, what answers it, and the reward that scores it | a reward, MCP servers, an environment | evaluations, leaderboards |
 | [mcp_servers](guides/mcp-tools.md) | a tool server, reached over `stdio`, `streamable_http`, `sse` or `websocket` | nothing | datasets with an `agent:` block, environments |
 | [a2a_agents](guides/a2a-agents.md) | a remote agent reached over A2A: a URL, headers, a timeout | nothing | evaluations over `a2a` datasets |
+| [agent_servers](guides/agent-servers.md) | an agent behind the Agent Server API: a URL, an assistant, how it takes a model | nothing | evaluations, under `agent_servers` |
 | [environments](guides/environments.md) | a sandbox: a Docker image or a Dockerfile, resources, network | MCP servers | datasets with a `harbor:` block |
 | [evaluations](guides/evaluations.md) | a sweep: the models (or agents) × the datasets to run | models or A2A agents, datasets | `openarena evaluations run` |
 | [leaderboards](guides/leaderboards.md) | a way to rank finished runs: a scope and each metric's share of the score | datasets, models | `openarena leaderboards run` |
@@ -40,6 +41,7 @@ its sandbox and its own tests, read by a dataset of `type: harbor_tasks`.
 flowchart LR
   E[evaluation] -->|language_models| M[models]
   E -->|"language_models (a2a sweep)"| A[a2a_agents]
+  E -->|agent_servers| G[agent_servers]
   E -->|datasets| D[datasets]
   D -->|reward| R[rewards]
   R -->|config.language_model| M
