@@ -732,3 +732,21 @@ def test_the_rename_suggested_for_a_key_that_is_not_text_is_quoted():
         (problem,) = check_registry("models", {key: {"model": "a/b"}}).errors
         assert f"e.g. `{quoted}:`" in problem.fix
         assert yaml.safe_load(f"{quoted}: x") == {quoted.strip('"'): "x"}
+
+
+@pytest.mark.parametrize("name", ["pass_at_k", "pass_hat_k", "gap_k", "PassAtK"])
+def test_a_sampled_metrics_k_is_a_whole_number_of_at_least_one(name):
+    from openarena.config import check_registry
+
+    dataset = {"type": "local", "config": {"path": "x"}, "generator": {}, "reward": "r"}
+    for section, entry in (("datasets", dataset), ("evaluations", {"language_models": ["m"], "datasets": ["qa"]})):
+        where = f"{section}.d.metrics"
+
+        def report(k):
+            return check_registry(section, {"d": {**entry, "metrics": [{"class": name, "k": k}]}}, registries=_REGISTRIES)
+
+        assert where not in [p.where for p in report(2).errors]
+        for k in (0, -1, 1.5, "two", True, None):
+            wrong = report(k)
+            assert _message(wrong, where) == f"`k` of `{name}` must be a whole number, 1 or more, not {k!r}", k
+            assert _fix(wrong, where) == "write `k:` as a whole number, 1 or more, e.g. `k: 2`"
