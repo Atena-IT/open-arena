@@ -253,6 +253,7 @@ class AgentServerAgent(Module):
         # What the last row the agent did not answer said: the sweep says it when no row got an answer.
         self.last_failure: str | None = None
         self._said: set[str] = set()
+        self._refusal = ""  # what the server answered when it had no schema to give
         self.built = True
 
     @property
@@ -288,7 +289,8 @@ class AgentServerAgent(Module):
             why = f"the reply is not an Agent Server's, check the entry's `url` ({type(e).__name__}: {e})"
             raise AgentServerUnavailable(self._mask(f"Agent server {self.url}: {why}")[:600]) from None
         if not fields:
-            self._warn(f"no context schema for assistant {self.assistant_id!r}, so whether it takes a model is not checked")
+            why = f"no context schema for assistant {self.assistant_id!r}, so whether it takes a model is not checked"
+            self._warn(why + self._refusal)
             return
         where = self._mask(f"Agent server {self.url}: the assistant {self.assistant_id!r}")
         if self.model_field not in fields:
@@ -317,6 +319,7 @@ class AgentServerAgent(Module):
     def _reply(self, response: httpx.Response):
         """The JSON of a reply; None from a server without that endpoint, or without that assistant."""
         if response.status_code in (404, 405, 422):
+            self._refusal = f" (HTTP {response.status_code}: {self._mask(response.text)[:200]})"
             return None
         if response.is_error:
             said = self._mask(response.text)[:500]  # masked before the cut: a key at it is not left half shown

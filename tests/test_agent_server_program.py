@@ -374,6 +374,13 @@ def test_a_reply_that_is_no_agent_servers_fails_the_cell_not_the_run(monkeypatch
         _build()
 
 
+def test_a_graph_the_server_does_not_have_is_said_in_its_words(monkeypatch):
+    said = {"detail": "Graph 'agent' not found. Expected it to be one of ['boss']."}
+    _serve(monkeypatch, lambda request: httpx.Response(404, json=said))
+    with pytest.warns(UserWarning, match=r"no context schema.*HTTP 404.*Graph 'agent' not found"):
+        _build()
+
+
 def test_the_datasets_generator_block_shapes_the_program(monkeypatch):
     _serve(monkeypatch, _Server(*ANSWERED, context_schema=_schema(model={})))
     with pytest.warns(UserWarning, match="temperature"):
