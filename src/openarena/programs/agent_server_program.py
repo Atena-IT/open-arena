@@ -180,12 +180,13 @@ class _Run:
         merged = {**self.chunks, **self.snapshots}.values()
         return sum(t[0] for t in merged), sum(t[1] for t in merged)
 
-    def answer(self) -> tuple[Any, list[dict]]:
+    def answer(self, mask) -> tuple[Any, list[dict]]:
         """The `structured_response`, else the last AI message's text, and the messages; raises for a run with no answer."""
         if failed := self.error or self.state.get("__error__"):
             raise ValueError(f"{failed.get('error')}: {failed.get('message')}")
         if self.interrupt:
-            raise ValueError(f"the agent stopped to ask a human (interrupt): {json.dumps(self.interrupt)[:200]}")
+            # Masked before the cut: a header value at it is not left half shown.
+            raise ValueError(f"the agent stopped to ask a human (interrupt): {mask(json.dumps(self.interrupt))[:200]}")
         if not self.ended:
             raise ValueError("the stream ended before the run did")
         if self.status not in (None, "success"):
@@ -354,7 +355,7 @@ class AgentServerAgent(Module):
                         run.read(event, data)
         finally:
             self._book(run, time.monotonic() - started)
-        return run.answer()
+        return run.answer(self._mask)
 
     def _book(self, run: _Run, elapsed: float) -> None:
         prompt, completion = run.tokens()

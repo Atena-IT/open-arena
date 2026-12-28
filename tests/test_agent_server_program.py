@@ -19,6 +19,7 @@ import synalinks
 from synalinks.src.backend import JsonDataModel
 
 import openarena.programs.agent_server_program as module
+from openarena.evaluate import _NoAnswerGuard, keras_tuner
 from openarena.programs.agent_server_program import AgentServerAgent, AgentServerUnavailable, build_agent_server, same_model
 from openarena.rewards import get
 
@@ -408,6 +409,27 @@ def test_the_runs_usage_is_what_the_cells_cost_and_token_metrics_read(monkeypatc
     logs = asyncio.run(program.evaluate(x=x, y=y, batch_size=2, return_dict=True, verbose=0))
     assert (logs["reward"], logs["input_tokens"], logs["output_tokens"]) == (1.0, 20, 10)
     assert logs["cost"] == pytest.approx(20e-6 + 20e-6)
+
+
+def test_no_header_value_is_left_half_shown_by_a_cut(monkeypatch):
+    # The interrupt's payload is cut at 200 characters: here that falls inside the token.
+    interrupt = [{"value": "x" * 184 + "tok-abcdef-123456"}]
+    _serve(monkeypatch, _Server(_values(_human("q"), __interrupt__=interrupt), _end()))
+    agent = _agent(headers={"Authorization": "Bearer tok-abcdef-123456"})
+    with pytest.warns(UserWarning, match="interrupt") as caught:
+        _answer(agent)
+    assert "tok-" not in agent.last_failure and "tok-" not in str(caught[0].message)
+
+
+def test_a_cell_whose_rows_all_fail_is_failed_by_the_sweeps_guard(monkeypatch):
+    # The program holds a ledger model the sweep's guard did not meet with an A2A agent: its rows must still count.
+    server = _Server(("error", {"error": "ValueError", "message": "unknown model"}), context_schema=_schema(model={"type": "string"}))
+    _serve(monkeypatch, server)
+    program = _build()
+    x = np.array([JsonDataModel(json=ROW, schema=Q_SCHEMA)] * 2, dtype=object)
+    y = np.array([JsonDataModel(json={"answer": "391"}, schema=A_SCHEMA)] * 2, dtype=object)
+    with pytest.warns(UserWarning, match="unknown model"), pytest.raises(keras_tuner.errors.FailedTrialError, match="no row got an answer"):
+        asyncio.run(program.evaluate(x=x, y=y, batch_size=2, verbose=0, callbacks=[_NoAnswerGuard(program)]))
 
 
 def test_closing_the_program_closes_the_client(monkeypatch):
