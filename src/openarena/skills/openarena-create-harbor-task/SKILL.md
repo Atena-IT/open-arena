@@ -230,6 +230,5 @@ not retried: it scores 0 (a cell where no trial answered fails).
    `openarena check configs`.
 4. Run one task with one model (`openarena evaluations run <evaluation>`;
    see openarena-run-evaluation), read the trial, then scale up. After
-   editing a task, rerun without the cache
-   (`openarena evaluations run <evaluation> --no-cache`): finished cells
-   are otherwise reused.
+   editing a task, run the same command again: the finished cells that ran
+   it notice the change and run again.

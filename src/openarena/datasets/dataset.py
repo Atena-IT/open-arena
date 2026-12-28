@@ -2,6 +2,7 @@
 
 import ast
 import base64
+import hashlib
 import json as _json
 import mimetypes
 import os
@@ -25,6 +26,36 @@ _URL = re.compile(r"(https?|data):")
 # a batch: 20 MB is what OpenAI takes for an image and Gemini for a whole inline request; Anthropic's image limit is lower,
 # and its provider says so. A URL is not read here, and the framework downloads one whole, with no limit.
 MAX_MEDIA_BYTES = 20 * 1024 * 1024
+# What tools, file browsers and runs leave in a folder: none of it is a dataset's own.
+_LEFT_BEHIND = {".git", ".open-arena", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".DS_Store", "Thumbs.db"}
+
+
+def walk_files(folder, *, skip=None, follow_links=False):
+    """Every file under `folder`, less what is `_LEFT_BEHIND` and the folder `skip` (a run's state, when inside it)."""
+    skip = None if skip is None else os.path.realpath(skip)
+    for root, folders, names in os.walk(folder, followlinks=follow_links):
+        folders[:] = [f for f in folders if f not in _LEFT_BEHIND and os.path.realpath(os.path.join(root, f)) != skip]
+        for name in names:
+            if name not in _LEFT_BEHIND and os.path.isfile(path := os.path.join(root, name)):
+                yield Path(path)
+
+
+def file_digest(path) -> str:
+    """SHA-256 of a file's content, a text file's CRLF read as LF: a checkout with other line endings is the same file.
+    Text is what git takes for it, no NUL byte in the first 8000."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        chunk = file.read(1 << 20)
+        text, held = b"\0" not in chunk[:8000], b""
+        while chunk:
+            if text:
+                chunk = held + chunk
+                held = b"\r" if chunk.endswith(b"\r") else b""  # its line feed may open the next read
+                chunk = chunk[: len(chunk) - len(held)].replace(b"\r\n", b"\n")
+            digest.update(chunk)
+            chunk = file.read(1 << 20)
+        digest.update(held)
+    return digest.hexdigest()
 
 
 def _media(context, value) -> tuple[bytes | None, str]:
@@ -245,6 +276,27 @@ class Dataset(synalinks.datasets.Dataset):
         )
         self.input_template, self.output_template, self.tools_template = input_template, output_template, tools_template
         self._input_tmpl, self._output_tmpl, self._tools_tmpl = compiled
+
+    def _read_files(self, skip) -> dict[str, Path] | None:
+        """The local files this dataset reads, by their name inside its source; None for one that reads none."""
+        return None
+
+    def files_hash(self, digests: dict, skip=None) -> str | None:
+        """A hash of the content of the local files this dataset reads, for the cells cached under it (ABC-361).
+
+        Names and content alone: not where the source is, when a file was written, or the order they are listed in.
+        `digests` keeps each file's by its real path, so datasets sharing a file read it once; `skip` is the run's state.
+        """
+        files = self._read_files(skip)
+        if files is None:
+            return None
+        parts = []
+        for name in sorted(files):
+            real = os.path.realpath(files[name])
+            if real not in digests:
+                digests[real] = file_digest(real)
+            parts.append([name, digests[real]])
+        return hashlib.sha256(_json.dumps(parts).encode()).hexdigest()[:16]
 
     def _media_dir(self, folder) -> None:
         """Read a relative image or audio path in a row (`images/1.png`) from `folder`, the dataset's own."""
