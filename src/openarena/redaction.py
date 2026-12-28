@@ -24,7 +24,7 @@ from openarena import masking
 _INPUT_VALUE = re.compile(r", input_value=.*?(?=, input_type=)")
 # A file inlined in an error's or a log's text: a `data:` URI, or a run of base64 longer than anything to be read.
 _DATA_URI = re.compile(r"data:([\w.+-]+/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})")
-_BASE64 = re.compile(r"[A-Za-z0-9+/]{512,}={0,2}")
+_BASE64 = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{512,}={0,2}")  # from a run's start: not at each of its characters
 _WITHHELD = "(a log message that could not be masked was withheld)"
 
 
@@ -116,10 +116,11 @@ def _mask_spans() -> None:
             return shown
 
     def masked_attribute(span, key, value):
-        set_attribute(span, key, masked(value, clean_error if "exception" in key or "error" in key else clean))
+        said_by_error = "exception" in str(key) or "error" in str(key)  # MLflow warns of a key that is no text
+        set_attribute(span, key, masked(value, clean_error if said_by_error else clean))
 
     def masked_event(span, event):
-        attributes = {key: masked(value, clean_error) for key, value in event.attributes.items()}
+        attributes = {key: masked(value, clean_error) for key, value in (event.attributes or {}).items()}
         add_event(span, SpanEvent(event.name, event.timestamp, attributes))
 
     def masked_status(span, status):

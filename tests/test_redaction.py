@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import warnings
 from types import SimpleNamespace
 
@@ -138,6 +139,27 @@ def test_two_runs_at_once_each_mask_their_own_key(monkeypatch, caplog):
         for thread in threads:
             thread.join(30)
     assert sorted(r.getMessage() for r in caplog.records) == ["org-a refused ***", "org-b refused ***"]
+
+
+def test_long_text_without_spaces_is_masked_at_once():
+    # A pattern that retries at every dot or hyphen is quadratic: 100 KB of them held the process for half a minute.
+    started = time.perf_counter()
+    for text in ("a." * 50_000, "a-" * 50_000, ("A" * 500 + " ") * 4000):
+        assert warnings.formatwarning(text, UserWarning, "f.py", 1, "") == f"f.py:1: UserWarning: {text}\n"
+    assert time.perf_counter() - started < 5
+
+
+def test_a_url_password_is_masked_whatever_runs_into_its_scheme():
+    for url in ("postgres://u:pw@h", "1.postgres://u:pw@h", "-a.b+postgres://u:pw@h", "x_postgres://u:pw@h"):
+        said = warnings.formatwarning(f"cannot reach {url}", UserWarning, "f.py", 1, "")
+        assert said.endswith(url.replace(":pw@", ":***@") + "\n")
+
+
+def test_a_secret_named_for_an_authorization_header_is_masked(monkeypatch, caplog):
+    monkeypatch.setenv("TOOLS_AUTHORIZATION", "Bearer FAKE-0000000001")
+    with caplog.at_level(logging.WARNING):
+        logging.getLogger("x").warning("refused Bearer FAKE-0000000001")
+    assert caplog.records[0].getMessage() == "refused ***"
 
 
 # -- the cells read off the tuners ---------------------------------------------------
@@ -348,10 +370,12 @@ def test_whatever_a_span_holds_is_masked(tmp_path, monkeypatch, key):
     )
     span.record_exception(error)
     held += json.dumps([span.status.description, [dict(e.attributes) for e in span.events]])
+    span.set_attribute(1, "a key that is no text")  # MLflow warns and goes on: so does this
+    span.add_event(SpanEvent("bare", attributes=None))
     span.end()
     assert key not in held
     assert "the tool said: ***" in held and '"answer": "4"' in held
-    [event, _] = span.events
+    [event, *_] = span.events
     assert event.attributes["exception.type"] == "RuntimeError" and "Invalid API key: ***" in event.attributes["exception.stacktrace"]
 
     with mlflow.start_run(experiment_id=experiment) as run:

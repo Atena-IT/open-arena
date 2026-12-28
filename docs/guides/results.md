@@ -498,8 +498,10 @@ error. In the spans and run params of MLflow, in every log line and Python
 warning, and in an error `openarena evaluations run` prints, the value of a
 variable whose name says secret (`*_API_KEY`, `*_TOKEN`, `*_PASSWORD`, ...)
 and the password of any URL read `***`. A key written straight into a file is
-not one of them, so keep it in a variable. A `trial.json` keeps the raw
-traceback on disk, and Python code calling `run_sweep` gets the raw exception.
+not one of them, so keep it in a variable. The text of an error or a log line
+also drops the value a validation error quotes and reduces an inlined file to
+its kind and size. A `trial.json` keeps the raw traceback on disk, and Python
+code calling `run_sweep` gets the raw exception.
 
 Tracing never decides whether a cell runs:
 
