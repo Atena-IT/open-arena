@@ -45,6 +45,7 @@ class Platform:
         self.store = {
             PATHS[s]: {n: {**e, **EXTRAS} for n, e in seed.get(s, {}).items()}
             for s in SECTIONS
+            if s in PATHS  # a registry the platform holds
         }
         self.seen = []  # (method, path, workspace, body)
         self.deny = {}  # (method, collection path) -> (status, detail)

@@ -20,7 +20,7 @@ from typing import Any
 import yaml
 
 # Every registry a `configs/` folder may hold, each in `<section>.yaml`.
-SECTIONS = ("models", "rewards", "datasets", "mcp_servers", "a2a_agents", "environments", "evaluations", "leaderboards")
+SECTIONS = ("models", "rewards", "datasets", "mcp_servers", "a2a_agents", "agent_servers", "environments", "evaluations", "leaderboards")
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -126,15 +126,18 @@ def gather(found: dict[str, dict], name: str, *, where: object = "configs") -> d
     """The evaluation `name` of `found` (registries by section), with the entries it names.
 
     The datasets it selects and the rewards and MCP servers those name, the
-    A2A agents an `a2a` sweep's axis names; every model is kept, since rewards and metrics name theirs by key
-    too. Raises `KeyError` for an unknown evaluation.
+    A2A agents an `a2a` sweep's axis names, the agent servers it names; every model is kept, since rewards and
+    metrics name theirs by key too. Raises `KeyError` for an unknown evaluation.
     """
     evaluations = found.get("evaluations", {})
     if name not in evaluations:
         raise KeyError(f"no evaluation {name!r} in {where}; choose one of: {', '.join(sorted(evaluations)) or '(none)'}")
     evaluation = {"name": name, **(evaluations[name] or {})}
     all_datasets = found.get("datasets", {})
-    datasets = {d: all_datasets[d] for d in evaluation.get("datasets") or [] if d in all_datasets}
+    selected = evaluation.get("datasets") or []
+    # A dataset named like a variant of this run comes along, for the run's config to refuse.
+    selected = [*selected, *(f"{d}.{s}" for d in selected for s in evaluation.get("agent_servers") or [])]
+    datasets = {d: all_datasets[d] for d in selected if d in all_datasets}
 
     def named(section: str, refs: list) -> dict:
         entries = found.get(section, {})
@@ -152,6 +155,7 @@ def gather(found: dict[str, dict], name: str, *, where: object = "configs") -> d
             + [s for e in harbor_environments.values() for s in (e or {}).get("mcp_servers") or []],
         ),
         "environments": harbor_environments,
+        "agent_servers": named("agent_servers", evaluation.get("agent_servers") or []),
         "a2a_agents": named("a2a_agents", list(evaluation.get("language_models") or []))
         if datasets and all(isinstance(d.get("a2a"), dict) for d in datasets.values())
         else {},

@@ -21,6 +21,7 @@ those keys.
       gsm8k: {type: huggingface, config: {...}, reward: graded}
     mcp_servers: {...}               # name -> connection, what `agent.mcp_servers` names
     a2a_agents: {...}                # name -> address, what an `a2a` sweep's axis names
+    agent_servers: {...}             # name -> address, what `evaluation.agent_servers` names
 
 Every entry is read with its registry's strict model (`entries`), the one
 the app's registries and `openarena check` use: a field no model
@@ -52,11 +53,14 @@ from openarena.config.entries import (
     ARENA_KEYS as ARENA_KEYS,
     ENTRIES as ENTRIES,
     KIND_BLOCKS as KIND_BLOCKS,
+    NAME_MAX_LENGTH as NAME_MAX_LENGTH,
     NAME_PATTERN as NAME_PATTERN,
     TRANSPORT_FIELDS as TRANSPORT_FIELDS,
     A2aAgentEntry as A2aAgentEntry,
     A2aAgentSpec as A2aAgentSpec,
     AgentBlock as AgentBlock,
+    AgentServerEntry as AgentServerEntry,
+    AgentServerSpec as AgentServerSpec,
     DatasetEntry as DatasetEntry,
     Direction as Direction,
     HarborBlock as HarborBlock,
@@ -123,6 +127,8 @@ def flatten_dataset(entry: dict[str, Any]) -> dict[str, Any]:
 
 
 _SPLIT_FIX = "split it in two evaluations: one for the datasets of that kind, one for the others"
+# `generator:` keys that change what a model alone is asked, which an agent server is not: it is sent the row.
+_PROMPT_KEYS = ("examples", "prompt_template", "prompt_variables")
 
 
 class EvaluationBlock(EvaluationEntry):
@@ -169,6 +175,8 @@ class Config(BaseModel):
     mcp_servers: dict[Name, McpServerEntry] = Field(default_factory=dict)
     # What an `a2a` sweep's axis names.
     a2a_agents: dict[Name, A2aAgentEntry] = Field(default_factory=dict)
+    # What `evaluation.agent_servers` names.
+    agent_servers: dict[Name, AgentServerEntry] = Field(default_factory=dict)
     # What a `harbor` dataset names.
     environments: dict[Name, EnvironmentEntry] = Field(default_factory=dict)
 
@@ -205,6 +213,8 @@ class Config(BaseModel):
                 )
         # An `a2a` sweep's axis is A2A agents, not models, so it runs on its own.
         kinds = {self.datasets[n].kind for n in names}
+        if self.evaluation.agent_servers:
+            self._check_agent_server_datasets()
         if "a2a" in kinds and len(kinds) > 1:
             raise Invalid("an A2A dataset cannot share a run with other kinds of dataset; run it on its own.", _SPLIT_FIX)
         if "harbor" in kinds and len(kinds) > 1:
@@ -262,10 +272,60 @@ class Config(BaseModel):
                         f"`evaluation.language_models:` {name!r} is {A_MODEL[entry.type]}; this sweep needs {MODELS_OF[wanted]}.",
                         "list only models of the type the datasets need in `language_models:`, or move the others to their own evaluation",
                     )
+        for server in self.evaluation.agent_servers:
+            sent: dict[str, str] = {}  # what the agent is told -> the axis model it stands for
+            for name in self.evaluation.language_models:
+                told = self.agent_servers[server].models.get(name) or self.models[name].model
+                if told in sent:
+                    raise Invalid(
+                        f"agent server {server!r} is told {told!r} for both {sent[told]!r} and {name!r}: it would run one model twice",
+                        "give each its own name under that entry's `models`, or leave one out of `language_models`",
+                    )
+                sent[told] = name
         # Every model a reward or a metric names that is a key must be of the right type.
         for where, block in self._model_blocks():
             self._resolve(block, where)
         return self
+
+    def _check_agent_server_datasets(self) -> None:
+        """Each selected dataset as agent servers can answer it, and each variant under a name of its own."""
+        unknown = [s for s in self.evaluation.agent_servers if s not in self.agent_servers]
+        if unknown:
+            raise Invalid(
+                f"{unknown[0]!r} is not in `agent_servers`; declared: {sorted(self.agent_servers) or ['(empty registry)']}",
+                f"add a {unknown[0]!r} entry to agent_servers.yaml, or name one declared there",
+            )
+        for ds_name in self.evaluation.datasets:
+            ds = self.datasets[ds_name]
+            if ds.kind != "model":
+                raise Invalid(
+                    f"dataset {ds_name!r} has `{ds.kind}:`, and an agent server answers only datasets with no kind block, or with `generator:`",
+                    "split it in two evaluations: one with `agent_servers` for those, one without for the others",
+                )
+            if found := [k for k in _PROMPT_KEYS if k in (ds.generator or {})]:
+                raise Invalid(
+                    f"dataset {ds_name!r}: its `generator:` sets {', '.join(f'`{k}`' for k in found)}, which an agent server is not sent, "
+                    "so the agent and the model alone would not be asked the same question",
+                    "say what both are told under `generator.instructions`, or run that dataset without `agent_servers`",
+                )
+        names = [name for name, _, _ in self.variants()]
+        for name in names:
+            if name in self.datasets or names.count(name) > 1:
+                raise Invalid(
+                    f"{name!r}, a dataset answered by an agent server, is already the name of a dataset or of another such pair",
+                    "rename the dataset or the agent server, so that `<dataset>.<agent server>` is a name of its own",
+                )
+            if len(name) > NAME_MAX_LENGTH:
+                raise Invalid(
+                    f"{name!r}, a dataset answered by an agent server, is over {NAME_MAX_LENGTH} characters",
+                    "rename the dataset or the agent server with a shorter name",
+                )
+
+    def variants(self) -> list[tuple[str, str, str | None]]:
+        """What a sweep scores the models on, as `(name, dataset, agent_server)`: each dataset, or with
+        `agent_servers` each dataset once per server, named `<dataset>.<agent server>`."""
+        servers = self.evaluation.agent_servers or [None]
+        return [(f"{d}.{s}" if s else d, d, s) for d in self.selected_dataset_names() for s in servers]
 
     def _model_blocks(self):
         """`(where, kwargs)` of every reward and metric, the places a model is named."""
@@ -452,16 +512,20 @@ class Config(BaseModel):
         """Where the A2A agent `name` on an `a2a` sweep's axis is: `{url, headers, card_path, timeout_sec}`."""
         return self.a2a_agents[name].connection()
 
+    def agent_server_connection(self, name: str) -> dict[str, Any]:
+        """Where the agent server `name` is and how it takes a model: its entry, less what is for browsing."""
+        return self.agent_servers[name].connection()
+
     def embedding_kwargs(self, ds_name: str) -> dict[str, Any]:
         return dict(self.datasets[ds_name].embedding or {})
 
     def tools_kwargs(self, ds_name: str) -> dict[str, Any]:
         return dict(self.datasets[ds_name].tools or {})
 
-    def reward_spec(self, ds_name: str) -> dict[str, Any]:
+    def reward_spec(self, ds_name: str, *, agent_server: bool = False) -> dict[str, Any]:
         """Reward spec ready for `rewards.get(...)`: the dataset's reward entry, `direction:` stripped, models resolved.
 
-        An MCP agent answers with the schema's fields *and* its `messages`, the
+        An MCP agent, and an agent server (`agent_server`), answers with the schema's fields *and* its `messages`, the
         tool-calling transcript, which a target never carries; so a reward
         that sets no mask of its own gets `out_mask: ["messages"]`, lest a
         reward comparing whole objects (`exact_match`) score every row 0. A
@@ -478,7 +542,7 @@ class Config(BaseModel):
         if not any(spec.get(k) for k in masks):
             from openarena.rewards import SELF_SCORED, output_field
 
-            if ds.kind == "agent":
+            if ds.kind == "agent" or agent_server:
                 spec["out_mask"] = [output_field(reward.type, "messages")]
             # A Harbor trial's prediction is its whole trajectory: a reward reads its `answer`, the verifier's its `rewards`.
             elif ds.kind == "harbor" and reward.type not in SELF_SCORED:
