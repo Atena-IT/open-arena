@@ -31,14 +31,29 @@ _LEFT_BEHIND = {".git", ".open-arena", "__pycache__", ".pytest_cache", ".ruff_ca
 
 
 def walk_files(folder, *, skip=None, follow_links=False):
-    """Every file under `folder`, less what is `_LEFT_BEHIND` and the folder `skip` (a run's state, when inside it)."""
+    """Every file under `folder`, less what is `_LEFT_BEHIND` and the folder `skip` (a run's state, when inside it).
+
+    `follow_links` goes wherever a linked folder or file leads. Without it no linked folder is entered, and a linked
+    file counts only when it stays inside `folder`.
+    """
     skip = None if skip is None else os.path.realpath(skip)
-    for root, folders, names in os.walk(folder, followlinks=follow_links):
-        folders[:] = [f for f in folders if f not in _LEFT_BEHIND and os.path.realpath(os.path.join(root, f)) != skip]
-        for name in names:
+    root, folders = os.path.realpath(folder), [os.fspath(folder)]
+    while folders:
+        try:
+            with os.scandir(folders.pop()) as listed:
+                entries = list(listed)
+        except OSError:
+            continue  # as `os.walk` passes over a folder it cannot list
+        for entry in entries:
             # `._name`: what a Mac writes beside each file on a disk that keeps none of its attributes.
-            if name not in _LEFT_BEHIND and not name.startswith("._") and os.path.isfile(path := os.path.join(root, name)):
-                yield Path(path)
+            if entry.name in _LEFT_BEHIND or entry.name.startswith("._"):
+                continue
+            # The type the listing gives: a `stat` or a `realpath` per file is a round trip each on a network disk.
+            if entry.is_dir(follow_symlinks=follow_links):
+                if skip is None or os.path.realpath(entry.path) != skip:
+                    folders.append(entry.path)
+            elif entry.is_file() and (follow_links or not entry.is_symlink() or Path(os.path.realpath(entry.path)).is_relative_to(root)):
+                yield Path(entry.path)
 
 
 def file_digest(path) -> str:
@@ -286,20 +301,20 @@ class Dataset(synalinks.datasets.Dataset):
         """A hash of the content of the local files this dataset reads, for the cells cached under it (ABC-361).
 
         Names and content alone: not where the source is, when a file was written, or the order they are listed in.
-        `digests` keeps each file's by its real path, so datasets sharing a file read it once; `skip` is the run's state.
+        `digests` keeps each file's by its path, so datasets sharing a file read it once; `skip` is the run's state.
         """
         files = self._read_files(skip)
         if files is None:
             return None
         parts = []
         for name in sorted(files):
-            real = os.path.realpath(files[name])
-            if real not in digests:
+            path = os.path.abspath(files[name])  # no `realpath`: a round trip per part of the path on a network disk
+            if path not in digests:
                 try:
-                    digests[real] = file_digest(real)
+                    digests[path] = file_digest(path)
                 except OSError as e:
-                    digests[real] = f"unreadable ({e.errno})"  # the cell that needs it fails on it; the others run
-            parts.append([name, digests[real]])
+                    digests[path] = f"unreadable ({e.errno})"  # the cell that needs it fails on it; the others run
+            parts.append([name, digests[path]])
         return hashlib.sha256(_json.dumps(parts).encode()).hexdigest()[:16]
 
     def _media_dir(self, folder) -> None:
