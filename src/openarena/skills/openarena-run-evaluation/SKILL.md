@@ -68,7 +68,8 @@ evaluations:
 ```
 
 Each cell is named `<dataset>.<agent server>` (a leaderboard lists that name).
-`generator.instructions` is sent before the question; `prompt_template`,
+`generator.instructions` is sent before the question (chat rows with a system
+prompt of their own go without it, as for a model alone); `prompt_template`,
 `prompt_variables`, `examples` and every other kind block are refused; model
 `params` are not sent. The platform does not run these, so `openarena push`
 leaves such an evaluation in the folder. Guide:

@@ -97,7 +97,7 @@ A dataset with no kind block, or with `generator:`. Any other kind beside
 
 | key | beside `agent_servers` |
 |---|---|
-| `instructions` | sent before the row: in the same message, or as a system message before chat messages |
+| `instructions` | sent before the row: in the same message, or as a system message before chat messages that have no system prompt of their own |
 | `schema`, `return_inputs` | shape what is scored, as for a model |
 | `prompt_template`, `prompt_variables`, `examples` | refused: the agent would not be asked what the model alone is asked |
 | any other | not sent, and openarena says which |
@@ -113,8 +113,10 @@ schema is warned about and tried.
 
 Each row is then one stateless run (`POST /runs/stream`). A row of chat
 messages (a dataset with no `input_schema`) is sent as those messages, as a
-model alone gets them. Any other row is sent as JSON text in one user message,
-after `instructions` when there are any.
+model alone gets them: images and audio stay parts of the message (a URL is
+downloaded and inlined first), and `instructions` are left out when a row has a
+`system` or `developer` message of its own. Any other row is sent as JSON text in
+one user message, after `instructions` when there are any.
 
 The answer is the run's `structured_response`, else the text of its last AI
 message after the last human one, so that a turn of the row's own history is not

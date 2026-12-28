@@ -22,6 +22,7 @@ import openarena.programs.agent_server_program as module
 from openarena.evaluate import _NoAnswerGuard, keras_tuner
 from openarena.programs.agent_server_program import AgentServerAgent, AgentServerUnavailable, build_agent_server, same_model
 from openarena.rewards import get
+from synalinks.src.backend.pydantic import media
 
 A_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False}
 Q_SCHEMA = {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"], "additionalProperties": False}
@@ -477,17 +478,52 @@ def test_an_agent_server_call_is_traced_as_an_agent_s():
     assert _describe(_agent(name="helpdesk"))[0] == "invoke_agent"
 
 
-def test_a_row_of_chat_messages_is_sent_as_those_messages(monkeypatch):
+def _sent_for_chat(monkeypatch, messages, **agent):
+    """The run's `input.messages` for a row of chat messages."""
     server = _serve(monkeypatch, _Server(*ANSWERED))
-    row = {"messages": [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "What is 17*23?", "tool_calls": None}]}
-    chat = synalinks.ChatMessages.get_schema()
-    agent = _agent(instructions="Answer with JSON.")
-    asyncio.run(agent.call(JsonDataModel(json=row, schema=chat)))
-    assert json.loads(server.requests[0].content)["input"]["messages"] == [
-        {"role": "system", "content": "Answer with JSON."},
-        {"role": "system", "content": "Be brief."},
-        {"role": "user", "content": "What is 17*23?"},
+    asyncio.run(_agent(**agent).call(JsonDataModel(json={"messages": messages}, schema=synalinks.ChatMessages.get_schema())))
+    return json.loads(server.requests[0].content)["input"]["messages"]
+
+
+def test_a_row_of_chat_messages_is_sent_as_those_messages(monkeypatch):
+    sent = _sent_for_chat(monkeypatch, [{"role": "user", "content": "What is 17*23?", "tool_calls": None}], instructions="Answer with JSON.")
+    assert sent == [{"role": "system", "content": "Answer with JSON."}, {"role": "user", "content": "What is 17*23?"}]
+
+
+@pytest.mark.parametrize("role", ["system", "developer"])
+def test_a_chat_row_with_its_own_system_prompt_is_sent_without_the_instructions(monkeypatch, role):
+    row = [{"role": role, "content": "Be brief."}, {"role": "user", "content": "What is 17*23?"}]
+    assert _sent_for_chat(monkeypatch, row, instructions="Answer with JSON.") == row
+
+
+def test_a_tool_call_turn_of_a_chat_row_keeps_its_empty_content(monkeypatch):
+    # LangChain refuses a message dict with no `content` key, null or not.
+    call = {"id": "c1", "type": "function", "function": {"name": "add", "arguments": '{"a": 2}'}}
+    row = [
+        {"role": "user", "content": "Add 2."},
+        {"role": "assistant", "content": None, "tool_calls": [call], "tool_call_id": None},
+        {"role": "tool", "content": "2", "tool_call_id": "c1"},
+        {"role": "user", "content": "And now?"},
     ]
+    assert _sent_for_chat(monkeypatch, row)[1] == {"role": "assistant", "content": None, "tool_calls": [call]}
+
+
+def test_media_given_as_a_url_is_inlined_as_for_a_model_alone(monkeypatch):
+    async def read(source):
+        return b"abc", "image/jpeg"
+
+    monkeypatch.setattr(media, "_read_source_async", read)
+    parts = [
+        {"type": "image_url", "image_url": {"url": "https://files.example/a.jpg"}},
+        {"type": "input_audio", "input_audio": {"url": "https://files.example/a.wav", "format": "wav"}},
+    ]
+    row = [{"role": "user", "content": parts}]
+    before = json.dumps(row)
+    assert _sent_for_chat(monkeypatch, row)[0]["content"] == [
+        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,YWJj"}},
+        {"type": "input_audio", "input_audio": {"data": "YWJj", "format": "wav"}},
+    ]
+    assert json.dumps(row) == before  # the row itself is left as it was
 
 
 def test_a_row_that_only_has_a_field_named_messages_is_still_sent_as_text(monkeypatch):

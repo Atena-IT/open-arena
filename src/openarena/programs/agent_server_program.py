@@ -4,7 +4,7 @@
 
 The agent stays as it is and the sweep's axis names models. Each row is one stateless streamed run
 (`POST /runs/stream`) with the model in `context`, which the agent has to read. A row is sent as JSON in one user
-message; a row of chat messages, as those messages. The answer is the run's
+message; a row of chat messages, as those messages, the way a model alone gets them. The answer is the run's
 `structured_response`, else the text of its last AI message after the last human one, read as JSON when the dataset has
 an output schema, and the run's messages are kept beside it, as an `agent:` dataset keeps them. A row it does not answer (an HTTP or run error,
 an interrupt, a stream that ends before the run does, the timeout) is warned about and predicts nothing.
@@ -16,6 +16,7 @@ Tokens are counted per model call, by message id: the usage a `values` event hol
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import re
 import time
@@ -26,6 +27,7 @@ from typing import Any
 import httpx
 import synalinks
 from synalinks.src.backend import JsonDataModel, SymbolicDataModel, concatenate_schema, is_strictly_chat_messages
+from synalinks.src.backend.pydantic.media import resolve_content_media
 from synalinks.src.modules.module import Module
 
 from openarena import masking
@@ -347,13 +349,18 @@ class AgentServerAgent(Module):
             raise AgentServerUnavailable(self._mask(f"Agent server {self.url}: HTTP {response.status_code}: {said}"))
         return response.json()
 
-    def _sent(self, row: dict, chat: bool) -> list[dict]:
-        """What the agent is sent for `row`: the row as JSON in one user message, or with `chat` its own messages."""
-        if chat:
-            first = [{"role": "system", "content": self.instructions}] if self.instructions else []
-            return first + [{k: v for k, v in message.items() if v is not None} for message in row["messages"]]
-        text = json.dumps(row, ensure_ascii=False)
-        return [{"role": "user", "content": f"{self.instructions}\n\n{text}" if self.instructions else text}]
+    async def _sent(self, row: dict, chat: bool) -> list[dict]:
+        """What the agent is sent for `row`: the row as JSON in one user message, or with `chat` its own messages, as a
+        model alone gets them: the instructions first unless the row has its own system prompt, media inlined."""
+        if not chat:
+            text = json.dumps(row, ensure_ascii=False)
+            return [{"role": "user", "content": f"{self.instructions}\n\n{text}" if self.instructions else text}]
+        # LangChain wants a `content` key, null or not; the other unset fields are left out.
+        messages = [{"content": None, **{k: v for k, v in m.items() if v is not None}} for m in row["messages"]]
+        if self.instructions and not any(m.get("role") in ("system", "developer") for m in messages):
+            messages.insert(0, {"role": "system", "content": self.instructions})
+        # A URL is downloaded here and inlined, on a copy: the framework writes into the parts it reads.
+        return await resolve_content_media(copy.deepcopy(messages))
 
     async def ask(self, row: dict, chat: bool = False) -> tuple[Any, list[dict]]:
         """One run over `row` (`chat`: a row of chat messages): the agent's answer and the run's messages.
@@ -362,7 +369,7 @@ class AgentServerAgent(Module):
         """
         body = {
             "assistant_id": self.assistant_id,
-            "input": {"messages": self._sent(row, chat)},
+            "input": {"messages": await self._sent(row, chat)},
             "context": {self.model_field: self.model},
             "stream_mode": ["values", "messages-tuple"],
             "stream_subgraphs": True,
