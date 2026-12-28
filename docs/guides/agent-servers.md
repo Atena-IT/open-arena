@@ -117,7 +117,8 @@ model alone gets them. Any other row is sent as JSON text in one user message,
 after `instructions` when there are any.
 
 The answer is the run's `structured_response`, else the text of its last AI
-message. With an `output_schema` it is read as JSON, fenced or not.
+message after the last human one, so that a turn of the row's own history is not
+taken for it. With an `output_schema` it is read as JSON, fenced or not.
 
 A row the agent does not answer (an HTTP error, a run error, an interrupt, a
 stream that ends early, no answer, the timeout) is warned about, predicts

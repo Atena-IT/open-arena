@@ -5,8 +5,8 @@
 The agent stays as it is and the sweep's axis names models. Each row is one stateless streamed run
 (`POST /runs/stream`) with the model in `context`, which the agent has to read. A row is sent as JSON in one user
 message; a row of chat messages, as those messages. The answer is the run's
-`structured_response`, else its last AI message's text, read as JSON when the dataset has an output schema, and the
-run's messages are kept beside it, as an `agent:` dataset keeps them. A row it does not answer (an HTTP or run error,
+`structured_response`, else the text of its last AI message after the last human one, read as JSON when the dataset has
+an output schema, and the run's messages are kept beside it, as an `agent:` dataset keeps them. A row it does not answer (an HTTP or run error,
 an interrupt, a stream that ends before the run does, the timeout) is warned about and predicts nothing.
 
 Tokens are counted per model call, by message id: the usage a `values` event holds, else the sum of the call's
