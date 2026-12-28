@@ -50,6 +50,7 @@ from synalinks.src.backend import any_symbolic_data_models
 from synalinks.src.modules.language_models.language_model import tool_to_wire
 
 from openarena import masking
+from openarena.traced_media import without_files
 
 log = logging.getLogger("uvicorn.error")
 
@@ -459,7 +460,7 @@ def _chat_messages_of(inputs):
     messages = data.get("messages") if isinstance(data, dict) else None
     if not isinstance(messages, list):
         return None
-    return [{k: v for k, v in m.items() if v is not None} if isinstance(m, dict) else m for m in messages]
+    return without_files([{k: v for k, v in m.items() if v is not None} if isinstance(m, dict) else m for m in messages])
 
 
 def _chat_tools_of(kwargs):
@@ -491,7 +492,7 @@ def _chat_output_of(serialized_outputs, usage):
 
 def _json_leaves(data) -> list:
     leaves = tree.flatten(data) if data is not None else []
-    return [d.get_json() for d in leaves if d is not None and hasattr(d, "get_json")]
+    return without_files([d.get_json() for d in leaves if d is not None and hasattr(d, "get_json")])
 
 
 def _content_at_begin(op: str, inputs, kwargs) -> dict:
