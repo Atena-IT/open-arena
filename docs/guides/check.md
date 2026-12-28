@@ -26,9 +26,11 @@ because it covers more and says more:
 - **It gives the line and the fix.** A run's error names the rule. `check`
   names the line, and the rename, value or snippet that fixes it.
 - **It costs nothing.** It reads files only. No model is called, no dataset
-  is downloaded, no sandbox starts, no key is needed. The one thing it reads
-  besides the configs is the workspace's `.env`, without loading it, to tell
-  you whether each `${NAME}` a config uses is set.
+  is downloaded, no sandbox starts, no key is needed. Besides the configs it
+  reads the workspace's `.env`, without loading it, to tell you whether each
+  `${NAME}` a config uses is set, and the records of a `folder` dataset whose
+  folder it can open, to check that every image and audio file they name is
+  there, inside the folder and at most 20 MB.
 
 ## When to run it
 

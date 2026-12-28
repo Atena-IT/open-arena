@@ -806,3 +806,24 @@ def test_a_dataset_that_sends_no_media_is_not_walked_for_it(tmp_path, monkeypatc
     ds = _photos(tmp_path, "images/gone.png", input_template='{"q": {{ q | tojson }}}')
     monkeypatch.setattr(ds, "_iter_rows", lambda: pytest.fail("rows were read"))
     ds.check_media()
+
+
+def test_the_media_check_refuses_a_path_holding_a_nul_byte(tmp_path):
+    with pytest.raises(MediaError, match=r"row 1 \(1.json\): .*NUL byte"):
+        _photos(tmp_path, "images/\x00.png").check_media()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes here")
+def test_the_media_check_refuses_a_named_pipe_and_does_not_wait_on_it(tmp_path):
+    ds = _photos(tmp_path, "pipe.png")
+    os.mkfifo(tmp_path / "ds" / "pipe.png")
+    with pytest.raises(MediaError, match=r"'pipe.png' .* is not a file"):
+        ds.check_media()
+
+
+def test_the_media_check_names_a_record_in_a_subfolder_by_its_path(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "1.json").write_text('{"q": "What is shown?", "m": "gone.png"}')
+    ds = FolderDataset(tmp_path, pattern="*.json", recursive=True, input_template=WITH_MEDIA % "as_image")
+    with pytest.raises(MediaError, match=r"row 1 \(sub/1.json\): "):
+        ds.check_media()

@@ -53,13 +53,16 @@ def _media(context, value) -> tuple[bytes | None, str]:
         raise MediaError(f"{value!r} is a local file, and only a `folder` dataset has a folder to read one from; use a URL")
     if value.startswith("file:"):
         value = urllib.request.url2pathname(urllib.parse.urlparse(value).path)
+    if "\0" in value:
+        raise MediaError(f"{value!r} holds a NUL byte, so it names no file")
     path = os.path.abspath(os.path.join(folder, value))
     # Resolved once: the path that is checked is the path that is read, so a link repointed in between changes nothing.
     real = os.path.realpath(path)
     if not Path(real).is_relative_to(os.path.realpath(folder)):
         raise MediaError(f"{value!r} is outside the dataset's folder {folder}; an image or audio file is read only from inside it")
     # shortcut: O_NOFOLLOW (refuse a link at the last part of the path) is not on Windows, where only the single resolution guards.
-    fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0))
+    # O_NONBLOCK: opening a named pipe waits for a writer otherwise, before it can be refused as no file.
+    fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -287,7 +290,7 @@ class Dataset(synalinks.datasets.Dataset):
                         template.check_media(row)
                     except (MediaError, OSError) as e:
                         why = f"{e.filename} cannot be read: {e.strerror}" if isinstance(e, OSError) else str(e)
-                        name = row.get("_filename")
+                        name = row.get("_path")
                         raise MediaError(f"row {number}{f' ({name})' if name else ''}: {why}") from None
                     except Exception:  # noqa: BLE001 - a row no template can render fails in the run, which says why
                         pass
