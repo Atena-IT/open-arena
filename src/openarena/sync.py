@@ -251,6 +251,10 @@ def plan(
                 "it holds a secret written out; write ${NAME} instead, and set the key on the entry's page in the web app"
             )
             continue
+        if section == "evaluations" and mine.get("agent_servers"):
+            # Sent without them, it would run the models alone there, and say nothing.
+            out.refused[name] = "it names `agent_servers`, which the platform does not run yet: it stays in the configs folder"
+            continue
         if name not in there:
             out.add[name] = mine
             continue

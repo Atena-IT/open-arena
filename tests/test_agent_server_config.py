@@ -3,7 +3,9 @@
 """`agent_servers:` in the registries and in a run's config: the entry, the variants it makes, and what is refused."""
 
 import pytest
+from click.testing import CliRunner
 
+from openarena.cli.main import cli
 from openarena.config import Config
 from openarena.config.check import check_registry
 from openarena.config.files import gather
@@ -143,3 +145,22 @@ def test_a_leaderboard_may_name_a_variant():
     board = {"b": {"title": "B", "datasets": ["questions.helpdesk", "questions.gone"]}}
     report = check_registry("leaderboards", board, registries=_found())
     assert [p.where for p in report.warnings] == ["leaderboards.b.datasets[1]"]
+
+
+def test_push_keeps_an_evaluation_with_agent_servers_in_the_folder():
+    from openarena import sync
+
+    saved = _found()["evaluations"]
+    plan = sync.plan("evaluations", {**saved, "plain": {"datasets": ["questions"], "language_models": ["mini"], "agent_servers": []}}, {})
+    assert list(plan.add) == ["plain"] and "agent_servers" not in plan.add["plain"]
+    assert "agent_servers" in plan.refused["e"]
+
+
+def test_the_cli_lists_agent_servers_from_the_folder_only(tmp_path):
+    configs = tmp_path / "configs"
+    configs.mkdir()
+    (configs / "agent_servers.yaml").write_text("agent_servers:\n  helpdesk: {url: 'http://agent.example', assistant_id: agent}\n")
+    listed = CliRunner().invoke(cli, ["agent-servers", "list", "--configs", str(configs)])
+    assert listed.exit_code == 0 and "helpdesk" in listed.output and "http://agent.example" in listed.output
+    remote = CliRunner().invoke(cli, ["agent-servers", "list", "--remote"])
+    assert remote.exit_code == 2 and "platform" in remote.output

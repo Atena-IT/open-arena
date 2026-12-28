@@ -664,6 +664,7 @@ REGISTRIES = {
     "datasets": ("datasets", "Datasets: a provider, the Jinja templates over its rows, the reward that scores it.", ["type", "reward", "description"], ()),
     "mcp_servers": ("mcp-servers", "MCP servers: the tool servers agent datasets call.", ["transport", "command", "url"], ()),
     "a2a_agents": ("a2a-agents", "A2A agents: the remote agents an a2a sweep compares.", ["url", "description"], ()),
+    "agent_servers": ("agent-servers", "Agent servers: the agents an evaluation's `agent_servers` names.", ["url", "assistant_id", "description"], ()),
     "environments": ("environments", "Environments: the Harbor sandboxes a task's agent works in.", ["docker_image", "cpus", "memory_mb", "network_mode"], ()),
     "evaluations": ("evaluations", "Saved sweeps: every listed model on every listed dataset.", ["language_models", "datasets", "description"], ()),
     "leaderboards": (
@@ -686,12 +687,17 @@ def _registry_group(section: str) -> click.Group:
     @json_option("the list")
     @workspace_option
     def list_command(configs: Path, remote: bool, json_out: Path | None, workspace: str | None) -> None:
+        from openarena import sync
+
         if remote:
+            if section not in sync.ORDER:
+                raise click.UsageError(f"the platform holds no {command.replace('-', ' ')} yet: list those of the configs folder")
             return _list_remote(section, columns, scopes, json_out=json_out, workspace=workspace)
         if workspace is not None:
             raise click.UsageError("--workspace goes with --remote: a configs folder is the one given by --configs.")
         _listing(configs, section, columns, scopes=scopes, json_out=json_out)
-        _platform_hint(command.replace("-", " "))
+        if section in sync.ORDER:
+            _platform_hint(command.replace("-", " "))
 
     list_command.help = f"List the {command.replace('-', ' ')} saved in the configs folder, or with --remote those on the platform."
 
