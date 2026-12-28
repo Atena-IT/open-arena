@@ -88,6 +88,39 @@ Some tests guard what users read and run, not the code:
 - `tests/test_telemetry.py` checks that the README's Telemetry section lists
   what the event holds. Change the event and that section together.
 
+### Golden results
+
+The same inputs give the same scores after every change. `tests/test_golden.py`
+runs a small workspace (`tests/golden/workspace/`: a plain dataset, a
+tool-calling one and a judged one, three models and a judge, two leaderboards)
+through `openarena evaluations run` and `openarena leaderboards run`, with only
+the providers faked, and compares three files exactly:
+
+| file | holds |
+| --- | --- |
+| `tests/golden/scores.json` | every cell's reward, metrics and cost, and each dataset's Pareto frontier |
+| `tests/golden/ranking.json` | what `leaderboards run --json` writes: the ranking, each metric's part in it, who a budget left out |
+| `tests/golden/prompts.json` | every request a model received: instructions, row, schema, tools, settings |
+
+A change that moves a score, a cost, a ranking or a request fails it, and the
+failure names what moved. A new version of synalinks or litellm can do that with
+no change of ours.
+
+A move you did not intend is a bug: fix it. One you did intend is recorded on
+purpose, on your machine:
+
+```shell
+UPDATE_GOLDEN=1 uv run pytest tests/test_golden.py
+```
+
+Read the diff, and commit the files with the change that moved them. **The pull
+request's description says why the numbers or the requests moved.** CI never
+rewrites them: a missing or different file fails there.
+
+The models' prices and canned replies are in
+`tests/golden/workspace/replies.yaml`. A change to that workspace moves the files
+too, and is explained the same way.
+
 ## Code style
 
 Lint with the Ruff version CI pins, with no configuration beyond its defaults:
@@ -170,6 +203,7 @@ The description says:
 - what was wrong or missing, with a concrete case;
 - what changed;
 - how you checked it;
+- why a file under `tests/golden/` changed, if one did ([Golden results](#golden-results));
 - the issue it closes.
 
 ### The changelog
@@ -193,6 +227,8 @@ the change to the conventions under [Code style](#code-style), and looks for:
 
 - a test that fails without the change;
 - the docs, the skills and the `init` template changed with the code;
+- for a changed [golden file](#golden-results), a reason in the description that
+  accounts for the new values: the reviewer accepts them, not only the code;
 - the two CI checks green;
 - one change in the pull request, and a description that says what, why and how
   you checked it.

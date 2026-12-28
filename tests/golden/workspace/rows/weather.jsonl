@@ -1,0 +1,3 @@
+{"question": "Is it raining in Paris?", "calls": [{"name": "get_weather", "arguments": {"city": "Paris"}}]}
+{"question": "What is 10 dollars in euros?", "calls": [{"name": "convert", "arguments": {"amount": 10, "source": "USD", "target": "EUR"}}]}
+{"question": "Compare the weather in Rome and in Oslo.", "calls": [{"name": "get_weather", "arguments": {"city": "Rome"}}, {"name": "get_weather", "arguments": {"city": "Oslo"}}]}

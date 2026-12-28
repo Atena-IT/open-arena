@@ -1,0 +1,15 @@
+# The fake models of the golden results test (tests/test_golden.py). Their ids
+# exist nowhere: the test answers for them and gives each a price per token.
+models:
+  small:
+    model: openai/golden-small
+    params: {temperature: 0.0}
+  medium:
+    model: openai/golden-medium
+    params: {temperature: 0.0}
+  large:
+    model: openai/golden-large
+    params: {temperature: 0.0}
+  judge:
+    model: openai/golden-judge
+    params: {temperature: 0.0}

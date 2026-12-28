@@ -1,0 +1,1963 @@
+{
+  "facts": {
+    "small": {
+      "row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'What is 17 plus 25?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'What is the capital of Australia?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'Which gas do plants take in?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 4": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How many sides has a hexagon?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      }
+    },
+    "medium": {
+      "row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'What is 17 plus 25?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'What is the capital of Australia?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'Which gas do plants take in?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 4": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How many sides has a hexagon?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      }
+    },
+    "large": {
+      "row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'What is 17 plus 25?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'What is the capital of Australia?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'Which gas do plants take in?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 4": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How many sides has a hexagon?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      }
+    }
+  },
+  "weather": {
+    "small": {
+      "row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer the last user message.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'Is it raining in Paris?'}"
+          }
+        ],
+        "temperature": 0.0,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "convert",
+              "description": "An amount of money in another currency.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "source",
+                  "target"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer the last user message.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'What is 10 dollars in euros?'}"
+          }
+        ],
+        "temperature": 0.0,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "convert",
+              "description": "An amount of money in another currency.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "source",
+                  "target"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer the last user message.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'Compare the weather in Rome and in Oslo.'}"
+          }
+        ],
+        "temperature": 0.0,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "convert",
+              "description": "An amount of money in another currency.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "source",
+                  "target"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "medium": {
+      "row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer the last user message.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'Is it raining in Paris?'}"
+          }
+        ],
+        "temperature": 0.0,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "convert",
+              "description": "An amount of money in another currency.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "source",
+                  "target"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer the last user message.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'What is 10 dollars in euros?'}"
+          }
+        ],
+        "temperature": 0.0,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "convert",
+              "description": "An amount of money in another currency.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "source",
+                  "target"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer the last user message.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'Compare the weather in Rome and in Oslo.'}"
+          }
+        ],
+        "temperature": 0.0,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "convert",
+              "description": "An amount of money in another currency.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "source",
+                  "target"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "large": {
+      "row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer the last user message.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'Is it raining in Paris?'}"
+          }
+        ],
+        "temperature": 0.0,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "convert",
+              "description": "An amount of money in another currency.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "source",
+                  "target"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer the last user message.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'What is 10 dollars in euros?'}"
+          }
+        ],
+        "temperature": 0.0,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "convert",
+              "description": "An amount of money in another currency.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "source",
+                  "target"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer the last user message.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'Compare the weather in Rome and in Oslo.'}"
+          }
+        ],
+        "temperature": 0.0,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "The weather in a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "city"
+                ]
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "convert",
+              "description": "An amount of money in another currency.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "source",
+                  "target"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "advice": {
+    "small": {
+      "row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How do I keep basil alive indoors?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How do I stop a door from squeaking?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How do I cool a room without air conditioning?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      }
+    },
+    "medium": {
+      "row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How do I keep basil alive indoors?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How do I stop a door from squeaking?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How do I cool a room without air conditioning?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      }
+    },
+    "large": {
+      "row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How do I keep basil alive indoors?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How do I stop a door from squeaking?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to answer with a JSON containing the following keys: ['answer']",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'question': 'How do I cool a room without air conditioning?'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "answer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "temperature": 0.0
+      }
+    },
+    "judge": {
+      "large, row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to carefully examine the provided inputs and write an elaborated critique of them, then grade them with a reward. The reward is a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good. The prediction to grade is under the keys prefixed with `output_`, the input it answers under the keys prefixed with `input_` and, when available, the expected values under the keys prefixed with `gold_`.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'input_question': 'How do I keep basil alive indoors?', 'output_answer': 'Give it six hours of sun or a grow lamp, and water once the topsoil is dry.', 'gold_answer': 'Six hours of light, and water when the soil is dry.'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "critique": {
+                  "description": "The elaborated critique of the provided inputs",
+                  "title": "Critique",
+                  "type": "string"
+                },
+                "reward": {
+                  "title": "Reward",
+                  "type": "number",
+                  "enum": [
+                    0.0,
+                    0.05,
+                    0.1,
+                    0.15,
+                    0.2,
+                    0.25,
+                    0.3,
+                    0.35,
+                    0.4,
+                    0.45,
+                    0.5,
+                    0.55,
+                    0.6,
+                    0.65,
+                    0.7,
+                    0.75,
+                    0.8,
+                    0.85,
+                    0.9,
+                    0.95,
+                    1.0
+                  ],
+                  "description": "The reward value corresponding to the critique (a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good)"
+                }
+              },
+              "required": [
+                "critique",
+                "reward"
+              ],
+              "title": "CritiqueWithReward",
+              "type": "object"
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "large, row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to carefully examine the provided inputs and write an elaborated critique of them, then grade them with a reward. The reward is a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good. The prediction to grade is under the keys prefixed with `output_`, the input it answers under the keys prefixed with `input_` and, when available, the expected values under the keys prefixed with `gold_`.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'input_question': 'How do I stop a door from squeaking?', 'output_answer': 'Lift each hinge pin, wipe it and coat it with oil.', 'gold_answer': 'Oil the hinge pins.'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "critique": {
+                  "description": "The elaborated critique of the provided inputs",
+                  "title": "Critique",
+                  "type": "string"
+                },
+                "reward": {
+                  "title": "Reward",
+                  "type": "number",
+                  "enum": [
+                    0.0,
+                    0.05,
+                    0.1,
+                    0.15,
+                    0.2,
+                    0.25,
+                    0.3,
+                    0.35,
+                    0.4,
+                    0.45,
+                    0.5,
+                    0.55,
+                    0.6,
+                    0.65,
+                    0.7,
+                    0.75,
+                    0.8,
+                    0.85,
+                    0.9,
+                    0.95,
+                    1.0
+                  ],
+                  "description": "The reward value corresponding to the critique (a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good)"
+                }
+              },
+              "required": [
+                "critique",
+                "reward"
+              ],
+              "title": "CritiqueWithReward",
+              "type": "object"
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "large, row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to carefully examine the provided inputs and write an elaborated critique of them, then grade them with a reward. The reward is a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good. The prediction to grade is under the keys prefixed with `output_`, the input it answers under the keys prefixed with `input_` and, when available, the expected values under the keys prefixed with `gold_`.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'input_question': 'How do I cool a room without air conditioning?', 'output_answer': 'Close blinds against the sun, then air the room after dark with two windows open.', 'gold_answer': 'Shade the windows by day and open them at night.'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "critique": {
+                  "description": "The elaborated critique of the provided inputs",
+                  "title": "Critique",
+                  "type": "string"
+                },
+                "reward": {
+                  "title": "Reward",
+                  "type": "number",
+                  "enum": [
+                    0.0,
+                    0.05,
+                    0.1,
+                    0.15,
+                    0.2,
+                    0.25,
+                    0.3,
+                    0.35,
+                    0.4,
+                    0.45,
+                    0.5,
+                    0.55,
+                    0.6,
+                    0.65,
+                    0.7,
+                    0.75,
+                    0.8,
+                    0.85,
+                    0.9,
+                    0.95,
+                    1.0
+                  ],
+                  "description": "The reward value corresponding to the critique (a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good)"
+                }
+              },
+              "required": [
+                "critique",
+                "reward"
+              ],
+              "title": "CritiqueWithReward",
+              "type": "object"
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "medium, row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to carefully examine the provided inputs and write an elaborated critique of them, then grade them with a reward. The reward is a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good. The prediction to grade is under the keys prefixed with `output_`, the input it answers under the keys prefixed with `input_` and, when available, the expected values under the keys prefixed with `gold_`.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'input_question': 'How do I keep basil alive indoors?', 'output_answer': 'Light from a south window, water twice a week.', 'gold_answer': 'Six hours of light, and water when the soil is dry.'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "critique": {
+                  "description": "The elaborated critique of the provided inputs",
+                  "title": "Critique",
+                  "type": "string"
+                },
+                "reward": {
+                  "title": "Reward",
+                  "type": "number",
+                  "enum": [
+                    0.0,
+                    0.05,
+                    0.1,
+                    0.15,
+                    0.2,
+                    0.25,
+                    0.3,
+                    0.35,
+                    0.4,
+                    0.45,
+                    0.5,
+                    0.55,
+                    0.6,
+                    0.65,
+                    0.7,
+                    0.75,
+                    0.8,
+                    0.85,
+                    0.9,
+                    0.95,
+                    1.0
+                  ],
+                  "description": "The reward value corresponding to the critique (a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good)"
+                }
+              },
+              "required": [
+                "critique",
+                "reward"
+              ],
+              "title": "CritiqueWithReward",
+              "type": "object"
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "medium, row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to carefully examine the provided inputs and write an elaborated critique of them, then grade them with a reward. The reward is a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good. The prediction to grade is under the keys prefixed with `output_`, the input it answers under the keys prefixed with `input_` and, when available, the expected values under the keys prefixed with `gold_`.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'input_question': 'How do I stop a door from squeaking?', 'output_answer': 'Spray the hinges with water.', 'gold_answer': 'Oil the hinge pins.'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "critique": {
+                  "description": "The elaborated critique of the provided inputs",
+                  "title": "Critique",
+                  "type": "string"
+                },
+                "reward": {
+                  "title": "Reward",
+                  "type": "number",
+                  "enum": [
+                    0.0,
+                    0.05,
+                    0.1,
+                    0.15,
+                    0.2,
+                    0.25,
+                    0.3,
+                    0.35,
+                    0.4,
+                    0.45,
+                    0.5,
+                    0.55,
+                    0.6,
+                    0.65,
+                    0.7,
+                    0.75,
+                    0.8,
+                    0.85,
+                    0.9,
+                    0.95,
+                    1.0
+                  ],
+                  "description": "The reward value corresponding to the critique (a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good)"
+                }
+              },
+              "required": [
+                "critique",
+                "reward"
+              ],
+              "title": "CritiqueWithReward",
+              "type": "object"
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "medium, row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to carefully examine the provided inputs and write an elaborated critique of them, then grade them with a reward. The reward is a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good. The prediction to grade is under the keys prefixed with `output_`, the input it answers under the keys prefixed with `input_` and, when available, the expected values under the keys prefixed with `gold_`.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'input_question': 'How do I cool a room without air conditioning?', 'output_answer': 'Run a fan and drink cold water.', 'gold_answer': 'Shade the windows by day and open them at night.'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "critique": {
+                  "description": "The elaborated critique of the provided inputs",
+                  "title": "Critique",
+                  "type": "string"
+                },
+                "reward": {
+                  "title": "Reward",
+                  "type": "number",
+                  "enum": [
+                    0.0,
+                    0.05,
+                    0.1,
+                    0.15,
+                    0.2,
+                    0.25,
+                    0.3,
+                    0.35,
+                    0.4,
+                    0.45,
+                    0.5,
+                    0.55,
+                    0.6,
+                    0.65,
+                    0.7,
+                    0.75,
+                    0.8,
+                    0.85,
+                    0.9,
+                    0.95,
+                    1.0
+                  ],
+                  "description": "The reward value corresponding to the critique (a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good)"
+                }
+              },
+              "required": [
+                "critique",
+                "reward"
+              ],
+              "title": "CritiqueWithReward",
+              "type": "object"
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "small, row 1": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to carefully examine the provided inputs and write an elaborated critique of them, then grade them with a reward. The reward is a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good. The prediction to grade is under the keys prefixed with `output_`, the input it answers under the keys prefixed with `input_` and, when available, the expected values under the keys prefixed with `gold_`.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'input_question': 'How do I keep basil alive indoors?', 'output_answer': 'Put it in a sunny window.', 'gold_answer': 'Six hours of light, and water when the soil is dry.'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "critique": {
+                  "description": "The elaborated critique of the provided inputs",
+                  "title": "Critique",
+                  "type": "string"
+                },
+                "reward": {
+                  "title": "Reward",
+                  "type": "number",
+                  "enum": [
+                    0.0,
+                    0.05,
+                    0.1,
+                    0.15,
+                    0.2,
+                    0.25,
+                    0.3,
+                    0.35,
+                    0.4,
+                    0.45,
+                    0.5,
+                    0.55,
+                    0.6,
+                    0.65,
+                    0.7,
+                    0.75,
+                    0.8,
+                    0.85,
+                    0.9,
+                    0.95,
+                    1.0
+                  ],
+                  "description": "The reward value corresponding to the critique (a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good)"
+                }
+              },
+              "required": [
+                "critique",
+                "reward"
+              ],
+              "title": "CritiqueWithReward",
+              "type": "object"
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "small, row 2": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to carefully examine the provided inputs and write an elaborated critique of them, then grade them with a reward. The reward is a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good. The prediction to grade is under the keys prefixed with `output_`, the input it answers under the keys prefixed with `input_` and, when available, the expected values under the keys prefixed with `gold_`.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'input_question': 'How do I stop a door from squeaking?', 'output_answer': 'Put some oil on it.', 'gold_answer': 'Oil the hinge pins.'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "critique": {
+                  "description": "The elaborated critique of the provided inputs",
+                  "title": "Critique",
+                  "type": "string"
+                },
+                "reward": {
+                  "title": "Reward",
+                  "type": "number",
+                  "enum": [
+                    0.0,
+                    0.05,
+                    0.1,
+                    0.15,
+                    0.2,
+                    0.25,
+                    0.3,
+                    0.35,
+                    0.4,
+                    0.45,
+                    0.5,
+                    0.55,
+                    0.6,
+                    0.65,
+                    0.7,
+                    0.75,
+                    0.8,
+                    0.85,
+                    0.9,
+                    0.95,
+                    1.0
+                  ],
+                  "description": "The reward value corresponding to the critique (a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good)"
+                }
+              },
+              "required": [
+                "critique",
+                "reward"
+              ],
+              "title": "CritiqueWithReward",
+              "type": "object"
+            }
+          }
+        },
+        "temperature": 0.0
+      },
+      "small, row 3": {
+        "messages": [
+          {
+            "role": "system",
+            "content": [
+              "",
+              "Your task is to carefully examine the provided inputs and write an elaborated critique of them, then grade them with a reward. The reward is a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good. The prediction to grade is under the keys prefixed with `output_`, the input it answers under the keys prefixed with `input_` and, when available, the expected values under the keys prefixed with `gold_`.",
+              ""
+            ]
+          },
+          {
+            "role": "user",
+            "content": "{'input_question': 'How do I cool a room without air conditioning?', 'output_answer': 'Use a fan.', 'gold_answer': 'Shade the windows by day and open them at night.'}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "structured_output",
+            "strict": true,
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "critique": {
+                  "description": "The elaborated critique of the provided inputs",
+                  "title": "Critique",
+                  "type": "string"
+                },
+                "reward": {
+                  "title": "Reward",
+                  "type": "number",
+                  "enum": [
+                    0.0,
+                    0.05,
+                    0.1,
+                    0.15,
+                    0.2,
+                    0.25,
+                    0.3,
+                    0.35,
+                    0.4,
+                    0.45,
+                    0.5,
+                    0.55,
+                    0.6,
+                    0.65,
+                    0.7,
+                    0.75,
+                    0.8,
+                    0.85,
+                    0.9,
+                    0.95,
+                    1.0
+                  ],
+                  "description": "The reward value corresponding to the critique (a float between 0.0 and 1.0, 0.0 being very bad and 1.0 very good)"
+                }
+              },
+              "required": [
+                "critique",
+                "reward"
+              ],
+              "title": "CritiqueWithReward",
+              "type": "object"
+            }
+          }
+        },
+        "temperature": 0.0
+      }
+    }
+  }
+}

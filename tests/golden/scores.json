@@ -1,0 +1,168 @@
+{
+  "cells": {
+    "advice": {
+      "large": {
+        "accuracy": null,
+        "cost": 0.004964,
+        "on_frontier": true,
+        "reward": 0.9499999881,
+        "reward_cost": 0.00384,
+        "status": "COMPLETED",
+        "total_tokens": 605.0
+      },
+      "medium": {
+        "accuracy": null,
+        "cost": 0.000628,
+        "on_frontier": true,
+        "reward": 0.6666666865,
+        "reward_cost": 0.00384,
+        "status": "COMPLETED",
+        "total_tokens": 491.0
+      },
+      "small": {
+        "accuracy": null,
+        "cost": 6.01e-05,
+        "on_frontier": true,
+        "reward": 0.5999999642,
+        "reward_cost": 0.00384,
+        "status": "COMPLETED",
+        "total_tokens": 445.0
+      }
+    },
+    "facts": {
+      "large": {
+        "accuracy": 1.0,
+        "cost": 0.0035,
+        "on_frontier": true,
+        "reward": 1.0,
+        "reward_cost": null,
+        "status": "COMPLETED",
+        "total_tokens": 551.0
+      },
+      "medium": {
+        "accuracy": 0.5833333731,
+        "cost": 0.000524,
+        "on_frontier": false,
+        "reward": 0.5,
+        "reward_cost": null,
+        "status": "COMPLETED",
+        "total_tokens": 496.0
+      },
+      "small": {
+        "accuracy": 1.0,
+        "cost": 5.83e-05,
+        "on_frontier": true,
+        "reward": 0.75,
+        "reward_cost": null,
+        "status": "COMPLETED",
+        "total_tokens": 478.0
+      }
+    },
+    "weather": {
+      "large": {
+        "accuracy": null,
+        "cost": 0.004648,
+        "on_frontier": true,
+        "reward": 1.0,
+        "reward_cost": null,
+        "status": "COMPLETED",
+        "total_tokens": 700.0
+      },
+      "medium": {
+        "accuracy": null,
+        "cost": 0.0008144,
+        "on_frontier": false,
+        "reward": 0.555555582,
+        "reward_cost": null,
+        "status": "COMPLETED",
+        "total_tokens": 664.0
+      },
+      "small": {
+        "accuracy": null,
+        "cost": 7.98e-05,
+        "on_frontier": true,
+        "reward": 0.8333333135,
+        "reward_cost": null,
+        "status": "COMPLETED",
+        "total_tokens": 609.0
+      }
+    }
+  },
+  "meta": {
+    "datasets": [
+      "facts",
+      "weather",
+      "advice"
+    ],
+    "directions": {
+      "advice": "max",
+      "facts": "max",
+      "weather": "max"
+    },
+    "frontier_by_ds": {
+      "advice": [
+        "small",
+        "medium",
+        "large"
+      ],
+      "facts": [
+        "small",
+        "large"
+      ],
+      "weather": [
+        "small",
+        "large"
+      ]
+    },
+    "metric_directions": {
+      "accuracy": "max",
+      "cost": "min",
+      "reward_cost": "min",
+      "total_tokens": "min"
+    },
+    "metrics": [
+      "reward",
+      "cost",
+      "total_tokens",
+      "accuracy",
+      "reward_cost"
+    ],
+    "models": [
+      "small",
+      "medium",
+      "large"
+    ],
+    "objectives_by_ds": {
+      "advice": [
+        [
+          "reward",
+          "max"
+        ],
+        [
+          "cost",
+          "min"
+        ]
+      ],
+      "facts": [
+        [
+          "reward",
+          "max"
+        ],
+        [
+          "cost",
+          "min"
+        ]
+      ],
+      "weather": [
+        [
+          "reward",
+          "max"
+        ],
+        [
+          "cost",
+          "min"
+        ]
+      ]
+    }
+  }
+}
