@@ -272,7 +272,7 @@ def _flat(value, path=()):
 def _moved_values(golden, now) -> list[str]:
     old, new, gone = dict(_flat(golden)), dict(_flat(now)), "(absent)"
     return [
-        f"{key}: {old.get(key, gone)!r} -> {new.get(key, gone)!r}"
+        f"{key}: was {old.get(key, gone)!r}, now {new.get(key, gone)!r}"
         for key in {**old, **new}
         if old.get(key, gone) != new.get(key, gone)
     ]
