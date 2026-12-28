@@ -16,6 +16,8 @@ _DATA_URI = re.compile(_URI_HEAD + r"([A-Za-z0-9+/]+={0,2})")
 # Base64 wrapped over lines, as `base64` writes a file: read so where all of a string is one file, not inside a prompt.
 _BASE64 = re.compile(r"[A-Za-z0-9+/\r\n]+={0,2}[\r\n]*")
 _WHOLE_URI = re.compile(_URI_HEAD + f"({_BASE64.pattern})")
+# The extensions of audio files, which the framework's `Audio` names in `format`.
+_AUDIO = ("wav", "mp3", "flac", "ogg", "oga", "opus", "aac", "m4a", "mp4", "webm", "weba", "aiff", "aif", "aifc", "wma", "amr", "mpeg", "mpga", "au", "caf", "pcm16")
 
 
 def without_files(value):
@@ -45,8 +47,8 @@ def _kind(part: dict) -> str | None:
     for key in ("mime_type", "media_type", "mimeType"):
         if key in part:
             return part[key] or "file"
-    if {"format", "url", "path"} <= part.keys():  # the framework's `Audio`, in any format
-        return f"audio/{part['format'] or 'wav'}"
+    if str(part.get("format")).lower() in _AUDIO:  # the framework's `Audio`, whose `get_json` holds no more than this
+        return f"audio/{part['format']}"
     return None
 
 

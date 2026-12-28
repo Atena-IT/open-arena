@@ -12,6 +12,8 @@ import os
 import subprocess
 import sys
 
+import synalinks
+
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 import openarena.programs  # noqa: E402, F401  what a run imports
@@ -42,8 +44,8 @@ def _inputs(image: str, clip: str, uri: str) -> dict:
     return {
         "messages": _messages(uri, clip),
         "data": [{
-            "picture": {"url": None, "path": None, "data": image, "mime_type": "image/png"},  # the framework's `Image`
-            "speech": {"url": None, "path": None, "data": clip, "format": None},  # and `Audio`
+            "picture": {"data": image, "mime_type": "image/png"},  # the framework's `Image`, as its `get_json` gives it
+            "speech": {"data": clip, "format": "wav"},  # and `Audio`
             "shot": {"type": "image", "data": image, "mimeType": "image/png"},  # an MCP tool's image
         }],
         "kwargs": {"note": f"see {uri} above"},
@@ -87,14 +89,15 @@ def test_a_file_is_found_whatever_its_format_its_parameters_or_its_line_breaks()
     wrapped = base64.encodebytes(PNG).decode()  # 76 characters a line, as `base64` writes a file
     said = json.dumps(without_files([
         {"type": "input_audio", "input_audio": {"data": CLIP, "format": "aiff"}},  # `as_audio`: the file's extension
-        {"url": None, "path": None, "data": CLIP, "format": "mp4"},  # the framework's `Audio`
+        synalinks.Audio(data=CLIP, format="mp4").get_json(),  # the framework's own, which drops what is None
+        synalinks.Image(data=IMAGE, mime_type="image/png").get_json(),
         {"type": "input_audio", "input_audio": {"data": base64.encodebytes(WAV).decode(), "format": "wav"}},
         {"data": wrapped, "mime_type": "image/png"},
         {"url": f"data:image/png;base64,{wrapped}"},
         {"url": f"data:image/png;name=my%20cat.png;base64,{IMAGE}"},
     ]))
     assert not [part for part in (IMAGE[20:60], CLIP[20:60], wrapped.split()[3], "ZYXWVUTS") if part in said]
-    assert said.count(f"<image/png, {len(PNG)} bytes>") == 3
+    assert said.count(f"<image/png, {len(PNG)} bytes>") == 4
     assert all(f"<audio/{kind}, {len(WAV)} bytes>" in said for kind in ("aiff", "mp4", "wav"))
 
 
