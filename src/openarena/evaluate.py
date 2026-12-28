@@ -518,8 +518,10 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
             kwargs = build_models(entry.kwargs)
             cls = ALL_OBJECTS_DICT.get(entry.class_name.lower())
             # The entry's arguments are the constructor's. `get` with a `config` rebuilds a saved metric, and
-            # `pass_at_k` and its like ask that for the `reward` they were saved with (ABC-364).
-            instance = cls(**kwargs) if inspect.isclass(cls) else synalinks.metrics.get({"class_name": entry.class_name, "config": kwargs})
+            # `pass_at_k` and its like ask that for the `reward` they were saved with (ABC-364). An entry that writes
+            # that `reward` out is such a saved metric, and `get` rebuilds it.
+            built = inspect.isclass(cls) and "reward" not in kwargs
+            instance = cls(**kwargs) if built else synalinks.metrics.get({"class_name": entry.class_name, "config": kwargs})
         else:
             instance = synalinks.metrics.get(entry.class_name)
         if instance is not None:
@@ -529,6 +531,8 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
                 f"{context}: identifier {entry.class_name!r} resolved to None — "
                 f"not a known metric or reward class."
             )
+        if entry.alias and isinstance(instance, synalinks.metrics.Metric):
+            instance.name = entry.alias  # a result is read by the metric's own name: under another, the column is empty
         if (
             beside
             and key not in _REWARD_TYPES

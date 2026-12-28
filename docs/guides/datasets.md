@@ -1182,7 +1182,9 @@ or a mapping with `class`, an `alias` (the column's name, never `reward`), a
 
 `pass_at_k`, `pass_hat_k` and `gap_k` take `k`, a whole number of 1 or more (1
 when left out): `{class: pass_at_k, k: 2}`. They give one value per batch of
-rows, and read a batch as the samples of one question.
+rows, and read a batch as the samples of one question: set the dataset's
+`repeat` and `batch_size` to the largest `k` you ask for, since a batch smaller
+than `k` scores as a `k` of its own size.
 
 ```yaml
 datasets:

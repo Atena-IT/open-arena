@@ -998,6 +998,24 @@ def test_a_sampled_metric_written_with_k_builds_and_scores_with_it(tmp_path, mon
     assert cells[("right", name)][0] == pytest.approx(at_1) and cells[("right", f"{name}_2")][0] == pytest.approx(at_2)
 
 
+def test_each_plain_metrics_alias_names_its_own_column(tmp_path, monkeypatch):
+    """Two `pass_at_k` with different `k` are told apart by `alias`, which left the column empty."""
+    _fake_model(monkeypatch, [])
+    metrics = [{"class": "pass_at_k", "alias": "at_1"}, {"class": "pass_at_k", "k": 2, "alias": "at_2"}, {"class": "accuracy", "alias": "words"}]
+    cells = _cells(asyncio.run(run_sweep(str(_config(tmp_path, metrics=metrics)), state_dir=tmp_path / "state")))
+    assert [cells[("right", name)][0] for name in ("at_1", "at_2", "words")] == [1.0, 1.0, 1.0]
+    assert [cells[("wrong", name)][0] for name in ("at_1", "at_2", "words")] == [0.0, 0.0, 0.0]
+
+
+def test_a_sampled_metric_given_its_reward_as_the_framework_saves_it_still_takes_it():
+    from openarena.config import MetricEntry
+    from openarena.evaluate import _instantiate_metrics
+
+    reward = synalinks.saving.serialize_synalinks_object(synalinks.rewards.ExactMatch(in_mask=["answer"]))
+    [(_, metric, _, _)] = _instantiate_metrics([MetricEntry.model_validate({"class": "pass_at_k", "k": 2, "reward": reward})], context="metrics")
+    assert metric.k == 2 and isinstance(metric.reward, synalinks.rewards.ExactMatch)
+
+
 @pytest.mark.parametrize("class_name", ["PassAtK", "PassHatK", "GapK"])
 def test_a_sampled_metric_named_by_its_class_takes_k_too(class_name):
     from openarena.config import MetricEntry
