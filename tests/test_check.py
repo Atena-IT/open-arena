@@ -732,3 +732,28 @@ def test_the_rename_suggested_for_a_key_that_is_not_text_is_quoted():
         (problem,) = check_registry("models", {key: {"model": "a/b"}}).errors
         assert f"e.g. `{quoted}:`" in problem.fix
         assert yaml.safe_load(f"{quoted}: x") == {quoted.strip('"'): "x"}
+
+
+def test_a_folder_datasets_media_is_checked_where_the_check_reads_files(tmp_path):
+    from openarena.config import check_registry
+
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    (photos / "1.json").write_text('{"q": "?", "image": "gone.png"}')
+    entry = {
+        "type": "folder",
+        "config": {"path": str(photos), "input_template": '{"messages": [{"role": "user", "content": [{{ image | as_image | tojson }}]}]}'},
+        "generator": {},
+        "reward": "r",
+    }
+    _write(tmp_path / "configs", "rewards", {"r": {"type": "exact_match"}})
+    path = _write(tmp_path / "configs", "datasets", {"d": entry})
+    report = check_file(path)
+    assert _message(report, "datasets.d.config.path").startswith("row 1 (1.json): ") and "gone.png" in _message(report, "datasets.d.config.path")
+    assert ("error", "datasets.d.config.path") in _problems(report)
+    # In memory, as the app holds a registry, no file is read.
+    assert not check_registry("datasets", {"d": entry}).errors
+    (photos / "gone.png").write_bytes(b"x")
+    assert not check_file(path).errors
+    # A folder that is not where the check runs is not this check's to report.
+    assert not check_file(_write(tmp_path / "configs", "datasets", {"d": {**entry, "config": {**entry["config"], "path": "nowhere"}}})).errors

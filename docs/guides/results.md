@@ -132,7 +132,7 @@ needs to be read alone.
 | status | meaning | what to do |
 |---|---|---|
 | `COMPLETED` | every row was asked and scored | read the value |
-| `FAILED` | the cell gave no score: no row got an answer (a missing key, a model server down, an unknown model id), an agent's MCP servers gave no tools, a Harbor cell where no task got an answer | read the error; it is the setup, not the model. Fix it and run again: the cell runs again |
+| `FAILED` | the cell gave no score: no row got an answer (a missing key, a model server down, an unknown model id), an agent's MCP servers gave no tools, a `folder` dataset names an image or audio file that cannot be sent, a Harbor cell where no task got an answer | read the error; it is the setup, not the model. Fix it and run again: the cell runs again |
 | `INVALID` | the cell raised any other error: a template, a reward that cannot be built | read the error, fix, run again |
 | `null` | the cell has no trial | the run did not reach it |
 

@@ -981,3 +981,37 @@ def test_a_cells_error_keeps_every_line_of_its_exceptions_message():
     except ValueError:
         assert _last_line(traceback.format_exc()) == "ValueError: bad"  # any other exception keeps its name
     assert len(_last_line(failed("x" * 5000))) == MAX_ERROR
+
+
+def test_a_bad_media_file_stops_a_cell_before_its_first_call(tmp_path, monkeypatch):
+    calls, events = [], []
+
+    async def answer(self, messages, schema=None, **kwargs):
+        calls.append(self.model)
+        return JsonDataModel(json={"answer": "4"}, schema=schema)
+
+    monkeypatch.setattr(synalinks.LanguageModel, "__call__", answer)
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    (photos / "ok.png").write_bytes(b"\x89PNG")
+    for number, image in enumerate(("ok.png", "ok.png", "gone.png"), 1):
+        (photos / f"{number}.json").write_text(json.dumps({"q": "What is shown?", "image": image, "answer": "4"}))
+    config = yaml.safe_load(_config(tmp_path).read_text())
+    config["datasets"]["qa"] = {
+        "type": "folder",
+        "config": {
+            "path": str(photos),
+            "input_template": '{"messages": [{"role": "user", "content": [{{ image | as_image | tojson }}]}]}',
+            "output_template": '{"answer": {{ answer | tojson }}}',
+            "output_schema": A_SCHEMA,
+        },
+        "reward": "exact",
+    }
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(config))
+    result = asyncio.run(run_sweep(str(path), state_dir=tmp_path / "state", on_event=events.append))
+    assert calls == []
+    assert {status for _, status, _ in _cells(result).values()} == {"FAILED"}
+    [end] = [e for e in events if e["event"] == "dataset_end"]
+    for model in ("right", "wrong"):
+        assert "dataset 'qa', row 3 (3.json): " in end["errors"][model] and "gone.png" in end["errors"][model]

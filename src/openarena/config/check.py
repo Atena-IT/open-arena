@@ -650,6 +650,25 @@ def _datasets(ctx: _Context, name: str, entry: dict, where: str) -> None:
         for key, (message, fix) in _NOT_FOR_TASK_FOLDERS.items():
             if str(harbor.get(key) or "").strip():
                 ctx.report.error(f"{where}.harbor.{key}", message, f"remove `{key}:` from {where}.harbor; {fix}")
+    # Read only where the check reads files: `check_registry`, which the app calls on a registry it holds, never does.
+    if ctx.folder is not None and entry.get("type") == "folder":
+        _folder_media(ctx, name, entry, where)
+
+
+def _folder_media(ctx: _Context, name: str, entry: dict, where: str) -> None:
+    """A `folder` dataset's images and audio, checked as a run checks them, when its folder can be read from here."""
+    if engine_catalogs() is None:
+        return
+    from openarena.datasets import load_dataset_from_config
+    from openarena.datasets.dataset import MediaError
+
+    try:
+        load_dataset_from_config({"datasets": {name: flatten_dataset(entry)}}, name=name).check_media()
+    except MediaError as e:
+        fix = "fix that row, or the file it names: it must be in the dataset's folder and at most 20 MB"
+        ctx.report.error(f"{where}.config.path", str(e), fix)
+    except Exception:  # noqa: BLE001 - a dataset that cannot be built from here: the checks above say what its entry gets wrong
+        return
 
 
 def _evaluations(ctx: _Context, name: str, entry: dict, where: str) -> None:

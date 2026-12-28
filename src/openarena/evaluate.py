@@ -57,6 +57,7 @@ from openarena.callbacks.otel import OtelCallback  # noqa: E402
 from openarena.config import Config, MetricEntry  # noqa: E402
 from openarena.config.model_types import MODEL_TYPES  # noqa: E402
 from openarena.datasets import load_dataset_from_config  # noqa: E402
+from openarena.datasets.dataset import MediaError  # noqa: E402
 from openarena.harbor import Slots  # noqa: E402
 from openarena.lookups.prices import ensure_priced  # noqa: E402
 from openarena import list_price  # noqa: E402, F401 (a call billed at $0 costs its tokens, ABC-264)
@@ -1569,6 +1570,12 @@ async def run_sweep(
                     else f"dataset '{ds_name}' has no rows: check " + (f"its path '{where}'" if where else "its source")
                 )
                 broken.update({m: keras_tuner.errors.FailedTrialError(why) for m in model_ids})
+            elif pending:
+                # A bad image or audio file would end its cell at that row, with the rows before it paid for (ABC-360).
+                try:
+                    ds.check_media()
+                except MediaError as e:
+                    broken.update({m: keras_tuner.errors.FailedTrialError(f"dataset '{ds_name}', {e}") for m in pending})
             emit(
                 {
                     "event": "dataset_ready",

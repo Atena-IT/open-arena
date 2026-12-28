@@ -19,7 +19,7 @@ import pytest
 import synalinks
 
 from openarena.datasets import get, load_dataset_from_config
-from openarena.datasets.dataset import MEDIA_DIR, Dataset, _close_objects, _coerce_schema
+from openarena.datasets.dataset import MEDIA_DIR, Dataset, MediaError, _close_objects, _coerce_schema
 from openarena.datasets.folder_dataset import FolderDataset
 from openarena.datasets.huggingface_dataset import HuggingFaceDataset
 from openarena.datasets.local_dataset import LocalDataset
@@ -736,3 +736,73 @@ def test_a_harbor_dataset_over_rows_reads_a_question_and_an_answer_when_it_names
     assert next(iter(kept))[0][0].get_json() == {"question": "2+2", "hint": "x"}
     chat = {k: v for k, v in entry.items() if k != "harbor"}
     assert load_dataset_from_config({"datasets": {"d": chat}}, "d").input_data_model is synalinks.ChatMessages
+
+
+# -- a folder's media, checked before the first call -----------------------------
+
+
+def _photos(tmp_path, *images, **kwargs):
+    """A folder dataset with one row per name in `images` (`images/1.png` is there, `images/big.png` is over a lowered cap)."""
+    (tmp_path / "ds" / "images").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "ds" / "images" / "1.png").write_bytes(PNG)
+    (tmp_path / "ds" / "images" / "big.png").write_bytes(PNG + b"x" * 100)
+    (tmp_path / "secret.png").write_bytes(PNG)
+    for number, image in enumerate(images, 1):
+        (tmp_path / "ds" / f"{number}.json").write_text(json.dumps({"q": "What is shown?", "m": image}))
+    return FolderDataset(tmp_path / "ds", pattern="*.json", **{"input_template": WITH_MEDIA % "as_image", **kwargs})
+
+
+@pytest.mark.parametrize(
+    "image, says",
+    [
+        ("images/gone.png", "cannot be read"),
+        ("../secret.png", "outside the dataset's folder"),
+        ("images/big.png", "over the"),
+        ("images", "is not a file"),
+        (None, "no image or audio"),
+    ],
+)
+def test_a_folders_media_is_checked_before_a_row_is_sent_naming_the_row_and_the_file(tmp_path, monkeypatch, image, says):
+    monkeypatch.setattr("openarena.datasets.dataset.MAX_MEDIA_BYTES", len(PNG))
+    ds = _photos(tmp_path, "images/1.png", image)
+    with pytest.raises(MediaError) as raised:
+        ds.check_media()
+    message = str(raised.value)
+    assert message.startswith("row 2 (2.json): ") and says in message, message
+    assert image is None or image.rsplit("/", 1)[-1] in message, message
+
+
+def test_the_media_check_refuses_a_link_that_leads_out_of_the_folder(tmp_path):
+    ds = _photos(tmp_path, "link.png")
+    try:
+        (tmp_path / "ds" / "link.png").symlink_to(tmp_path / "secret.png")
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+    with pytest.raises(MediaError, match=r"row 1 \(1.json\): 'link.png' is outside the dataset's folder"):
+        ds.check_media()
+
+
+def test_the_media_check_reads_no_bytes_and_stops_at_the_limit(tmp_path, monkeypatch):
+    opened = os.fdopen
+
+    def unread(fd, *args, **kwargs):
+        file = opened(fd, *args, **kwargs)
+        monkeypatch.setattr(file, "read", lambda *a: pytest.fail("the check read a media file"), raising=False)
+        return file
+
+    ds = _photos(tmp_path, "images/1.png", "images/1.png", "images/gone.png", limit=2, output_template='{"a": {{ q | tojson }}}')
+    monkeypatch.setattr(os, "fdopen", unread)
+    ds.check_media()
+
+
+def test_a_template_error_or_a_record_that_does_not_parse_is_left_to_the_run(tmp_path):
+    ds = _photos(tmp_path, "images/1.png", output_template='{"a": {{ missing_column | tojson }}}')
+    ds.check_media()
+    (tmp_path / "ds" / "2.json").write_text("{not json")
+    ds.check_media()
+
+
+def test_a_dataset_that_sends_no_media_is_not_walked_for_it(tmp_path, monkeypatch):
+    ds = _photos(tmp_path, "images/gone.png", input_template='{"q": {{ q | tojson }}}')
+    monkeypatch.setattr(ds, "_iter_rows", lambda: pytest.fail("rows were read"))
+    ds.check_media()
