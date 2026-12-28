@@ -829,6 +829,22 @@ def test_a_harbor_tasks_linked_folder_is_hashed_as_the_trial_copies_it(tmp_path)
     assert HarborTasksDataset(root).files_hash({}) != before
 
 
+def test_a_link_that_leads_nowhere_it_can_be_followed_fails_no_hash(tmp_path):
+    from openarena.datasets.harbor_tasks_dataset import HarborTasksDataset
+
+    (tmp_path / "ds").mkdir()
+    (tmp_path / "ds" / "1.json").write_text('{"m": "p.png"}')
+    folder = FolderDataset(tmp_path / "ds", pattern="*.json", input_template="{{ m | as_image }}")
+    tasks = _tasks(tmp_path)
+    before = folder.files_hash({}), HarborTasksDataset(tasks).files_hash({})
+    try:
+        (tmp_path / "ds" / "loop").symlink_to("loop")
+        (tasks / "a-task" / "loop").symlink_to("loop")
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+    assert (folder.files_hash({}), HarborTasksDataset(tasks).files_hash({})) == before
+
+
 def test_a_file_that_cannot_be_read_fails_no_hash(tmp_path, monkeypatch):
     from openarena.datasets import dataset
 

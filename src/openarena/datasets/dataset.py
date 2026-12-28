@@ -49,10 +49,15 @@ def walk_files(folder, *, skip=None, follow_links=False):
             if entry.name in _LEFT_BEHIND or entry.name.startswith("._"):
                 continue
             # The type the listing gives: a `stat` or a `realpath` per file is a round trip each on a network disk.
-            if entry.is_dir(follow_symlinks=follow_links):
+            try:
+                is_folder = entry.is_dir(follow_symlinks=follow_links)
+                is_file = not is_folder and entry.is_file()
+            except OSError:
+                continue  # a link into itself, or into a folder that cannot be entered
+            if is_folder:
                 if skip is None or os.path.realpath(entry.path) != skip:
                     folders.append(entry.path)
-            elif entry.is_file() and (follow_links or not entry.is_symlink() or Path(os.path.realpath(entry.path)).is_relative_to(root)):
+            elif is_file and (follow_links or not entry.is_symlink() or Path(os.path.realpath(entry.path)).is_relative_to(root)):
                 yield Path(entry.path)
 
 
