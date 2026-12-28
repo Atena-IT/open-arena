@@ -11,10 +11,11 @@ import functools
 import re
 
 # A file in a `data:` URI, wherever the URI is: an `image_url` part, a field, the middle of a prompt.
-_URI_HEAD = r"data:([\w.+-]+/[\w.+-]+)?(?:;[^;,\s]*)*;base64,"
+# A parameter stops at the next `data:`: one that runs past it makes each `data:` read the rest of the text.
+_URI_HEAD = r"data:([\w.+-]+/[\w.+-]+)?(?:;(?:(?!data:)[^;,\s])*)*;base64,"
 _DATA_URI = re.compile(_URI_HEAD + r"([A-Za-z0-9+/]+={0,2})")
 # Base64 wrapped over lines, as `base64` writes a file: read so where all of a string is one file, not inside a prompt.
-_BASE64 = re.compile(r"[A-Za-z0-9+/\r\n]+={0,2}[\r\n]*")
+_BASE64 = re.compile(r"[A-Za-z0-9+/\r\n]+(?:={1,2}[\r\n]*)?")
 _WHOLE_URI = re.compile(_URI_HEAD + f"({_BASE64.pattern})")
 # The extensions of audio files, which the framework's `Audio` names in `format`.
 _AUDIO = ("wav", "mp3", "flac", "ogg", "oga", "opus", "aac", "m4a", "mp4", "webm", "weba", "aiff", "aif", "aifc", "wma", "amr", "mpeg", "mpga", "au", "caf", "pcm16")

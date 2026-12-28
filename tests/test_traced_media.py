@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 import synalinks
 
@@ -99,6 +100,15 @@ def test_a_file_is_found_whatever_its_format_its_parameters_or_its_line_breaks()
     assert not [part for part in (IMAGE[20:60], CLIP[20:60], wrapped.split()[3], "ZYXWVUTS") if part in said]
     assert said.count(f"<image/png, {len(PNG)} bytes>") == 4
     assert all(f"<audio/{kind}, {len(WAV)} bytes>" in said for kind in ("aiff", "mp4", "wav"))
+
+
+def test_text_that_only_looks_like_a_file_is_read_in_time():
+    took = []
+    for value in ("data:;" * 10000, {"data": "x" + "\n" * 50000 + " "}):
+        start = time.perf_counter()
+        assert without_files(value) == value
+        took.append(time.perf_counter() - start)
+    assert max(took) < 2, took
 
 
 class _Leaf:
