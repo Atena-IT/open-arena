@@ -16,6 +16,7 @@ os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 import openarena.programs  # noqa: E402, F401  what a run imports
 from openarena.hooks.otel import _content_at_begin, _content_at_end  # noqa: E402
+from openarena.traced_media import without_files  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"ABCDEFGH" * 400
 WAV = b"RIFF" + b"ZYXWVUTS" * 400
@@ -82,6 +83,21 @@ def test_a_span_stores_each_inlined_file_as_its_kind_and_size(tmp_path, monkeypa
     assert b"what is this?" in stored and not [part for part in WHOLE if part in stored]
 
 
+def test_a_file_is_found_whatever_its_format_its_parameters_or_its_line_breaks():
+    wrapped = base64.encodebytes(PNG).decode()  # 76 characters a line, as `base64` writes a file
+    said = json.dumps(without_files([
+        {"type": "input_audio", "input_audio": {"data": CLIP, "format": "aiff"}},  # `as_audio`: the file's extension
+        {"url": None, "path": None, "data": CLIP, "format": "mp4"},  # the framework's `Audio`
+        {"type": "input_audio", "input_audio": {"data": base64.encodebytes(WAV).decode(), "format": "wav"}},
+        {"data": wrapped, "mime_type": "image/png"},
+        {"url": f"data:image/png;base64,{wrapped}"},
+        {"url": f"data:image/png;name=my%20cat.png;base64,{IMAGE}"},
+    ]))
+    assert not [part for part in (IMAGE[20:60], CLIP[20:60], wrapped.split()[3], "ZYXWVUTS") if part in said]
+    assert said.count(f"<image/png, {len(PNG)} bytes>") == 3
+    assert all(f"<audio/{kind}, {len(WAV)} bytes>" in said for kind in ("aiff", "mp4", "wav"))
+
+
 class _Leaf:
     def __init__(self, data):
         self.data = data
@@ -100,6 +116,8 @@ def test_an_opentelemetry_span_holds_no_file_a_tool_answers_or_a_prompt_quotes()
     ]
     said = _content_at_begin("chat", [_Leaf({"messages": messages})], {})["gen_ai.input.messages"]
     assert IMAGE not in said and "see <image/png" in said
+    said = _content_at_begin("execute_tool", None, {"image": f"data:image/png;base64,{IMAGE}"})["gen_ai.tool.call.arguments"]
+    assert IMAGE not in said and f"<image/png, {len(PNG)} bytes>" in said
     # A tool's own arguments stay whole, also where they read like a message's part.
     arguments = {"type": "user", "user": "bob"}
     said = _content_at_begin("execute_tool", None, arguments)["gen_ai.tool.call.arguments"]

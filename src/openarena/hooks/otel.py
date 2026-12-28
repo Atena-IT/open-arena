@@ -501,7 +501,7 @@ def _content_at_begin(op: str, inputs, kwargs) -> dict:
         arguments = {k: v for k, v in (kwargs or {}).items() if k != "training"}
         return {
             "gen_ai.tool.call.arguments": json.dumps(
-                arguments or _json_leaves(inputs), default=str
+                without_files(arguments) or _json_leaves(inputs), default=str
             )
         }
     if op != "chat":
