@@ -385,7 +385,12 @@ Each finished cell is saved with a hash of the config it was computed from,
 beside its state (`<state-dir>/NAME/<dataset>/cells.json`): its model's entry,
 its dataset's entry (with the `metrics` every dataset gets) and its reward's
 entry, each with the entries they name (a judge model, an MCP server, an
-environment), as written. A key counts unless it is known not to change a
+environment), as written, and the content of the local files the dataset reads:
+a `local` dataset's file, a `folder` dataset's records (and, when a template
+reads images or audio, every file of the folder), the task folders a
+`harbor_tasks` dataset runs. Content alone counts, not a file's path, time or
+line endings, so switching git branches and back, or copying the workspace,
+runs nothing again. A key counts unless it is known not to change a
 score: `description` and `tags` of an entry, and a dataset's `batch_size`, do
 not, and editing them runs nothing again. One exception: with a `pass_at_k`,
 `pass_hat_k` or `gap_k` metric, which gives one value per batch, changing
@@ -399,12 +404,17 @@ the run says so in one line
 (`qa · right: its model changed since it last ran, so it runs again`). State
 saved before the hash existed, or by a version of the engine that hashes
 differently, is reused as it is and takes the config of that run: a change
-made on the first run after an upgrade is not noticed, the next one is.
+made on the first run after an upgrade is not noticed, the next one is. The same
+holds for the files, in state saved before they were hashed. A file or folder
+that cannot be read invalidates nothing: the run says so, and the next one
+compares again.
 The engine's own version is not in the hash, so upgrading it runs nothing
 again: after a release whose notes say a score is computed differently, use
 `--no-cache`. The score a rerun cell had is not kept.
-What the hash does not see
-is what a file holds, so use `--no-cache` to start over after those:
+The hash does not see the files
+of an environment's build folder, the local `data_files` of a `huggingface`
+dataset, or rows that change behind a platform's or the Hub's name, so use
+`--no-cache` to start over after those:
 
 | you changed | finished cells are | do |
 |---|---|---|
@@ -413,7 +423,8 @@ is what a file holds, so use `--no-cache` to start over after those:
 | `description`, `tags` | still right | run again |
 | the `language_models` list | those still listed are right; a new model runs | run again |
 | a dataset's `config` (templates, `limit`, `repeat`, ...), a reward, any `metrics`, a model's `params` or `model` id | stale: they run again, and say why | run again |
-| the rows of a file a dataset reads, edited in place, or a Harbor task folder | stale | `--no-cache` |
+| the local files a dataset reads: rows, records, images, Harbor task folders | stale: they run again, and say why | run again |
+| an environment's build folder, a `huggingface` dataset's `data_files`, or rows behind a platform's or the Hub's name | stale, and not noticed | `--no-cache` |
 | rate limits made rows score 0 | finished, but scored too low | `--no-cache` |
 
 !!! warning "`--no-cache` drops every cell of the evaluation"
@@ -590,8 +601,8 @@ What `check` cannot see:
 - **A batch too large for your rate limit.** It shows as `All retries failed`
   warnings and a low reward, not as an error.
 - **Saved cells from before a change.** A change to a model's entry, a
-  dataset's config or a reward runs the cells it changed again. A rows file
-  edited in place is not seen: add `--no-cache`.
+  dataset's config or local files, or a reward runs the cells it changed again.
+  An environment's build folder edited in place is not seen: add `--no-cache`.
 - **A `${NAME}` set nowhere.** `check` only warns; the run refuses to start
   and names it.
 

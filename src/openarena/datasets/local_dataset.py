@@ -187,6 +187,9 @@ class LocalDataset(Dataset):
         self.reader = READERS[self.format]
         self._counted: tuple[tuple[int, int, int | None], int] | None = None  # the row count, by the file's (mtime, size) and the limit
 
+    def _read_files(self, skip):
+        return {self.path.name: self.path}
+
     def _iter_rows(self):
         yield from self.reader.rows(self.path)
 
