@@ -967,6 +967,18 @@ def test_the_media_check_does_not_resolve_or_open_again_what_the_hashs_walk_list
         ds.check_media()
 
 
+def test_a_listed_file_the_hash_could_not_read_is_still_refused_by_the_media_check(tmp_path):
+    ds = _photos(tmp_path, "images/1.png")
+    image = tmp_path / "ds" / "images" / "1.png"
+    image.chmod(0)
+    if os.access(image, os.R_OK):
+        pytest.skip("a file cannot be made unreadable here")
+    with pytest.raises(PermissionError):
+        ds.files_hash({})
+    with pytest.raises(MediaError, match=r"row 1 \(1.json\): .*1.png cannot be read"):
+        ds.check_media()
+
+
 def test_the_media_check_reads_no_bytes_and_stops_at_the_limit(tmp_path, monkeypatch):
     opened = os.fdopen
 

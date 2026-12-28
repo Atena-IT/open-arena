@@ -340,12 +340,16 @@ class Dataset(synalinks.datasets.Dataset):
         for name in sorted(files):
             path = os.path.abspath(files[name])  # no `realpath`: a round trip per part of the path on a network disk
             if path not in digests:
-                digests[path] = file_digest(path)
+                try:
+                    digests[path] = file_digest(path)
+                except OSError:
+                    self._listed = frozenset()  # listed is not readable: `check_media` opens each again, to say which is not
+                    raise
             parts.append([name, digests[path]])
         return hashlib.sha256(_json.dumps(parts).encode()).hexdigest()[:16]
 
     _media_folder = None
-    _listed: frozenset = frozenset()  # the files inside that folder, when `files_hash` has walked it
+    _listed: frozenset = frozenset()  # the files inside that folder, when `files_hash` has walked and read them
 
     def _media_dir(self, folder) -> None:
         """Read a relative image or audio path in a row (`images/1.png`) from `folder`, the dataset's own."""
