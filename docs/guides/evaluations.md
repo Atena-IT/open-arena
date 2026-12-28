@@ -410,8 +410,9 @@ The engine's own version is not in the hash, so upgrading it runs nothing
 again: after a release whose notes say a score is computed differently, use
 `--no-cache`. The score a rerun cell had is not kept.
 The hash does not see the files
-of an environment's build folder, or rows that change behind a platform's or the
-Hub's name, so use `--no-cache` to start over after those:
+of an environment's build folder, the local `data_files` of a `huggingface`
+dataset, or rows that change behind a platform's or the Hub's name, so use
+`--no-cache` to start over after those:
 
 | you changed | finished cells are | do |
 |---|---|---|
@@ -421,7 +422,7 @@ Hub's name, so use `--no-cache` to start over after those:
 | the `language_models` list | those still listed are right; a new model runs | run again |
 | a dataset's `config` (templates, `limit`, `repeat`, ...), a reward, any `metrics`, a model's `params` or `model` id | stale: they run again, and say why | run again |
 | the local files a dataset reads: rows, records, images, Harbor task folders | stale: they run again, and say why | run again |
-| an environment's build folder, or rows behind a platform's or the Hub's name | stale, and not noticed | `--no-cache` |
+| an environment's build folder, a `huggingface` dataset's `data_files`, or rows behind a platform's or the Hub's name | stale, and not noticed | `--no-cache` |
 | rate limits made rows score 0 | finished, but scored too low | `--no-cache` |
 
 !!! warning "`--no-cache` drops every cell of the evaluation"

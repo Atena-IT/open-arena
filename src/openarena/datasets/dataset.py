@@ -27,7 +27,7 @@ _URL = re.compile(r"(https?|data):")
 # and its provider says so. A URL is not read here, and the framework downloads one whole, with no limit.
 MAX_MEDIA_BYTES = 20 * 1024 * 1024
 # What tools, file browsers and runs leave in a folder: none of it is a dataset's own.
-_LEFT_BEHIND = {".git", ".open-arena", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".DS_Store", "Thumbs.db"}
+_LEFT_BEHIND = {".git", ".open-arena", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".DS_Store", "Thumbs.db", "desktop.ini"}
 
 
 def walk_files(folder, *, skip=None, follow_links=False):
@@ -36,7 +36,8 @@ def walk_files(folder, *, skip=None, follow_links=False):
     for root, folders, names in os.walk(folder, followlinks=follow_links):
         folders[:] = [f for f in folders if f not in _LEFT_BEHIND and os.path.realpath(os.path.join(root, f)) != skip]
         for name in names:
-            if name not in _LEFT_BEHIND and os.path.isfile(path := os.path.join(root, name)):
+            # `._name`: what a Mac writes beside each file on a disk that keeps none of its attributes.
+            if name not in _LEFT_BEHIND and not name.startswith("._") and os.path.isfile(path := os.path.join(root, name)):
                 yield Path(path)
 
 
@@ -294,7 +295,10 @@ class Dataset(synalinks.datasets.Dataset):
         for name in sorted(files):
             real = os.path.realpath(files[name])
             if real not in digests:
-                digests[real] = file_digest(real)
+                try:
+                    digests[real] = file_digest(real)
+                except OSError as e:
+                    digests[real] = f"unreadable ({e.errno})"  # the cell that needs it fails on it; the others run
             parts.append([name, digests[real]])
         return hashlib.sha256(_json.dumps(parts).encode()).hexdigest()[:16]
 

@@ -784,7 +784,7 @@ def test_a_folder_datasets_files_hash_covers_its_records_and_the_media_its_rows_
     plain, media = '{"q": {{ q | tojson }}}', WITH_MEDIA % "as_image"
     before = of(plain), of(media)
     # What browsing the folder, copying it, or running into it leaves there is not the dataset's.
-    for junk in (".DS_Store", "Thumbs.db", "__pycache__/x.pyc", "state/qa/trial.json"):
+    for junk in (".DS_Store", "Thumbs.db", "desktop.ini", "img/._p.png", "__pycache__/x.pyc", "state/qa/trial.json"):
         (folder / junk).parent.mkdir(parents=True, exist_ok=True)
         (folder / junk).write_bytes(b"junk")
     assert (of(plain), of(media)) == before
@@ -808,6 +808,7 @@ def test_a_harbor_datasets_files_hash_covers_every_file_of_the_tasks_it_runs(tmp
     assert of(shutil.copytree(root, tmp_path / "copy")) == before[0]
     (root / "b-task" / "__pycache__").mkdir()
     (root / "b-task" / "__pycache__" / "x.pyc").write_bytes(b"junk")
+    (root / "b-task" / "._task.toml").write_bytes(b"junk")  # what a Mac writes beside a file on a network disk
     assert of() == before[0]
     (root / "b-task" / "tests" / "test.sh").write_text("exit 1\n")
     assert of() != before[0] and (of(tasks=["a-task"]), of(limit=1)) == before[1:]
@@ -826,3 +827,41 @@ def test_a_harbor_tasks_linked_folder_is_hashed_as_the_trial_copies_it(tmp_path)
     before = HarborTasksDataset(root).files_hash({})
     (shared / "data.txt").write_text("two")
     assert HarborTasksDataset(root).files_hash({}) != before
+
+
+def test_a_file_that_cannot_be_read_fails_no_hash(tmp_path, monkeypatch):
+    from openarena.datasets import dataset
+
+    (tmp_path / "1.json").write_text('{"q": "2+2", "m": "p.png"}')
+    real = dataset.file_digest
+
+    def locked(path):
+        if str(path).endswith("locked.bin"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path)
+
+    def of():
+        return FolderDataset(tmp_path, pattern="*.json", input_template=WITH_MEDIA % "as_image").files_hash({})
+
+    monkeypatch.setattr(dataset, "file_digest", locked)
+    before = of()
+    (tmp_path / "locked.bin").write_bytes(b"x")  # no row names it
+    assert of() not in (None, before)
+
+
+def test_a_link_that_leaves_the_folder_is_not_read_for_the_hash(tmp_path):
+    folder, outside = tmp_path / "ds", tmp_path / "secret.bin"
+    folder.mkdir()
+    outside.write_bytes(b"one")
+    (folder / "1.json").write_text('{"q": "2+2", "m": "link.bin"}')
+    try:
+        (folder / "link.bin").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+
+    def of():
+        return FolderDataset(folder, pattern="*.json", input_template=WITH_MEDIA % "as_image").files_hash({})
+
+    before = of()
+    outside.write_bytes(b"two")
+    assert of() == before

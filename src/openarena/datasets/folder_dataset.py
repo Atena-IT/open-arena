@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -112,7 +113,9 @@ class FolderDataset(Dataset):
         files = self.files()[: self.limit]
         templates = (self.input_template, self.output_template, self.tools_template)
         if any(source and re.search("as_(image|audio)", source) for source in templates):
-            files += walk_files(self.path, skip=skip)  # a row may name any file of the folder, known only row by row
+            # A row may name any file inside the folder, known only row by row; a link that leaves it is never read.
+            root = os.path.realpath(self.path)
+            files += [file for file in walk_files(self.path, skip=skip) if Path(os.path.realpath(file)).is_relative_to(root)]
         return {file.relative_to(self.path).as_posix(): file for file in files}
 
     def _iter_rows(self):
