@@ -64,15 +64,16 @@ from openarena.lookups.prices import ensure_priced  # noqa: E402
 from openarena import list_price  # noqa: E402, F401 (a call billed at $0 costs its tokens, ABC-264)
 from openarena import masking, telemetry  # noqa: E402
 from openarena.run_prices import RunPrices, judge_keys  # noqa: E402
-from openarena.programs import build_a2a, build_agent, build_embedding, build_harbor, build_program, build_tools  # noqa: E402
+from openarena.programs import build_a2a, build_agent, build_agent_server, build_embedding, build_harbor, build_program, build_tools  # noqa: E402
 from openarena.programs.utils import OLLAMA_DEFAULT_BASE, ollama_base  # noqa: E402
 from openarena.programs.harbor_program import TRIALS_LOG, SandboxCost, harbor_tasks, no_answer_guard  # noqa: E402
-from openarena.programs.a2a_program import A2aAgent  # noqa: E402
+from openarena.programs.a2a_program import CHAT_MESSAGE_SCHEMA, A2aAgent  # noqa: E402
+from openarena.programs.agent_server_program import AgentServerAgent, AgentServerUnavailable, answer_schema  # noqa: E402
 from synalinks.src.modules.module import release_resource  # noqa: E402
 from openarena.programs.agent_program import McpToolsUnavailable  # noqa: E402
 from openarena.programs.utils import answer_layout, template_keys, with_provider_routing  # noqa: E402
 from openarena.results import SweepResults  # noqa: E402
-from openarena.rewards import _REWARD_TYPES, SCALE_ADVICE, build_models, get as get_reward, states_scale  # noqa: E402
+from openarena.rewards import _REWARD_TYPES, ANSWER_FIELDS, SCALE_ADVICE, build_models, get as get_reward, states_scale  # noqa: E402
 
 
 class SweepCancelled(keras_tuner.errors.FatalError):
@@ -268,8 +269,8 @@ class _Tally(synalinks.hooks.Hook):
 
     def _why(self) -> str | None:
         # Read in the calling task right after the call: a model's failed call leaves its error there,
-        # an A2A agent the last row it did not answer.
-        if isinstance(self.module, A2aAgent):
+        # an A2A agent, or one behind an agent server, the last row it did not answer.
+        if isinstance(self.module, (A2aAgent, AgentServerAgent)):
             return self.module.last_failure
         if isinstance(self.module, synalinks.LanguageModel):
             from synalinks.src.modules.language_models.language_model import current_call_usage
@@ -288,7 +289,7 @@ class _NoAnswerGuard(synalinks.callbacks.Callback):
     predictions (`compute_metrics`, as `_tee_samples` reads them), so an agent
     whose tool calls went through but whose final answers all failed counts
     as unanswered; the hooks on the modules that answer (language and
-    embedding models, an A2A agent) only keep the first error. A cell where
+    embedding models, an A2A agent, one behind an agent server) only keep the first error. A cell where
     some row got an answer keeps its 0 for the rows that did not, as a flaky
     call. Raised at the end of the cell's evaluation, it fails the cell's
     trial, which a resume runs again. A Harbor cell has its own guard
@@ -300,7 +301,7 @@ class _NoAnswerGuard(synalinks.callbacks.Callback):
         self.answered = 0
         self.unanswered = 0
         self.first_error: str | None = None
-        answering = (synalinks.LanguageModel, synalinks.EmbeddingModel, A2aAgent)
+        answering = (synalinks.LanguageModel, synalinks.EmbeddingModel, A2aAgent, AgentServerAgent)
         for module in {id(m): m for m in program._flatten_modules()}.values():
             if isinstance(module, answering):
                 tally = _Tally(self)
@@ -768,7 +769,7 @@ def _restoring_framework_defaults(run):
 _TUNER = threading.Lock()
 
 
-async def _run_cell(tuner, trial, **fit_kwargs) -> None:
+async def _run_cell(tuner, trial, note: Callable[[], str] | None = None, **fit_kwargs) -> None:
     """One trial, awaited: what `Tuner._try_run_and_update_trial` does, without the synchronous run.
 
     keras-tuner runs a trial synchronously on the calling thread; awaiting
@@ -801,6 +802,10 @@ async def _run_cell(tuner, trial, **fit_kwargs) -> None:
             step=tuner_utils.get_best_step(results, objective),
         )
         trial.status = trial_module.TrialStatus.COMPLETED
+        if note is not None:
+            # What the cell records beside its scores, in the one free field of a trial's record: nothing else reads
+            # a completed trial's `message`, and a cell served from the cache keeps it.
+            trial.message = note()
     except keras_tuner.errors.FatalError:
         raise
     except Exception as e:  # noqa: BLE001 - a failed cell is a result, recorded on its trial
@@ -1075,9 +1080,12 @@ def _written(config_path: str) -> dict:
     return yaml.load(Path(config_path).read_text(encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
 
 
-def _fingerprints(raw: dict, ds_name: str, model_ids: list[str], files: str | None = None) -> dict[str, dict[str, str]]:
+def _fingerprints(
+    raw: dict, ds_name: str, model_ids: list[str], files: str | None = None, agent_server: str | None = None
+) -> dict[str, dict[str, str]]:
     """Per model of the axis, a hash of each part its cell on `ds_name` is scored from: its `model`, the `dataset`, the `reward`,
-    and `files`, the content of the local files the dataset reads, when it reads any (`Dataset.files_hash`).
+    and `files`, the content of the local files the dataset reads, when it reads any (`Dataset.files_hash`), and
+    the `agent server` that answers it, when one does.
 
     The model's entry, the dataset's entry with the metrics every dataset gets, the reward's entry with the default models it falls back to,
     each with the registry entries they name, all less what no score depends on (`_NOT_SCORED`). An evaluation's default model is
@@ -1100,6 +1108,9 @@ def _fingerprints(raw: dict, ds_name: str, model_ids: list[str], files: str | No
     shared = {"dataset": digest(dataset_part, _declared(raw, *dataset_part)), "reward": digest(reward_part, _declared(raw, *reward_part))}
     if files is not None:
         shared["files"] = files  # apart from `dataset`: a cell stored before files were hashed keeps the hash it has (ABC-361)
+    if agent_server is not None:
+        server = _scoring((raw.get("agent_servers") or {}).get(agent_server))
+        shared["agent server"] = digest(server, _declared(raw, server))
     entry = lambda m: _scoring((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m))  # noqa: E731
     return {m: {"model": digest(entry(m), _declared(raw, m)), **shared} for m in model_ids}
 
@@ -1257,6 +1268,10 @@ async def run_sweep(
     """
     cfg = Config.load(config_path)
     written = _written(config_path)
+    # What the sweep scores the models on: each dataset, or each dataset once per agent server that answers it. A
+    # variant says where it came from in fields of its own, in every event, sample, row and MLflow run.
+    variants = cfg.variants()
+    origin = {name: {"source_dataset": source, "agent_server": server} for name, source, server in variants if server}
     trials = Path(state_dir) / "harbor" / TRIALS_LOG
     if no_cache and trials.is_file():
         # Starting over replays no Harbor trial of an earlier run either (ABC-258): its lines are set aside, kept.
@@ -1270,11 +1285,11 @@ async def run_sweep(
     def emit(event: dict) -> None:
         if on_event is not None:
             with told:
-                on_event(event)
+                on_event({**event, **origin.get(event.get("dataset"), {})})
 
     def sample(row: dict) -> None:
         with told:
-            on_sample(row)
+            on_sample({**row, **origin.get(row["dataset"], {})})
 
     # One anonymous usage event, in the background (README "Telemetry"; off with ARENA_TELEMETRY=0).
     telemetry.capture_run(cfg)
@@ -1332,9 +1347,13 @@ async def run_sweep(
         {
             "event": "sweep_start",
             "models": list(model_ids),
-            "datasets": list(dataset_names),
+            "datasets": [name for name, _, _ in variants],
         }
     )
+    if cfg.evaluation.agent_servers:
+        for model in model_ids:
+            if any(v is not None for v in cfg.models[model].params.values()):
+                warnings.warn(f"{model}: its `params` are not sent to an agent server, which calls the model its own way")
     # Every dataset is built from the config parsed once above, each from its
     # flat entry (`Config.dataset_entry`: a registry entry's `config`, its
     # provider kwargs and templates, beside its kind block). Re-reading
@@ -1355,8 +1374,11 @@ async def run_sweep(
     # axis, dataset is a fixed search context. Per-dataset `project_name`
     # partitions the trial cache so changing one dataset's config doesn't
     # invalidate the others.
-    results = SweepResults(model_ids, dataset_names)
+    results = SweepResults(model_ids, [name for name, _, _ in variants], origin)
     digests: dict[str, str] = {}  # each local file's content, read once however many datasets read it
+    # What is a dataset's alone, found once however many agent servers answer it: its files' hash, and a bad media file.
+    hashed: dict[str, str | None] = {}
+    checked: dict[str, MediaError | None] = {}
 
     # Every dataset is prepared — tuner, programs, callbacks — before any
     # trial runs, so the grid can then be walked model by model: all of one
@@ -1369,18 +1391,24 @@ async def run_sweep(
     # The billed calls count while the cells run, and only for this run: its hooks come off at the end.
     prices.start()
     try:
-        for ds_name in dataset_names:
-            emit({"event": "dataset_start", "dataset": ds_name})
+        for name, ds_name, server in variants:
+            # `name` is what is scored and recorded, `ds_name` the dataset the config declares: the same without agent servers.
+            emit({"event": "dataset_start", "dataset": name})
             ds = datasets[ds_name]
             gen_kwargs = cfg.generator_kwargs(ds_name)
             agent_cfg = cfg.resolved_agent(ds_name)
-            kind = cfg.dataset_kind(ds_name)
+            kind = "agent_server" if server else cfg.dataset_kind(ds_name)
             # What each prediction holds: fails the run here, before any trial,
             # when returned inputs would clash with the answer's field names.
             block = {"model": gen_kwargs, "agent": agent_cfg}.get(kind)
             if kind == "tools":
                 block = cfg.tools_kwargs(ds_name)
-            answer, beside = answer_layout(ds, kind, block)
+            if server:
+                # As an `agent:` dataset: the answer's fields, and the run's `messages` beside them.
+                block = {"schema": answer_schema(ds, gen_kwargs) or CHAT_MESSAGE_SCHEMA, "return_inputs": gen_kwargs.get("return_inputs")}
+            answer, beside = answer_layout(ds, "agent" if server else kind, block)
+            if server and "messages" in answer:
+                raise ValueError(f"dataset {ds_name!r}: its output has a `messages` field, which holds the agent's steps: rename it")
             # A model that reasons natively at a level keeps its trace in `thinking` whether or not the
             # dataset asks for a chain of thought (`build_program`): it is left out of what the metrics
             # compare and the rewards read, as a chain of thought is, so a judge sees what it always saw.
@@ -1390,6 +1418,9 @@ async def run_sweep(
             # A rule-based reward compares the fields the output template renders.
             target = template_keys(getattr(ds, "output_template", None))
             reward_spec = _scope_to_answer(cfg.reward_spec(ds_name), target)
+            # A reward scoped to the target's fields already leaves the steps out, and the returned inputs with them.
+            if server and ANSWER_FIELDS not in reward_spec:
+                reward_spec = cfg.reward_spec(ds_name, agent_server=True)
             # Built per cell, as the metrics are: a program closes the reward it was compiled with (an agent
             # judge's sandbox), so one shared by the dataset's cells would be closed with the first.
             reward_spec = _leaving_out_trace(reward_spec) if trace else reward_spec
@@ -1442,7 +1473,7 @@ async def run_sweep(
                 objective=objectives if len(objectives) > 1 else objectives[0],
                 max_trials=len(model_ids),
                 directory=str(state_dir),
-                project_name=ds_name,
+                project_name=name,
                 overwrite=no_cache,
                 # kt gives up after 3 failures in a row, raising out of the sweep,
                 # which would cost the whole matrix and every other dataset. A cell
@@ -1455,36 +1486,37 @@ async def run_sweep(
             # for a clean run; otherwise the tuner has just reloaded whatever the
             # previous attempt left behind, and this decides what is left to do.
             # A cell cached under another config (its model, dataset or reward changed) runs again: said, a line each.
-            try:
-                files = ds.files_hash(digests, skip=state_dir)
-            except OSError as e:
-                files = None  # `_follow_config` keeps what each cell was stored with
-                warnings.warn(f"{ds_name}: {e}, so a change to its files is not noticed by this run")
-            fingerprints = _fingerprints(written, ds_name, model_ids, files)
-            for model, parts in _follow_config(tuner, fingerprints, Path(state_dir), ds_name).items():
-                why = f"{ds_name} · {model}: its {' and '.join(parts)} changed since it last ran, so it runs again (not served from the cache)"
+            if ds_name not in hashed:
+                try:
+                    hashed[ds_name] = ds.files_hash(digests, skip=state_dir)
+                except OSError as e:
+                    hashed[ds_name] = None  # `_follow_config` keeps what each cell was stored with
+                    warnings.warn(f"{ds_name}: {e}, so a change to its files is not noticed by this run")
+            fingerprints = _fingerprints(written, ds_name, model_ids, hashed[ds_name], server)
+            for model, parts in _follow_config(tuner, fingerprints, Path(state_dir), name).items():
+                why = f"{name} · {model}: its {' and '.join(parts)} changed since it last ran, so it runs again (not served from the cache)"
                 warnings.warn(why)
-                emit({"event": "cell_stale", "dataset": ds_name, "model": model, "changed": parts, "why": why})
+                emit({"event": "cell_stale", "dataset": name, "model": model, "changed": parts, "why": why})
             scored, retrying = _resume_grid(tuner.oracle, model_ids)
             pending = [m for m in model_ids if m not in scored]
             if scored or retrying:
                 emit(
                     {
                         "event": "dataset_resumed",
-                        "dataset": ds_name,
+                        "dataset": name,
                         "scored": scored,
                         "retrying": retrying,
                     }
                 )
 
             async def build(
-                model_id, ds_name=ds_name, ds=ds, kind=kind, agent_cfg=agent_cfg, gen_kwargs=gen_kwargs,
+                model_id, name=name, ds_name=ds_name, server=server, ds=ds, kind=kind, agent_cfg=agent_cfg, gen_kwargs=gen_kwargs,
                 reward_spec=reward_spec, target=target, beside=beside, trace=trace, programs=programs, broken=broken,
             ):
                 """Build the cell's program, as the cell starts: one cell's program (and its judge's sandbox) is open at a time."""
                 # No Ollama at the model's address fails the cell at once, saying so, not after every row's retries.
                 # A Harbor agent calls the model from its sandbox, where the address may mean another machine.
-                if kind not in ("a2a", "harbor") and (down := await ollama_down(cfg.model_id(model_id))):
+                if kind not in ("a2a", "harbor", "agent_server") and (down := await ollama_down(cfg.model_id(model_id))):
                     broken[model_id] = keras_tuner.errors.FailedTrialError(down)
                     return
                 # What this builds is its to close until a program holds it: a build that fails or is
@@ -1509,6 +1541,17 @@ async def run_sweep(
                             model_id, ds, cfg.a2a_connection(model_id), reward,
                             metrics=model_metrics or None,
                         )
+                    elif kind == "agent_server":
+                        # The axis names the model; the agent the variant names calls it, with keys of its own.
+                        try:
+                            programs[model_id] = await build_agent_server(
+                                server, ds, cfg.agent_server_connection(server), reward, metrics=model_metrics or None,
+                                model_id=calls, model_name=model_id, generator=gen_kwargs,
+                            )
+                        except AgentServerUnavailable as e:
+                            broken[model_id] = keras_tuner.errors.FailedTrialError(str(e))
+                            await _release(owned)
+                            return
                     elif kind == "harbor":
                         # Each row asked of a Harbor agent in a sandbox; the environments' folders were copied beside the run's config.
                         # The reward goes along, serialized into a generated task's default tests/ (it scores here, on the arena's side).
@@ -1569,7 +1612,7 @@ async def run_sweep(
                     if on_sample is not None and samples_per_cell > 0:
                         _tee_samples(
                             programs[model_id],
-                            lambda row, d=ds_name, m=model_id: sample(
+                            lambda row, d=name, m=model_id: sample(
                                 {**row, "dataset": d, "model": m}
                             ),
                             limit=samples_per_cell,
@@ -1596,21 +1639,25 @@ async def run_sweep(
                 broken.update({m: keras_tuner.errors.FailedTrialError(why) for m in model_ids})
             elif pending:
                 # A bad image or audio file would end its cell at that row, with the rows before it paid for (ABC-360).
-                try:
-                    ds.check_media()
-                except MediaError as e:
-                    broken.update({m: keras_tuner.errors.FailedTrialError(f"dataset '{ds_name}', {e}") for m in pending})
+                if ds_name not in checked:
+                    try:
+                        ds.check_media()
+                        checked[ds_name] = None
+                    except MediaError as e:
+                        checked[ds_name] = e
+                if (bad := checked[ds_name]) is not None:
+                    broken.update({m: keras_tuner.errors.FailedTrialError(f"dataset '{ds_name}', {bad}") for m in pending})
             emit(
                 {
                     "event": "dataset_ready",
-                    "dataset": ds_name,
+                    "dataset": name,
                     "batches_total": batches_total,
                 }
             )
 
             prepared.append(
                 {
-                    "name": ds_name,
+                    "name": name,
                     "kind": kind,
                     "ds": ds,
                     "tuner": tuner,
@@ -1684,7 +1731,7 @@ async def run_sweep(
                         mlflow_tracking_uri,
                         item["name"],
                         model_id,
-                        mlflow_tags or {},
+                        {**(mlflow_tags or {}), **origin.get(item["name"], {})},
                         on_event=emit,
                     )
                     callbacks.append(monitor)
@@ -1708,10 +1755,13 @@ async def run_sweep(
             finally:
                 if ready is not None:
                     ready.set()
+            # The models an agent server's replies named, kept with the cell once it completes.
+            answering = getattr(item["programs"].get(model_id), "_arena_agent_server_module", None)
+            note = None if answering is None else lambda: json.dumps({"answered_by": sorted(answering.answered_by)})
             try:
                 # The view's own batch size, for the callbacks to log: `evaluate()` says 32 when it is not told.
                 await _run_cell(
-                    item["tuner"], cell["trial"], x=view, batch_size=view.batch_size, verbose=verbose, callbacks=callbacks
+                    item["tuner"], cell["trial"], note, x=view, batch_size=view.batch_size, verbose=verbose, callbacks=callbacks
                 )
             finally:
                 if monitor is not None:

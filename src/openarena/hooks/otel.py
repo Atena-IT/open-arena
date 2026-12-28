@@ -339,7 +339,7 @@ def _describe(module) -> tuple[str, str, SpanKind, dict]:
     if isinstance(module, synalinks.Tool):
         op, attributes = "execute_tool", {"gen_ai.tool.name": name}
     elif isinstance(module, synalinks.FunctionCallingAgent) or (
-        type(module).__name__ == "A2aAgent"
+        type(module).__name__ in ("A2aAgent", "AgentServerAgent")
     ):
         op, attributes = "invoke_agent", {"gen_ai.agent.name": name}
     else:

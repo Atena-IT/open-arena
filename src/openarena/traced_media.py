@@ -32,9 +32,10 @@ def without_files(value):
     if not isinstance(value, dict):
         return value
     shown = {k: without_files(v) for k, v in value.items()}
-    data = value.get("data")
-    if isinstance(data, str) and _BASE64.fullmatch(data) and (kind := _kind(value)):
-        shown["data"] = _placeholder(kind, data)
+    for key in ("data", "base64"):  # `base64` is LangChain's name for it, in the steps of an agent server
+        data = value.get(key)
+        if isinstance(data, str) and _BASE64.fullmatch(data) and (kind := _kind(value)):
+            shown[key] = _placeholder(kind, data)
     # An `input_audio` part holds a file whatever its `format`, which `as_audio` takes from the file's extension.
     audio = value.get("input_audio")
     if isinstance(audio, dict) and isinstance(data := audio.get("data"), str):

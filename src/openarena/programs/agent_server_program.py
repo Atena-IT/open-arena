@@ -29,6 +29,8 @@ from synalinks.src.modules.module import Module
 
 from openarena import masking
 from openarena.harbor_agents import token_cost
+from openarena.redaction import clean_error
+from openarena.traced_media import without_files
 from openarena.programs.a2a_program import CHAT_MESSAGE_SCHEMA, A2aAgent, http_client
 from openarena.programs.harbor_program import _add
 from openarena.programs.utils import answer_layout, safe_name
@@ -130,6 +132,15 @@ async def _events(response: httpx.Response):
                 data.append(bytes(line[5:]))
 
 
+def answer_schema(dataset, generator: dict) -> dict | None:
+    """The JSON schema of the answer: the `generator:` block's `schema`, else the dataset's output; None for free text."""
+    schema = generator.get("schema") or dataset.output_schema
+    # `ChatMessage` is what the framework gives a dataset that declares no output shape: free text.
+    if schema is None and dataset.output_data_model not in (None, synalinks.ChatMessage):
+        schema = dataset.output_data_model.get_schema()
+    return schema
+
+
 class _Run:
     """What one streamed run said: the root graph's last state, each model call's tokens and name, how it ended."""
 
@@ -198,7 +209,7 @@ class _Run:
             answer = _text(last.get("content"))
             if not answer:
                 raise ValueError("the run gave no answer: no `structured_response` and no text in its last AI message")
-        return answer, [_chat(m) for m in messages]
+        return answer, without_files([_chat(m) for m in messages])  # a file a tool returned is not kept whole
 
 
 class AgentServerAgent(Module):
@@ -265,9 +276,10 @@ class AgentServerAgent(Module):
         return SymbolicDataModel(schema=self.output_schema, name=self.name)
 
     def _mask(self, text: str) -> str:
-        """`text` without the environment's secrets and this entry's header values, with or without a scheme (`Bearer x`)."""
+        """`text` without this entry's header values, with or without a scheme (`Bearer x`), and without what no error
+        may show (`redaction.clean_error`: the environment's secrets, an inlined file)."""
         sent = [part for v in self.headers.values() for part in (str(v), *str(v).split()) if len(part) >= 8]
-        return masking.mask(text, sorted({*masking.secrets_of(), *sent}, key=len, reverse=True))
+        return clean_error(masking.mask(text, sorted(set(sent), key=len, reverse=True)))
 
     def _warn(self, text: str) -> None:
         warnings.warn(self._mask(f"Agent server {self.url}: {text}"))
@@ -430,9 +442,7 @@ async def build_agent_server(
     block = dict(generator or {})
     instructions = block.pop("instructions", None)
     return_inputs = bool(block.pop("return_inputs", False))
-    schema = block.pop("schema", None) or dataset.output_schema
-    if schema is None and dataset.output_data_model is not None:
-        schema = dataset.output_data_model.get_schema()
+    schema = answer_schema(dataset, {"schema": block.pop("schema", None)})
     if block:
         warnings.warn(f"agent server {agent}: the generator keys {sorted(block)} are not sent to the agent")
     inputs = synalinks.Input(

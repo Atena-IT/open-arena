@@ -445,3 +445,33 @@ def test_closing_the_program_closes_the_client(monkeypatch):
 
     client = asyncio.run(answered_then_closed())
     assert client.is_closed and agent._http is None
+
+
+def test_files_in_the_steps_are_kept_as_their_kind_and_size(monkeypatch):
+    data = "iVBORw0KGgo" + "A" * 30
+    shots = [
+        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{data}"}},
+        {"type": "image", "base64": data, "mime_type": "image/png"},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}},
+    ]
+    result = {"type": "tool", "id": "t1", "content": shots, "tool_call_id": "c1", "name": "screenshot"}
+    _serve(monkeypatch, _Server(_values(_human("q"), result, _ai("a1", '{"answer": "391"}')), _end()))
+    out = _answer(_agent()).get_json()
+    assert data not in json.dumps(out) and json.dumps(out).count("<image/png, 30 bytes>") == 3
+
+
+def test_an_error_that_quotes_a_file_or_a_key_of_the_environment_is_cleaned(monkeypatch):
+    monkeypatch.setenv("SOME_API_KEY", "env-secret-abcdef")
+    said = f"bad input data:image/png;base64,{'A' * 600} for key env-secret-abcdef"
+    _serve(monkeypatch, _Server(("error", {"error": "ValueError", "message": said}), _end("error")))
+    agent = _agent()
+    with pytest.warns(UserWarning):
+        _answer(agent)
+    assert "AAAAAAAA" not in agent.last_failure and "env-secret" not in agent.last_failure
+    assert "<image/png, 450 bytes>" in agent.last_failure
+
+
+def test_an_agent_server_call_is_traced_as_an_agent_s():
+    from openarena.hooks.otel import _describe
+
+    assert _describe(_agent(name="helpdesk"))[0] == "invoke_agent"
