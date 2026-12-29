@@ -856,6 +856,9 @@ def _trial_events(task, emit, dataset: str, model: str, total: int | None, slots
         }
         if getattr(ledger, "unpriced", 0):
             del usage["cost"]  # the known part would stay as the cell's cost if it failed or stopped
+        for key, judge in (("reward_cost", ledger), ("reward_embedding_cost", task.embedding_model)):  # the tasks' own rewards
+            if (billed := getattr(judge, "reward_cumulated_cost", 0.0)) and not getattr(judge, "reward_unpriced", 0):
+                usage[key] = billed
         try:
             emit({
                 "event": "trial", "dataset": dataset, "model": model, "batch": done, "batches_total": total,

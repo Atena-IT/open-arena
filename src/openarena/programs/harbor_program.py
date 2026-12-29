@@ -53,6 +53,9 @@ its size at its provider's rate (`openarena.lookups.sandbox_prices`), with each 
 recomputed, or `unpriced` with why when the rates cannot tell. A cell's sandboxes are its `sandbox_cost`
 metric (`SandboxCost`), beside the models' `cost`; an unpriced one adds nothing to it.
 
+A task's own rewards (`score_answer`) call their own models: what those counted is on the trial's line (`reward_usage`)
+and in the cell's `reward_cost` and `reward_embedding_cost` (`_book_rewards`), never in its `cost`.
+
 A resumed cell never pays twice for a trial (ABC-258). Each trial writes a `started` line as it begins, and
 before a cell's first trial `HarborTask` reads what earlier attempts of the cell left in `trials.jsonl`:
 
@@ -64,8 +67,8 @@ before a cell's first trial `HarborTask` reads what earlier attempts of the cell
   trajectory (`cut_usage`), and its row runs again. A killed trial's sandbox is priced up to the last write
   in its folder (`killed_result`);
 - every trial has its spend, model calls and their time added to this attempt's counters (`_book_line`): the cell's
-  `cost`, `sandbox_cost` and latency count what earlier attempts did as well, since a resumed cell's metrics replace
-  theirs.
+  `cost`, `reward_cost`, `sandbox_cost` and latency count what earlier attempts did as well, since a resumed cell's
+  metrics replace theirs.
 
 A row is known on its line by `row` (`row_key`): its task, or a hash of its whole question. `run_sweep(no_cache=True)`
 sets `trials.jsonl` aside, so starting over replays nothing.
@@ -81,6 +84,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -93,6 +97,7 @@ import uuid
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import synalinks
@@ -100,6 +105,7 @@ import yaml
 from harbor.models.trajectories.trajectory import Trajectory
 from pydantic import Field
 from synalinks.src.backend import JsonDataModel, SymbolicDataModel
+from synalinks.src.metrics.metrics_utils import embedding_models, language_models
 from synalinks.src.modules.module import Module
 
 from openarena import masking
@@ -399,14 +405,58 @@ QUESTION_SCHEMA = {"type": "object", "properties": {"question": {"type": "string
 ANSWER_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False}
 
 
-async def score_answer(scoring: dict[str, Any], answer: str) -> dict[str, float]:
-    """Each of the task's arena rewards on the agent's `answer`, against `scoring["expected"]` when there is one: `{name: score}`, the first also as `reward`."""
+async def score_answer(scoring: dict[str, Any], answer: str, spent: dict[str, Any] | None = None) -> dict[str, float]:
+    """Each of the task's arena rewards on the agent's `answer`, against `scoring["expected"]` when there is one: `{name: score}`, the first also as `reward`.
+
+    `spent`, when given, gets what the rewards' models were billed (`_judge_usage`), the calls before a failure included.
+    """
     from openarena.rewards import get
 
     y_pred = JsonDataModel(json={"answer": answer}, schema=ANSWER_SCHEMA)
     y_true = JsonDataModel(json={"answer": scoring["expected"]}, schema=ANSWER_SCHEMA) if scoring.get("expected") is not None else None
-    scores = {name: float(await get(spec)(y_true, y_pred) or 0.0) for name, spec in scoring["rewards"].items()}
+    rewards, scores = [], {}
+    try:
+        for name, spec in scoring["rewards"].items():
+            rewards.append(get(_own_models(spec)))
+            scores[name] = float(await rewards[-1](y_true, y_pred) or 0.0)
+    finally:
+        if spent is not None:
+            spent.update(_judge_usage(rewards))
     return {"reward": next(iter(scores.values())), **scores} if "reward" not in scores else scores
+
+
+def _own_models(spec: dict[str, Any]) -> dict[str, Any]:
+    """`spec` with a copy of the run's default model where it names none: the default is one object for the whole
+    process, and only a model of this scoring's own counts its calls alone."""
+    from openarena.rewards import REWARD_TYPES
+
+    cls = REWARD_TYPES.get(spec["name"])
+    takes = inspect.signature(cls.__init__).parameters if cls else {}
+    for key, default in (("language_model", synalinks.default_language_model), ("embedding_model", synalinks.default_embedding_model)):
+        if key in takes and not spec.get(key) and not spec.get("decision_model") and (model := default()) is not None:
+            # `get_config` leaves the secrets of `default_kwargs` out: put back, or the copy would call with no key.
+            spec = {**spec, key: type(model).from_config({**model.get_config(), **model.default_kwargs})}
+    return spec
+
+
+def _judge_usage(rewards: list) -> dict[str, dict[str, Any]]:
+    """What the models of `rewards`, one scoring's own, counted: `{"llm": {...}, "embedding": {...}}`, for the trial's line.
+
+    A `cost` of None is unknown: calls billed nothing, on a model with a bill and no price to work one out.
+    """
+    # What the library's metrics walk to find a compiled reward's models, their fallbacks included.
+    judged = SimpleNamespace(_compile_reward=SimpleNamespace(_user_reward=rewards))
+    spent: dict[str, dict[str, Any]] = {}
+    for kind, models in (("llm", language_models(judged)), ("embedding", embedding_models(judged))):
+        for model in models:
+            counted = {k.removeprefix("cumulated_"): v for k, v in vars(model).items() if k.startswith("cumulated_") and isinstance(v, (int, float)) and v}
+            if counted.get("tokens") and not counted.get("cost"):
+                usage = {"input_tokens": counted.get("prompt_tokens", 0), "output_tokens": counted.get("completion_tokens", 0), "cached_tokens": counted.get("cached_tokens")}
+                counted["cost"] = _costed(usage, model.model)["cost_usd"]
+            for key, value in counted.items():
+                total = spent.setdefault(kind, {})
+                total[key] = None if value is None or total.get(key, 0) is None else total.get(key, 0) + value
+    return spent
 
 
 def copy_task(source: Path, folder: Path) -> Path:
@@ -962,8 +1012,8 @@ def legacy_row(line: dict[str, Any]) -> str | None:
 
 
 def trial_sandbox(result, task: Path) -> dict[str, Any] | None:
-    """What the sandbox of a finished trial of `task` cost (`sandbox_spend`, `unpriced` when the rates cannot tell), or
-    None when the trial has no timing (it never started).
+    """What the sandbox of a finished trial of `task` cost (`sandbox_spend`, `unpriced` when the rates cannot tell, or the
+    sandbox did not start), or None when the trial has no timing.
 
     It lived from the environment's setup to the trial's end, its stop included, which is what the provider
     bills; the setup also holds a template's first build, a small overcount. Its size (CPUs, memory, disk, GPUs)
@@ -975,6 +1025,7 @@ def trial_sandbox(result, task: Path) -> dict[str, Any] | None:
     from openarena.lookups.sandbox_prices import sandbox_spend
 
     environment = getattr(getattr(result, "config", None), "environment", None)
+    failed = getattr(result, "exception_info", None)
     setup = getattr(result, "environment_setup", None)
     start, end = getattr(setup, "started_at", None) or getattr(result, "started_at", None), getattr(result, "finished_at", None)
     if environment is None or not (start and end):
@@ -989,7 +1040,11 @@ def trial_sandbox(result, task: Path) -> dict[str, Any] | None:
     gpus = environment.override_gpus or getattr(asked, "gpus", None) or 0
     gpu_type = next(iter(getattr(asked, "gpu_types", None) or []), None)
     provider = str(getattr(environment.type, "value", environment.type))
-    return sandbox_spend(provider, (end - start).total_seconds(), cpus, memory_mb, storage_mb, gpus, gpu_type)
+    sandbox = sandbox_spend(provider, (end - start).total_seconds(), cpus, memory_mb, storage_mb, gpus, gpu_type)
+    # Harbor times a start that failed as any other. Unknown rather than 0: a provider can fail after creating the sandbox.
+    if sandbox["usd"] and failed is not None and "_start_agent_environment" in failed.exception_traceback:
+        return {**sandbox, "usd": None, "unpriced": True, "why": "the sandbox did not start"}
+    return sandbox
 
 
 class HarborTask(Module):
@@ -1042,6 +1097,9 @@ class HarborTask(Module):
         # nothing. This model is never called: each trial's usage is added to its counters (`_book`), which those
         # metrics sum like any program's.
         self.language_model = synalinks.LanguageModel(model=model)
+        # The tasks' own rewards call their own models after the agent (`score_answer`): what those were billed is added to
+        # the reward counters of these two, which `reward_cost` and `reward_embedding_cost` read (`_book_rewards`).
+        self.embedding_model = synalinks.EmbeddingModel(model=model)
         self.built = True
 
     async def compute_output_spec(self, inputs, training=False):
@@ -1078,6 +1136,13 @@ class HarborTask(Module):
                 last[str(line.get("trial"))] = line
         return list(last.values())
 
+    def _book_rewards(self, spent: dict[str, Any]) -> None:
+        """Add what a trial's rewards spent (`score_answer`) to the reward counters; an unknown `cost` is counted apart."""
+        for kind, ledger in (("llm", self.language_model), ("embedding", self.embedding_model)):
+            for key, value in (spent.get(kind) or {}).items():
+                attr, value = ("reward_unpriced", 1) if value is None else (f"reward_cumulated_{key}", value)
+                setattr(ledger, attr, getattr(ledger, attr, 0) + value)
+
     def _take_over(self) -> None:
         """What earlier attempts of this cell left, read before its first trial: no await, so the batch's rows read it once.
 
@@ -1107,7 +1172,7 @@ class HarborTask(Module):
 
     def _book_line(self, line: dict[str, Any]) -> None:
         """Add what an earlier attempt's trial spent, as its line says, to this attempt's counters: tokens, cost, the model
-        calls and their time (a cut trial's are not known), its sandbox."""
+        calls and their time (a cut trial's are not known), what its task's rewards spent, its sandbox."""
         cost = line.get("cost_usd")
         if not cost:
             from openarena.harbor_agents import token_cost
@@ -1122,6 +1187,15 @@ class HarborTask(Module):
             elapsed_s=line.get("agent_seconds") or 0.0,
         )
         self.sandbox_cost += (line.get("sandbox") or {}).get("usd") or 0.0
+        if "reward_usage" in line:
+            self._book_rewards(line["reward_usage"])
+        elif line.get("rewards"):  # written before lines kept it: what a model reward of its task spent is unknown
+            from openarena.rewards import REWARD_TYPES, needs
+
+            rewards = ((self.spec.get("task_rewards") or {}).get(str(line.get("task"))) or {}).get("rewards") or {}
+            for spec in rewards.values():
+                if kind := {"language_model": "llm", "embedding_model": "embedding"}.get(needs(REWARD_TYPES[spec["name"]])):
+                    self._book_rewards({kind: {"cost": None}})
 
     def _reuse(self, line: dict[str, Any]) -> JsonDataModel | None:
         """The answer an earlier attempt's trial gave, read back from its folder with its spend booked; None when its folder is gone."""
@@ -1225,10 +1299,14 @@ class HarborTask(Module):
             # A task scored by the arena's reward system: its tests collected the answer, its reward scores it here.
             scoring = (self.spec.get("task_rewards") or {}).get(str(row.get("task"))) if self.spec.get("tasks") else None
             if scoring is not None:
+                judged: dict[str, Any] = {}
                 try:
-                    scores = await score_answer(scoring, predicted.get("answer") or "")
+                    scores = await score_answer(scoring, predicted.get("answer") or "", judged)
                 except Exception as e:  # noqa: BLE001 - a reward that cannot score leaves the row at 0, and says why
                     scores, line["error"] = {"reward": 0.0}, f"the task's rewards.yaml could not score: {masking.mask(str(e), secrets)}"
+                finally:  # on the line whatever happens next, a cut included: a resume books it and calls no judge
+                    line["reward_usage"] = judged
+                    self._book_rewards(judged)
                 predicted["rewards"] = {**(predicted.get("rewards") or {}), **scores}
         except (asyncio.CancelledError, Stopped):
             # The sweep was stopped (a drain at the backend's shutdown, a cancel): Harbor stopped the sandbox and wrote what
@@ -1341,15 +1419,18 @@ class SandboxCost(synalinks.metrics.ProgramOperationalMetric):
 
 
 class _OnlyWhenPriced:
-    """A cost metric with no value once one of its program's Harbor trials has an unknown cost: the sum of the others
-    would read as the whole. A program with no Harbor task keeps its value."""
+    """A cost metric with no value once one of its program's Harbor trials has an unknown cost, the agent's or a task
+    reward's (`_ledger`, `_unpriced`): the sum of the others would read as the whole. A program with no Harbor task keeps
+    its value."""
+
+    _ledger, _unpriced = "language_model", "unpriced"
 
     def bind_program(self, program):
         self._tasks = harbor_tasks(program)
         super().bind_program(program)
 
     def result(self):
-        if any(getattr(task.language_model, "unpriced", 0) for task in getattr(self, "_tasks", [])):
+        if any(getattr(getattr(task, self._ledger), self._unpriced, 0) for task in getattr(self, "_tasks", [])):
             return None
         return super().result()
 
@@ -1366,7 +1447,15 @@ class AvgCostPerCall(_OnlyWhenPriced, synalinks.metrics.AvgCostPerCall):
         return super().result()
 
 
-COST_METRICS = {"cost": Cost, "avg_cost_per_call": AvgCostPerCall}
+class RewardCost(_OnlyWhenPriced, synalinks.metrics.RewardCost):
+    _unpriced = "reward_unpriced"
+
+
+class RewardEmbeddingCost(_OnlyWhenPriced, synalinks.metrics.RewardEmbeddingCost):
+    _ledger, _unpriced = "embedding_model", "reward_unpriced"
+
+
+COST_METRICS = {"cost": Cost, "avg_cost_per_call": AvgCostPerCall, "reward_cost": RewardCost, "reward_embedding_cost": RewardEmbeddingCost}
 
 
 def no_answer_guard(program) -> NoAnswerGuard | None:
