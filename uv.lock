@@ -314,7 +314,7 @@ wheels = [
 
 [[package]]
 name = "atena-synalinks"
-version = "0.11.7.post2"
+version = "0.11.7.post3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "absl-py" },
@@ -353,9 +353,9 @@ dependencies = [
     { name = "synaops" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/dc/c9/5296429b5c17f3d3dc497359e3c10b11bc729051f717545a278cc5b3d62d/atena_synalinks-0.11.7.post2.tar.gz", hash = "sha256:3013f05e83f0951de52ffb683a41f869450faccc84cdc10c340c1a7a44503790", size = 1367219, upload-time = "2026-12-23T08:53:32.547Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/18/34ec041dbe4887d4567360ce8f6eb0e84d68bc1bd2899379db6f68fb6df5/atena_synalinks-0.11.7.post3.tar.gz", hash = "sha256:2f2ccc2e160f06f67db17640bde882ace96c2a796b158cc5efed216d09053cab", size = 1376683, upload-time = "2026-12-29T15:23:14.214Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f7/57/b5730f825432d3fdf26ce9c43dc3fb794bc108e1b6bcf931576c1ff5b386/atena_synalinks-0.11.7.post2-py3-none-any.whl", hash = "sha256:ca7aec895d12c7a016bf1644d9675d473f44a382869b7e9a4f1c3372825c318d", size = 1704136, upload-time = "2026-12-23T08:53:30.986Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/36/b605f2b2b46ef026e345a5844d64b1df3150ddeede85174474aa43eefc08/atena_synalinks-0.11.7.post3-py3-none-any.whl", hash = "sha256:e35435b6e85d0418dc63ccc286a3a6c79d0ea30e22cf92253d8879b4d28b75ca", size = 1714274, upload-time = "2026-12-29T15:23:12.455Z" },
 ]
 
 [[package]]
@@ -3397,7 +3397,7 @@ docs = [
 requires-dist = [
     { name = "a2a-sdk", specifier = ">=1.2.1" },
     { name = "arize-phoenix-client", marker = "extra == 'phoenix'" },
-    { name = "atena-synalinks", specifier = "==0.11.7.post2" },
+    { name = "atena-synalinks", specifier = "==0.11.7.post3" },
     { name = "braintrust", marker = "extra == 'braintrust'" },
     { name = "click", specifier = ">=8.5.0" },
     { name = "datasets", specifier = ">=5.0" },
