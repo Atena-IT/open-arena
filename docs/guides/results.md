@@ -240,7 +240,7 @@ evaluations:
 | `avg_latency` | seconds | mean duration of one model call, however many ran at once |
 | `throughput`, `tokens_per_second` | tokens/s | output tokens, or all tokens, over the cell's wall-clock time; these depend on `batch_size` |
 | `program_calls`, `program_elapsed_time` | count, seconds | calls to the program under test, and the wall-clock time spent in them |
-| `reward_cost` | USD | what the reward's model calls spent: the judge, apart from the model under test |
+| `reward_cost` | USD | what the reward's model calls spent: the judge, apart from the model under test; a Harbor task's [own rewards](harbor-tasks.md#scoring-with-the-arenas-rewards) included |
 | `embedding_cost` | USD | the embedding model's spend, for retrieval datasets |
 | `reward_embedding_cost` | USD | what a reward's embedding calls spent (`cosine_similarity`), apart from the model under test |
 | `sandbox_cost` | USD | what a Harbor cell's sandboxes cost, apart from the model under test: the sum of its trials' `sandbox.usd` |

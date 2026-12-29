@@ -148,7 +148,9 @@ Each row's trial appends one line to `harbor/trials.jsonl`:
 read each trial's last line), `cut` (stopped before its end, its row run
 again on resume), `answer`, `steps`, `rewards`,
 `error`, `seconds`, `input_tokens` (cached ones included), `cached_tokens`,
-`output_tokens`, `cost_usd`, `sandbox` (the sandbox's provider, seconds, CPUs,
+`output_tokens`, `cost_usd`, `reward_usage` (what a task's own judge or
+embedding calls counted: the cell's `reward_cost` and `reward_embedding_cost`,
+no part of `cost`), `sandbox` (the sandbox's provider, seconds, CPUs,
 memory, rate version and `usd`). `cost_usd` is the agent's own figure, else its
 tokens at the arena's price (SWE-agent, Hermes and the CLI adapters work it out
 themselves, without the cache rate), else `null`: unknown, not 0. A cell with
