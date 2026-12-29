@@ -694,7 +694,8 @@ as current as your runs. Keeping it honest means keeping the runs current:
   and new cells under one name. To compare the old and new versions side by side, give the new one a new
   name instead.
 - **A changed dataset or reward.** Rerun the evaluations: every model's cells
-  on that dataset run again. Old cells from the previous version aren't comparable with new ones.
+  on that dataset run again (a [Harbor](harbor-tasks.md) cell whose reward or `metrics` alone changed is
+  scored from its trials). Old cells from the previous version aren't comparable with new ones.
 - **End of life.** `eol_days` is shown, in the table and in `--json`, only
   when it has a share. Give it a small share on a board you depend on and run
   the board from time to time without `--no-eol`. A negative value means the

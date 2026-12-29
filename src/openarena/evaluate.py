@@ -1124,6 +1124,13 @@ def _fingerprints(
     return parts
 
 
+def _reward_version(raw: dict, ds_name: str, model_id: str) -> str:
+    """What a result row says its reward by: the `reward` hash of `_fingerprints` with no metric listed, so no metric moves it."""
+    bare = lambda entry: {**(entry or {}), "metrics": []}  # noqa: E731
+    raw = {**raw, "evaluation": bare(raw.get("evaluation")), "datasets": {ds_name: bare((raw.get("datasets") or {}).get(ds_name))}}
+    return _fingerprints(raw, ds_name, [model_id])[model_id]["reward"]
+
+
 def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Path, ds_name: str) -> tuple[dict[str, list[str]], set[str]]:
     """Make a dataset's cached cells follow their config: a cell whose stored hash differs is taken back to run again.
 
@@ -1146,7 +1153,8 @@ def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Pa
     changed = {m: [k for k, v in found.items() if stored[m].get(k, v) != v] for m, found in fingerprints.items() if isinstance(stored.get(m), dict)}
     changed = {m: parts for m, parts in changed.items() if parts}
     kept = {m for m, parts in changed.items() if set(parts) <= {"dataset", "reward"} and "answers" in stored[m] and "answers" in fingerprints[m]}
-    changed = {m: [k for k in parts if k != "answers"] for m, parts in changed.items()}  # `dataset` already says it
+    # `answers` alone is no change: `dataset` covers all it hashes, so only the way it is computed differs.
+    changed = {m: parts for m, found in changed.items() if (parts := [k for k in found if k != "answers"])}
     for trial in tuner.oracle.trials.values():
         if (model := trial.hyperparameters.values.get("language_model")) in changed:
             # The score it holds is not this config's: no metrics to average into, so the rerun is a first run.
@@ -1684,7 +1692,7 @@ async def run_sweep(
                     "retrying": retrying,
                     "ds_metrics": ds_metrics,
                     "reward_direction": reward_direction,
-                    "reward_version": fingerprints[model_ids[0]]["reward"],
+                    "reward_version": _reward_version(written, ds_name, model_ids[0]),
                     "objectives": objective_axes,
                     "programs": programs,
                     "broken": broken,

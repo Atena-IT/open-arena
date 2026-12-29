@@ -1289,6 +1289,21 @@ def test_scoring_a_harbor_cell_again_runs_only_the_rows_with_no_answer(tmp_path,
     assert sorted(runs) == ["a", "b", "b"] and again["m", "reward"][0] == 1.0
 
 
+def test_an_answers_hash_that_differs_alone_runs_nothing_again(tmp_path, monkeypatch):
+    """`answers` only says whether trials can be kept: an engine that computes it another way must not pay for every cell again."""
+    runs, events = [], []
+    _trials(monkeypatch, runs)
+    path, state = _games(tmp_path), tmp_path / "state"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    cells = state / "games" / "cells.json"
+    stored = json.loads(cells.read_text())
+    stored["cells"]["m"]["answers"] = "computed another way"
+    cells.write_text(json.dumps(stored))
+    asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append))
+    assert len(runs) == 2 and not [e for e in events if e["event"] == "cell_stale"]
+    assert json.loads(cells.read_text())["cells"]["m"]["answers"] != "computed another way"
+
+
 def test_each_row_says_which_version_of_the_reward_scored_it(tmp_path, monkeypatch):
     _trials(monkeypatch, [])
     path, state = _games(tmp_path), tmp_path / "state"
@@ -1301,6 +1316,10 @@ def test_each_row_says_which_version_of_the_reward_scored_it(tmp_path, monkeypat
     _edited(path, lambda c: c["datasets"]["games"].update(metrics=[{"class": "harbor_verifier", "alias": "halved", "key": "half"}]))
     with pytest.warns(UserWarning):
         assert versions() == {first}  # a metric added is not another reward
+    # Nor is one that changes what the cell's `reward` hash covers (`_RESCORED`: the framework's `accuracy`).
+    _edited(path, lambda c: c["evaluation"]["metrics"].append({"class": "accuracy"}))
+    with pytest.warns(UserWarning):
+        assert versions() == {first}
     _edited(path, lambda c: c["rewards"]["whole"].update(config={"key": "half"}))
     with pytest.warns(UserWarning):
         assert versions() != {first}
