@@ -26,7 +26,7 @@ What the base class takes care of, so an adapter does not:
   Harbor checks); the model entry's `reasoning_effort` and the like reach the harness, a value it does not accept is left out.
 - **Trajectory and usage**: `parse` returns the ATIF trajectory; it is written where Harbor reads it, and its final metrics fill
   the trial's tokens and cost. A cost the harness left out (or reported as 0) is its prompt and completion tokens at the arena's
-  price (`harbor_agents.token_cost`, as SweAgent's): the one rule for every agent, so a cache-aware price is a change there.
+  price (`harbor_agents.token_cost`, as SweAgent's), the whole prompt at the input rate: it passes no `cached` count.
 """
 
 import json

@@ -194,7 +194,7 @@ def prices(monkeypatch):
     """A price for every model, 1e-6 in and 2e-6 out, in a price cache of the test's own."""
 
     class Price:
-        input, output, complete = 1e-6, 2e-6, True
+        input, output, complete, cache_read = 1e-6, 2e-6, True, None
 
     import openarena.lookups.prices as lookups
 

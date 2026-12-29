@@ -69,11 +69,13 @@ _register_lock = threading.Lock()
 
 @dataclass(frozen=True)
 class Price:
-    """USD per token, input and output (None for a side the source does not price), and where it was found."""
+    """USD per token, input and output (None for a side the source does not price), where it was found, and that
+    source's rate for an input token read from the cache, when it has one."""
 
     input: float | None
     output: float | None
     source: Source
+    cache_read: float | None = None
 
     @property
     def complete(self) -> bool:
@@ -93,8 +95,8 @@ def _sides(row: dict | None) -> tuple[float | None, float | None] | None:
     return sides if sides != (None, None) else None
 
 
-def _openrouter_sides(model_id: str) -> tuple[float, float] | None:
-    """OpenRouter's price for its own id, or for the vendor's direct id of the same model."""
+def _openrouter_sides(model_id: str) -> tuple[float, float, float | None] | None:
+    """OpenRouter's price for its own id, or for the vendor's direct id of the same model: input, output, cache read."""
     prefix, _, rest = model_id.partition("/")
     if prefix == "openrouter":
         row = openrouter_model(rest)
@@ -105,10 +107,11 @@ def _openrouter_sides(model_id: str) -> tuple[float, float] | None:
     pricing = (row or {}).get("pricing") or {}
     try:
         cin, cout = float(pricing["prompt"]), float(pricing["completion"])
+        cached = float(pricing.get("input_cache_read") or -1)  # an empty one is no cache rate
     except (KeyError, TypeError, ValueError):
         return None
     # A negative price is OpenRouter's "decided per request" (its auto router): no fixed price.
-    return (cin, cout) if cin >= 0 and cout >= 0 else None
+    return (cin, cout, cached if cached >= 0 else None) if cin >= 0 and cout >= 0 else None
 
 
 def model_price(model_id: str) -> Price | None:
@@ -125,14 +128,11 @@ def model_price(model_id: str) -> Price | None:
     found: list[Price] = []
     if entry and not entry[1].get(_ARENA_PRICED):
         if sides := _sides(entry[1]):
-            found.append(
-                Price(
-                    *sides, "litellm-bundled" if entry[0] in from_bundled else "litellm"
-                )
-            )
+            source = "litellm-bundled" if entry[0] in from_bundled else "litellm"
+            found.append(Price(*sides, source, entry[1].get("cache_read_input_token_cost")))
     if not (found and found[0].complete):
         if sides := _openrouter_sides(model_id):
-            found.append(Price(*sides, "openrouter"))
+            found.append(Price(sides[0], sides[1], "openrouter", sides[2]))
     return next((p for p in found if p.complete), found[0] if found else None)
 
 
