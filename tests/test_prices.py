@@ -50,6 +50,22 @@ def test_a_server_of_your_own_is_free():
     assert model_price("sglang/kev") == Price(0.0, 0.0, "local")
 
 
+def test_a_price_carries_its_sources_cache_read_rate(sources):
+    live, _, listed = sources
+    live["anthropic/claude-sonnet-5"] = {**ROW, "cache_read_input_token_cost": 3e-7}
+    listed["data"] = [{**QWEN, "pricing": {**QWEN["pricing"], "input_cache_read": "0.00000002"}}, OPUS]
+    assert model_price("anthropic/claude-sonnet-5").cache_read == 3e-7
+    assert model_price("openrouter/qwen/qwen3.8-27b").cache_read == 2e-8
+    assert model_price("anthropic/claude-opus-5-5").cache_read is None
+
+
+def test_an_empty_cache_rate_is_no_cache_rate_not_no_price(sources):
+    listed = sources[2]
+    listed["data"] = [{**QWEN, "pricing": {**QWEN["pricing"], "input_cache_read": None}}]
+    price = model_price("openrouter/qwen/qwen3.8-27b")
+    assert price is not None and price.cache_read is None
+
+
 def test_litellms_live_table_answers_first(sources):
     live, bundled, listed = sources
     live["anthropic/claude-sonnet-5"] = ROW

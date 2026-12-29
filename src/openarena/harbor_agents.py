@@ -13,6 +13,7 @@ This is the one module that reaches Harbor's private names (`HARBOR_PRIVATE`, ea
 make it public or unneeded); the rest of the engine goes through it. Removing a fix once Harbor ships it is one change here.
 """
 
+import contextlib
 import json
 import math
 import os
@@ -134,11 +135,12 @@ def _model_stats(agent: "SweAgent") -> dict | None:
 # Whole prices per token already read, by model: a found price is kept for the process (its first read may wait on
 # OpenRouter, and every SWE-agent trial of a run asks the same model); a failed or partial read is never kept, so the next
 # trial asks again. shortcut: a price that changes upstream is seen at the backend's next start; add an expiry if runs span days.
-_PRICES: dict[str, tuple[float, float]] = {}
+_PRICES: dict[str, tuple[float, float, float | None]] = {}
 
 
-def _unit_price(model: str) -> tuple[float, float] | None:
-    """The arena's whole price per token for `model` (`lookups.prices.model_price`), or None when no source has one now."""
+def _unit_price(model: str) -> tuple[float, float, float | None] | None:
+    """The arena's whole price per token for `model` (`lookups.prices.model_price`): input, output, and a cached input
+    token's when its source has one; None when no source has a whole price now."""
     if model in _PRICES:
         return _PRICES[model]
     try:
@@ -149,17 +151,24 @@ def _unit_price(model: str) -> tuple[float, float] | None:
         return None
     if price is None or not price.complete:
         return None
-    _PRICES[model] = (price.input, price.output)
+    _PRICES[model] = (price.input, price.output, price.cache_read)
     return _PRICES[model]
 
 
-def token_cost(model: str | None, tokens_in: int | None, tokens_out: int | None) -> float | None:
+def token_cost(model: str | None, tokens_in: int | None, tokens_out: int | None, cached: int | None = None) -> float | None:
     """Tokens at the arena's price for `model`, or None when no source has a whole price or a side's tokens are unknown.
-    `tokens_in` is billed whole at the input rate (the arena's price has no cache rates): an agent that reports its cache reads
-    apart passes the fresh input, a floor, and one that does not passes all it sent."""
+    Without `cached`, `tokens_in` is billed whole at the input rate: an agent that reports its cache reads apart passes the
+    fresh input, a floor, and one that does not passes all it sent. With it, those reads are billed at the price source's
+    cache rate and the rest of `tokens_in` at the input rate; None when the source has no cache rate for them."""
     if not model or tokens_in is None or tokens_out is None or not (tokens_in or tokens_out) or not (price := _unit_price(model)):
         return None
-    return tokens_in * price[0] + tokens_out * price[1]
+    rate_in, rate_out, rate_cached = price
+    cached = cached or 0
+    if cached and rate_cached is None and rate_in:
+        return None
+    # More cache reads than input is an input that leaves them out: both are billed.
+    fresh = tokens_in - cached if cached <= tokens_in else tokens_in
+    return fresh * rate_in + cached * (rate_cached or 0.0) + tokens_out * rate_out
 
 
 # A version SWE-agent's package says (`1.1.0`): anything else its command printed (a traceback) is no version.
@@ -243,6 +252,25 @@ class Acp(HarborAcp):
         if pinned != 1:
             raise RuntimeError("Harbor's ACP runner install changed: check the SDK it needs (openarena.harbor_agents.ACP_SDK)")
         return command
+
+    # Harbor 0.27 copies the agent's `inputTokens` and `outputTokens`, which OpenCode sends without its cache and its
+    # thinking, though Harbor's own counts hold both; and it keeps the agent's version in `metadata` alone. What the
+    # agent's total says is outside the two is put back, and the version written where a trial's line reads it.
+    def populate_context_post_run(self, context) -> None:
+        super().populate_context_post_run(context)
+        said = (context.metadata or {}).get("acp") or {}
+        usage = (said.get("prompt_response") or {}).get("usage") or {}
+        total, sent, got = (_count(usage.get(key)) for key in ("totalTokens", "inputTokens", "outputTokens"))
+        if None not in (total, sent, got):
+            cache = sum(_count(usage.get(key)) or 0 for key in ("cachedReadTokens", "cachedWriteTokens"))
+            extra = total - sent - got
+            if extra in (cache, cache + (_count(usage.get("thoughtTokens")) or 0)):
+                context.n_input_tokens, context.n_output_tokens = int(sent + cache), int(got + extra - cache)
+        if version := (said.get("agent_info") or {}).get("version"):
+            from openarena.harbor_versions import FILE
+
+            with contextlib.suppress(OSError):  # a version unsaid, never a trial failed
+                (self.logs_dir / FILE).write_text(str(version))
 
 
 class SweAgent(HarborSweAgent):

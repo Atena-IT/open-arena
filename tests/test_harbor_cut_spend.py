@@ -137,10 +137,10 @@ def test_a_line_torn_by_the_kill_is_skipped_and_a_trial_that_never_began_spent_n
         json.dumps({"prompt_tokens": 1, "completion_tokens": 1, "cost_usd": 1.0})
         + '\n{"prompt_tok'
     )
-    assert harbor_program.cut_usage(trial) == {
+    assert harbor_program.cut_usage(trial, "openai/gpt-4o") == {
         "input_tokens": 1,
         "output_tokens": 1,
         "cost_usd": 1.0,
     }
-    assert harbor_program.cut_usage(tmp_path / "never") == {}
+    assert harbor_program.cut_usage(tmp_path / "never", "openai/gpt-4o") == {}
     assert harbor_program.killed_result(tmp_path / "never") is None
