@@ -172,7 +172,8 @@ name, as written, and the content of the local files the dataset reads), so
 after changing a dataset's config (templates, `limit`, `repeat`), its rows
 file, records, images or Harbor task folders, a reward, the `metrics` or a
 model's `model`/`params` a plain rerun runs the cells that changed and says why
-in one line; the others are kept. The hash does not see the value behind a
+in one line; the others are kept. A Harbor cell whose reward or `metrics` alone
+changed is scored again from its trials, with no agent run. The hash does not see the value behind a
 `${NAME}` (a changed one runs nothing again). So run with `--no-cache` after:
 
 - fixing what made some rows score 0 in a cell that finished;

@@ -421,6 +421,17 @@ compares again.
 The engine's own version is not in the hash, so upgrading it runs nothing
 again: after a release whose notes say a score is computed differently, use
 `--no-cache`. The score a rerun cell had is not kept.
+
+A [Harbor](harbor-tasks.md) cell whose reward or `metrics` alone changed does
+not run its agent again: it is scored again from the trials it kept, and the run
+says so. So a `harbor_verifier` metric over another value the verifier already
+wrote costs no sandbox and no call to the model under test. A judge is called
+again, and may score a little differently. Tokens, cost and latency stay those
+of the trials; a row that had no answer runs. A change to a task's files (its
+`tests/` too) or to what the agent is given runs the cell again. A cell saved by
+an earlier version of the engine runs again when it changes: run the evaluation
+once with nothing changed after upgrading, and it is scored again from then on.
+
 The hash does not see the files
 of an environment's build folder, the local `data_files` of a `huggingface`
 dataset, or rows that change behind a platform's or the Hub's name, so use
@@ -432,7 +443,8 @@ dataset, or rows that change behind a platform's or the Hub's name, so use
 | `--batch-size` or `batch_size` | still right | run again |
 | `description`, `tags` | still right | run again |
 | the `language_models` list | those still listed are right; a new model runs | run again |
-| a dataset's `config` (templates, `limit`, `repeat`, ...), a reward, any `metrics`, a model's `params` or `model` id | stale: they run again, and say why | run again |
+| a dataset's `config` (templates, `limit`, `repeat`, ...), a model's `params` or `model` id | stale: they run again, and say why | run again |
+| a reward, any `metrics` | stale: they run again, and say why. A Harbor cell is scored from its trials, with no agent run | run again |
 | the local files a dataset reads: rows, records, images, Harbor task folders | stale: they run again, and say why | run again |
 | an environment's build folder, a `huggingface` dataset's `data_files`, or rows behind a platform's or the Hub's name | stale, and not noticed | `--no-cache` |
 | rate limits made rows score 0 | finished, but scored too low | `--no-cache` |
