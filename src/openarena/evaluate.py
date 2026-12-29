@@ -74,6 +74,7 @@ from openarena.programs.agent_program import McpToolsUnavailable  # noqa: E402
 from openarena.programs.utils import answer_layout, template_keys, with_provider_routing  # noqa: E402
 from openarena.results import SweepResults  # noqa: E402
 from openarena.rewards import _REWARD_TYPES, ANSWER_FIELDS, SCALE_ADVICE, build_models, get as get_reward, states_scale  # noqa: E402
+from openarena.rewards.harbor_verifier import HarborVerifier, VerifierMetric  # noqa: E402
 
 
 class SweepCancelled(keras_tuner.errors.FatalError):
@@ -508,10 +509,14 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
             scoped = _scope_to_answer(spec, target) if target else spec
             reward = get_reward(_leaving_out_trace(scoped) if trace else scoped)
             owned.append(reward)
-            instance = synalinks.metrics.MeanMetricWrapper(
-                reward,
-                name=entry.alias or key,
-            )
+            if type(reward) is HarborVerifier:
+                # A task's own numbers keep their scale as a metric, where the reward cuts them to 0..1.
+                instance = VerifierMetric(reward.key, name=entry.alias or key, missing=0.0 if entry.objective else None)
+            else:
+                instance = synalinks.metrics.MeanMetricWrapper(
+                    reward,
+                    name=entry.alias or key,
+                )
         elif key == "sandbox_cost":
             # The engine's own metric, which synalinks does not know: what a Harbor cell's sandboxes cost, named as aliased.
             instance = SandboxCost(**{**entry.kwargs, "name": entry.alias or entry.kwargs.get("name") or key})

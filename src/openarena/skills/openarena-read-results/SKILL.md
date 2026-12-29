@@ -59,6 +59,7 @@ scores are good: still read the statuses and values.
   is absent.
 - One row per model × dataset × metric. `reward` is the mean of the dataset's
   reward over its rows, usually 0 to 1. Its `direction` is the reward's own.
+  A `harbor_verifier` metric is on the task's own scale, so it can be above 1.
 - `metrics` is `reward` plus only the aliases listed under a dataset's or
   the evaluation's `metrics:`. Cost, tokens and latency appear only when they
   are listed there; written bare they are better lower (`direction: min`),

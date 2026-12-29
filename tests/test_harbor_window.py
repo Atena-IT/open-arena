@@ -53,9 +53,11 @@ def _fake_trials(
     timeline: list,
     delays: dict | None = None,
     failures: dict | None = None,
+    scores: dict | None = None,
 ):
     """Harbor's trial faked: each records its start and end in `timeline` as `(event, task, thread)`, waits its task's
-    delay, then answers `hello` with reward 1, or fails as `failures` says for its first N attempts."""
+    delay, then answers `hello` with reward 1, or what `scores` says its task's verifier wrote, or fails as `failures`
+    says for its first N attempts."""
     from harbor.trial.trial import Trial
 
     from openarena.programs import harbor_program
@@ -81,7 +83,7 @@ def _fake_trials(
                 (logs / "trajectory.json").write_text(json.dumps(_trajectory()))
                 return SimpleNamespace(
                     exception_info=None,
-                    verifier_result=SimpleNamespace(rewards={"reward": 1.0}),
+                    verifier_result=SimpleNamespace(rewards=(scores or {}).get(task, {"reward": 1.0})),
                     agent_result=SimpleNamespace(
                         n_input_tokens=10, n_output_tokens=5, cost_usd=0.01
                     ),
