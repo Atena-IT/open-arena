@@ -715,7 +715,8 @@ and the verifier.
   objective cannot be empty. In a ranking, a cell with no `cost` cannot break a
   cost budget, and `cost` carries no weight while one cell lacks it. A finished
   cell keeps the figures it was run with
-  (`--no-cache` runs it again).
+  (`--no-cache` runs it again). A resumed or rescored cell does not price an
+  older engine's trial line: one with usage and no cost is unknown.
 - **Plan in steps.** One task with one model, then a few tasks, then the set.
   Finished cells are kept, so a stopped run resumes where it stopped.
 
