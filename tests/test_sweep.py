@@ -1135,3 +1135,172 @@ def test_a_bad_media_file_stops_a_cell_before_its_first_call(tmp_path, monkeypat
     [end] = [e for e in events if e["event"] == "dataset_end"]
     for model in ("right", "wrong"):
         assert "dataset 'qa', row 3 (3.json): " in end["errors"][model] and "gone.png" in end["errors"][model]
+
+
+# -- a Harbor cell scored again from its trials (ABC-433) -------------------------
+
+
+def _trials(monkeypatch, runs, fails=()):
+    """Harbor's trial faked: each answers `hello` for 10 + 5 tokens and 0.01 USD, and its verifier wrote `reward` 1 and `half` 0.5.
+
+    `runs` gets each trial's task as it starts; a task in `fails` gets no answer.
+    """
+    from harbor.models.trajectories import Agent, Step, Trajectory
+    from harbor.trial.trial import Trial
+    from openarena.programs import harbor_program
+
+    steps = [Step(step_id=1, source="user", message="Say hi."), Step(step_id=2, source="agent", message="hello")]
+    trajectory = Trajectory(session_id="s", agent=Agent(name="terminus-2", version="1"), steps=steps).model_dump(mode="json")
+
+    async def create(config):
+        task = config.trial_name.split("__")[0]
+
+        class Ran:
+            async def run(self):
+                runs.append(task)
+                if task in fails:
+                    raise RuntimeError("the sandbox is gone")
+                logs = pathlib.Path(config.trials_dir) / config.trial_name / "agent"
+                logs.mkdir(parents=True)
+                (logs / "trajectory.json").write_text(json.dumps(trajectory))
+                return SimpleNamespace(
+                    exception_info=None,
+                    verifier_result=SimpleNamespace(rewards={"reward": 1.0, "half": 0.5}),
+                    agent_result=SimpleNamespace(n_input_tokens=10, n_output_tokens=5, cost_usd=0.01),
+                )
+
+        return Ran()
+
+    monkeypatch.setattr(Trial, "create", staticmethod(create))
+    monkeypatch.setattr(harbor_program, "ready", lambda name: True)
+    monkeypatch.setenv("ARENA_HARBOR_SANDBOX", "e2b")
+
+
+def _games(tmp_path, reward="whole"):
+    """A config over two Harbor task folders, `a` and `b`, scored by their verifiers."""
+    for name in ("a", "b"):
+        folder = tmp_path / "tasks" / name
+        (folder / "environment").mkdir(parents=True)
+        (folder / "task.toml").write_text('[environment]\ndocker_image = "python:3.12-slim"\n')
+        (folder / "instruction.md").write_text("Say hi.\n")
+    config = {
+        "models": {"m": {"model": "openai/gpt-4o"}},
+        "rewards": {"whole": {"type": "harbor_verifier"}, "half": {"type": "harbor_verifier", "config": {"key": "half"}}},
+        "datasets": {"games": {"type": "harbor_tasks", "config": {"path": str(tmp_path / "tasks")}, "harbor": {"agent": "terminus-2"}, "reward": reward}},
+        "evaluation": {
+            "name": "e",
+            "language_models": ["m"],
+            "datasets": ["games"],
+            "metrics": [{"class": "cost"}, {"class": "total_tokens"}, {"class": "avg_latency"}, {"class": "sandbox_cost"}],
+        },
+    }
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(config))
+    return path
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [lambda c: c["datasets"]["games"].update(reward="half"), lambda c: c["rewards"]["whole"].update(config={"key": "half"})],
+    ids=["another reward", "the reward's entry"],
+)
+def test_a_changed_reward_scores_a_harbor_cell_again_from_its_trials(tmp_path, monkeypatch, edit):
+    """No agent runs: what it did is what it was. Its cost, tokens and latency stay the first run's."""
+    runs, events = [], []
+    _trials(monkeypatch, runs)
+    path, state = _games(tmp_path), tmp_path / "state"
+    first = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))
+    assert sorted(runs) == ["a", "b"] and first["m", "reward"][0] == 1.0 and first["m", "total_tokens"][0] == 30
+    _edited(path, edit)
+    with pytest.warns(UserWarning, match="games · m: its .*changed since it last ran, so it is scored again from its Harbor trials"):
+        again = _cells(asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append)))
+    assert len(runs) == 2 and again["m", "reward"][:2] == (0.5, "COMPLETED")
+    assert {key: cell for key, cell in again.items() if key[1] != "reward"} == {key: cell for key, cell in first.items() if key[1] != "reward"}
+    assert [e["model"] for e in events if e["event"] == "cell_start"] == ["m"]
+    assert not list((state / "harbor").glob("trials.*.jsonl"))  # no trial was set aside
+
+
+def test_a_metric_over_another_value_the_verifier_wrote_needs_no_trial(tmp_path, monkeypatch):
+    runs = []
+    _trials(monkeypatch, runs)
+    path, state = _games(tmp_path), tmp_path / "state"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    _edited(path, lambda c: c["datasets"]["games"].update(metrics=[{"class": "harbor_verifier", "alias": "halved", "key": "half"}]))
+    with pytest.warns(UserWarning, match="its dataset changed since it last ran, so it is scored again"):
+        again = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))
+    assert len(runs) == 2 and again["m", "halved"][0] == 0.5
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda root, c: (root / "tasks" / "a" / "instruction.md").write_text("Say bye.\n"),
+        lambda root, c: c["models"]["m"].update(model="openai/gpt-4o-mini"),
+        lambda root, c: c["datasets"]["games"]["harbor"].update(timeout_sec=60),
+    ],
+    ids=["a task file", "the model", "the harbor block"],
+)
+def test_a_harbor_cell_whose_answers_would_differ_runs_again(tmp_path, monkeypatch, edit):
+    runs = []
+    _trials(monkeypatch, runs)
+    path, state = _games(tmp_path), tmp_path / "state"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    _edited(path, lambda c: edit(tmp_path, c))
+    with pytest.warns(UserWarning, match="so it runs again"):
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    assert sorted(runs) == ["a", "a", "b", "b"]
+
+
+def test_a_harbor_cell_stored_with_no_answers_hash_runs_again_until_an_unchanged_run_adds_it(tmp_path, monkeypatch):
+    """Without it, a change to the reward alone cannot be told from one to what the agent was given."""
+    runs = []
+    _trials(monkeypatch, runs)
+    path, state = _games(tmp_path), tmp_path / "state"
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    cells = state / "games" / "cells.json"
+
+    def forget():
+        stored = json.loads(cells.read_text())
+        assert stored["cells"]["m"].pop("answers", None)
+        cells.write_text(json.dumps(stored))
+
+    forget()
+    _edited(path, lambda c: c["datasets"]["games"].update(reward="half"))
+    with pytest.warns(UserWarning, match="so it runs again"):
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    assert len(runs) == 4
+    forget()
+    asyncio.run(run_sweep(str(path), state_dir=state))  # nothing changed: nothing runs, and the hash is added
+    _edited(path, lambda c: c["datasets"]["games"].update(reward="whole"))
+    with pytest.warns(UserWarning, match="so it is scored again"):
+        again = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))
+    assert len(runs) == 4 and again["m", "reward"][0] == 1.0
+
+
+def test_scoring_a_harbor_cell_again_runs_only_the_rows_with_no_answer(tmp_path, monkeypatch):
+    runs, fails = [], {"b"}
+    _trials(monkeypatch, runs, fails)
+    path, state = _games(tmp_path, reward="half"), tmp_path / "state"
+    assert _cells(asyncio.run(run_sweep(str(path), state_dir=state)))["m", "reward"][0] == 0.25
+    fails.clear()
+    _edited(path, lambda c: c["datasets"]["games"].update(reward="whole"))
+    with pytest.warns(UserWarning, match="scored again"):
+        again = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))
+    assert sorted(runs) == ["a", "b", "b"] and again["m", "reward"][0] == 1.0
+
+
+def test_each_row_says_which_version_of_the_reward_scored_it(tmp_path, monkeypatch):
+    _trials(monkeypatch, [])
+    path, state = _games(tmp_path), tmp_path / "state"
+
+    def versions():
+        return {row.get("reward_version") for row in asyncio.run(run_sweep(str(path), state_dir=state))["rows"]}
+
+    [first] = versions()
+    assert first
+    _edited(path, lambda c: c["datasets"]["games"].update(metrics=[{"class": "harbor_verifier", "alias": "halved", "key": "half"}]))
+    with pytest.warns(UserWarning):
+        assert versions() == {first}  # a metric added is not another reward
+    _edited(path, lambda c: c["rewards"]["whole"].update(config={"key": "half"}))
+    with pytest.warns(UserWarning):
+        assert versions() != {first}

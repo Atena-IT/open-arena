@@ -1085,7 +1085,8 @@ def _fingerprints(
 ) -> dict[str, dict[str, str]]:
     """Per model of the axis, a hash of each part its cell on `ds_name` is scored from: its `model`, the `dataset`, the `reward`,
     and `files`, the content of the local files the dataset reads, when it reads any (`Dataset.files_hash`), and
-    the `agent server` that answers it, when one does.
+    the `agent server` that answers it, when one does. A Harbor dataset also has `answers`: its entry less its `reward`
+    and `metrics`, so that a change to those alone can be told from one to what the agent was given.
 
     The model's entry, the dataset's entry with the metrics every dataset gets, the reward's entry with the default models it falls back to,
     each with the registry entries they name, all less what no score depends on (`_NOT_SCORED`). An evaluation's default model is
@@ -1106,6 +1107,10 @@ def _fingerprints(
                    evaluation.get("default_embedding_model") if "embedding" in used else None, *_scale_part(reward), *metric_changes]
     digest = lambda *value: hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]  # noqa: E731
     shared = {"dataset": digest(dataset_part, _declared(raw, *dataset_part)), "reward": digest(reward_part, _declared(raw, *reward_part))}
+    if agent_server is None and isinstance(dataset, dict) and dataset.get("harbor") is not None:
+        # What a Harbor agent's answers depend on: the entry less the reward and the metrics, which only read them.
+        asked = {k: v for k, v in _scoring(dataset, dataset=True).items() if k not in ("reward", "metrics")}
+        shared["answers"] = digest(asked, _declared(raw, asked))
     if files is not None:
         shared["files"] = files  # apart from `dataset`: a cell stored before files were hashed keeps the hash it has (ABC-361)
     entry = lambda m: _scoring((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m))  # noqa: E731
@@ -1119,10 +1124,13 @@ def _fingerprints(
     return parts
 
 
-def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Path, ds_name: str) -> dict[str, list[str]]:
+def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Path, ds_name: str) -> tuple[dict[str, list[str]], set[str]]:
     """Make a dataset's cached cells follow their config: a cell whose stored hash differs is taken back to run again.
 
-    Returns `{model: parts that changed}`. A cell with no stored hash (state from before this existed, or a file of
+    A Harbor cell whose `answers` hash is stored and unchanged differs in its reward or metrics alone: it keeps its
+    Harbor trials, so running it again reads them back and scores them, and no agent runs (ABC-433).
+
+    Returns `({model: parts that changed}, the models that keep their trials)`. A cell with no stored hash (state from before this existed, or a file of
     another `CELLS_VERSION`) is kept as it is and takes today's. The order is what a crash can survive: the trial is wiped and saved, its Harbor trials set aside,
     and only then is the new hash stored; at any point before that the next run finds the old hash and does it again.
     """
@@ -1137,23 +1145,26 @@ def _follow_config(tuner, fingerprints: dict[str, dict[str, str]], state_dir: Pa
     # A part the stored cell has none of is taken as it is today, as a cell with no hash at all is.
     changed = {m: [k for k, v in found.items() if stored[m].get(k, v) != v] for m, found in fingerprints.items() if isinstance(stored.get(m), dict)}
     changed = {m: parts for m, parts in changed.items() if parts}
+    kept = {m for m, parts in changed.items() if set(parts) <= {"dataset", "reward"} and "answers" in stored[m] and "answers" in fingerprints[m]}
+    changed = {m: [k for k in parts if k != "answers"] for m, parts in changed.items()}  # `dataset` already says it
     for trial in tuner.oracle.trials.values():
         if (model := trial.hyperparameters.values.get("language_model")) in changed:
             # The score it holds is not this config's: no metrics to average into, so the rerun is a first run.
             trial.metrics, trial.score, trial.best_step = metrics_tracking.MetricsTracker(), None, 0
             trial.status, trial.message = trial_module.TrialStatus.INVALID, f"its {' and '.join(changed[model])} changed since it last ran"
             tuner.oracle._save_trial(trial)
-    for model in changed:
+    rerun = [m for m in changed if m not in kept]
+    for model in rerun:
         _set_aside_harbor_trials(state_dir, ds_name, model)
     # `files` this run could not read stays as stored, so that the next run still compares it; a cell that runs again drops it.
-    held = {m: {"files": p["files"]} for m, p in stored.items() if m not in changed and isinstance(p, dict) and "files" in p}
+    held = {m: {"files": p["files"]} for m, p in stored.items() if m not in rerun and isinstance(p, dict) and "files" in p}
     stamped = {m: {**held.get(m, {}), **parts} for m, parts in fingerprints.items()}
     if {**stored, **stamped} != stored:
         # Written whole and put in place, so a crash leaves the file as it was or as it is now, never half.
         new = cells.with_suffix(".json.new")
         new.write_text(json.dumps({"version": CELLS_VERSION, "cells": {**stored, **stamped}}, indent=1))
         new.replace(cells)
-    return changed
+    return changed, kept
 
 
 def _set_aside_harbor_trials(state_dir: Path, ds_name: str, model: str) -> None:
@@ -1258,7 +1269,9 @@ async def run_sweep(
     Each cell is saved with a hash of the config it was computed from (its
     model's entry, its dataset's entry, its reward's entry, with the entries
     they name, as written: `_fingerprints`, in `<dataset>/cells.json`). A
-    cell whose hash differs runs again, and `cell_stale` / a warning say why;
+    cell whose hash differs runs again, and `cell_stale` / a warning say why (a
+    Harbor cell whose reward or metrics alone differ is scored again from its
+    trials, with no agent run);
     state with no hash is reused as it is. So does a cell whose dataset's local
     files (`local`, `folder`, Harbor task folders) hold something else now: their
     content, not their path, time or line endings.
@@ -1497,8 +1510,10 @@ async def run_sweep(
                     hashed[ds_name] = None  # `_follow_config` keeps what each cell was stored with
                     warnings.warn(f"{ds_name}: {e}, so a change to its files is not noticed by this run")
             fingerprints = _fingerprints(written, ds_name, model_ids, hashed[ds_name], server)
-            for model, parts in _follow_config(tuner, fingerprints, Path(state_dir), name).items():
-                why = f"{name} · {model}: its {' and '.join(parts)} changed since it last ran, so it runs again (not served from the cache)"
+            changed, kept = _follow_config(tuner, fingerprints, Path(state_dir), name)
+            for model, parts in changed.items():
+                then = "it is scored again from its Harbor trials (a row with no answer there runs)" if model in kept else "it runs again (not served from the cache)"
+                why = f"{name} · {model}: its {' and '.join(parts)} changed since it last ran, so {then}"
                 warnings.warn(why)
                 emit({"event": "cell_stale", "dataset": name, "model": model, "changed": parts, "why": why})
             scored, retrying = _resume_grid(tuner.oracle, model_ids)
@@ -1669,6 +1684,7 @@ async def run_sweep(
                     "retrying": retrying,
                     "ds_metrics": ds_metrics,
                     "reward_direction": reward_direction,
+                    "reward_version": fingerprints[model_ids[0]]["reward"],
                     "objectives": objective_axes,
                     "programs": programs,
                     "broken": broken,
@@ -1820,6 +1836,7 @@ async def run_sweep(
             [(alias, direction) for alias, _, direction, _ in item["ds_metrics"]],
             item["reward_direction"],
             item["objectives"],
+            item["reward_version"],
         )
         emit(
             {

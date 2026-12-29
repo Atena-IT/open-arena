@@ -176,7 +176,8 @@ Two more details to know:
   a `${NAME}` is set nowhere.
 - **The cache notices changes, not everything.** After changing a dataset's
   config or its local files, a model's params or a reward, a rerun runs the
-  cells that changed and keeps the rest. An environment's build folder edited in
+  cells that changed and keeps the rest (a Harbor cell whose reward or metrics
+  alone changed is scored from its trials, with no agent run). An environment's build folder edited in
   place, or rows changed behind a platform's name, need `--no-cache`. See
   [Running evaluations](guides/evaluations.md#resuming-and-starting-over).
 
