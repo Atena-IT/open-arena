@@ -36,6 +36,13 @@ MODEL_FACTS = {"eol_days"}
 # Normalized linearly: the reward, and calendar time, where a day is a day.
 # `preference` is the app's: the votes' Bradley-Terry rating, an Elo-like scale where differences, not ratios, mean something.
 LINEAR = {"reward", "eol_days", "preference"}
+# The latency metrics synalinks reads as 0.0 when no call was streamed, so nothing was timed.
+LATENCY = frozenset({"avg_time_to_first_token", "avg_time_to_last_token", "avg_trajectory_time_to_first_token"})
+
+
+def measured_value(metric: str, value: float | None, latency=LATENCY) -> float | None:
+    """`value`, or None for a latency of 0.0: nothing was timed. `latency` names the latency metrics, aliases included."""
+    return None if value == 0 and metric in latency else value
 
 
 def board(runs: list[dict], *, today: date | None = None, eol: bool = True) -> dict:
@@ -65,7 +72,7 @@ def board(runs: list[dict], *, today: date | None = None, eol: bool = True) -> d
         model_ids = run.get("model_ids") or {}
         by_cell: dict[tuple[str, str], dict[str, dict]] = {}
         for row in run["result"].get("rows", []):
-            if row.get("value") is None:
+            if measured_value(row["metric"], row.get("value")) is None:
                 continue
             model = row["model"]
             ids.setdefault(model, model_ids.get(model, model))
@@ -175,13 +182,20 @@ def _lin(x: float, xs: list[float]) -> float:
 
 
 def normalize(name: str, direction: str, values: list[float]) -> list[float]:
-    """One metric column to `[FLOOR, 1]`, higher better: linear for `LINEAR`, else log when every value is positive."""
-    if name not in LINEAR and all(v > 0 for v in values):
-        oriented = values if direction == "max" else [1 / v for v in values]
-        logs = [math.log(v) for v in oriented]
-        return [_lin(v, logs) for v in logs]
-    oriented = values if direction == "max" else [-v for v in values]
-    return [_lin(v, oriented) for v in oriented]
+    """One metric column to `[FLOOR, 1]`, higher better: linear for `LINEAR`, else log when every value is positive.
+
+    A missing value (None, a latency nothing timed) takes the floor; in a column with no value at all every model
+    scores 1, so it costs nobody.
+    """
+    known = [v for v in values if v is not None]
+    if not known:
+        return [1.0] * len(values)
+    if name not in LINEAR and all(v > 0 for v in known):
+        oriented = [math.log(v if direction == "max" else 1 / v) for v in known]
+    else:
+        oriented = known if direction == "max" else [-v for v in known]
+    scaled = iter([_lin(v, oriented) for v in oriented])
+    return [FLOOR if v is None else next(scaled) for v in values]
 
 
 def _in_scope(data: dict, models: list[str] | None) -> list[dict]:
@@ -203,8 +217,9 @@ def coverage(data: dict, datasets: list[str], models: list[str] | None = None) -
 
 
 def weighable(cov: dict[str, tuple[int, int]]) -> list[str]:
-    """The metrics every cell in scope records, the only ones that can carry weight."""
-    return [m for m, (have, total) in cov.items() if total > 0 and have == total]
+    """The metrics that can carry weight: those every cell in scope records, and a latency any of them does (a model
+    without it is scored last on it, not spared it)."""
+    return [m for m, (have, total) in cov.items() if total > 0 and (have == total or (have > 0 and m in LATENCY))]
 
 
 def default_shares(metrics: list[str]) -> dict[str, float]:
@@ -289,6 +304,10 @@ def rank(
     the models in scope left unranked and `gaps` why, per model a list of
     `{"dataset", "missing"}` (`missing` None: never scored there).
 
+    A latency (`LATENCY`) a model lacks is no gap: the model takes the column's floor, its `values` and
+    contribution `value` are None, and it is left off the frontier. A dataset where no model has it scores
+    everyone alike and is left out of the mean.
+
     `budgets` are hard limits, `{"metric", "op": "lte" | "gte", "value"}`: a
     model breaking one on any dataset is left out before anything is
     normalized, so it cannot stretch the scale of the ones kept, and comes
@@ -322,7 +341,7 @@ def rank(
             if cell is None:
                 gaps.setdefault(e["model"], []).append({"dataset": d, "missing": None})
                 continue
-            missing = [m for m in metrics if m not in cell["metrics"]]
+            missing = [m for m in metrics if m not in cell["metrics"] and m not in LATENCY]
             if missing:
                 gaps.setdefault(e["model"], []).append({"dataset": d, "missing": missing})
                 continue
@@ -342,16 +361,18 @@ def rank(
             continue
         columns = []
         for m in metrics:
-            values = [e["scores"][d]["metrics"][m]["value"] for e in present]
-            direction = present[0]["scores"][d]["metrics"][m]["direction"]
-            directions[m] = direction
-            columns.append((m, values, normalize(m, direction, values)))
+            cells = [e["scores"][d]["metrics"].get(m) for e in present]
+            values = [c["value"] if c else None for c in cells]
+            directions[m] = next((c["direction"] for c in cells if c), directions[m])
+            columns.append((m, values, normalize(m, directions[m], values)))
         for i, e in enumerate(present):
-            a = acc.setdefault(e["model"], {"score": 0.0, "weight": 0.0, "n": 0, "sums": {}, "norms": {}, "runs": [], "per_dataset": {}})
+            a = acc.setdefault(e["model"], {"score": 0.0, "weight": 0.0, "n": 0, "seen": {}, "norms": {}, "runs": [], "per_dataset": {}})
             s = 1.0
             for m, values, norm in columns:
                 s *= norm[i] ** w[m]
-                a["sums"][m] = a["sums"].get(m, 0.0) + values[i]
+                # A dataset where no model has the value is no part of its mean.
+                if any(v is not None for v in values):
+                    a["seen"].setdefault(m, []).append(values[i])
                 a["norms"][m] = a["norms"].get(m, 0.0) + norm[i]
             a["score"] += s * weight[d]
             a["weight"] += weight[d]
@@ -364,6 +385,8 @@ def rank(
         if a["n"] != len(scope_datasets) or model in excluded:
             continue  # only models scored on every dataset in scope, and over budget on none, are comparable
         n = a["n"]
+        # No mean for a model that lacks a value another has: it would not compare with theirs.
+        means = {m: None if not (seen := a["seen"].get(m)) or None in seen else sum(seen) / len(seen) for m in metrics}
         rows.append(
             {
                 "model": model,
@@ -371,11 +394,11 @@ def rank(
                 # Each dataset's own score, and its share of the total: the score, decomposed.
                 "per_dataset": a["per_dataset"],
                 "dataset_contributions": {d: weight[d] * s / a["weight"] for d, s in a["per_dataset"].items()},
-                "values": {m: a["sums"][m] / n for m in metrics},
+                "values": means,
                 "contributions": [
                     {
                         "metric": m,
-                        "value": a["sums"][m] / n,
+                        "value": means[m],
                         "normalized": a["norms"][m] / n,
                         "weight": w[m],
                         "factor": (a["norms"][m] / n) ** w[m],
@@ -387,7 +410,8 @@ def rank(
             }
         )
     axes = [(m, directions.get(m, "max")) for m in metrics]
-    frontier = pareto_frontier({r["model"]: r["values"] for r in rows}, axes)
+    # A model missing a value cannot be compared on every axis: off the frontier, as in `SweepResults.frontier`.
+    frontier = pareto_frontier({r["model"]: r["values"] for r in rows if None not in r["values"].values()}, axes)
     rows.sort(key=lambda r: (-r["score"], r["model"]))
     for i, r in enumerate(rows, 1):
         r["rank"] = i

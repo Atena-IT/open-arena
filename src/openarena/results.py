@@ -15,7 +15,7 @@ import json
 import re
 from typing import Any
 
-from openarena.leaderboard import pareto_frontier
+from openarena.leaderboard import LATENCY, measured_value, pareto_frontier
 from openarena.redaction import clean_error
 
 # A cell's status, as keras-tuner records a trial's.
@@ -37,6 +37,7 @@ class SweepResults:
         self.metric_directions: dict[str, str] = {}  # per alias, in the order the aliases were met
         self.objectives: dict[str, list[tuple[str, str]]] = {}  # per dataset: `(alias, direction)` of its tuner's objectives
         self.errors: dict[str, dict[str, str]] = {}  # per dataset: why each cell that did not complete failed
+        self.latency: dict[str, set[str]] = {}  # per dataset: the names its latency metrics report under, aliases included
 
     @property
     def metrics(self) -> list[str]:
@@ -57,7 +58,8 @@ class SweepResults:
             self.statuses[model, dataset] = trial.status
             if dataset in self.origin and trial.status == COMPLETED:
                 self.answered_by[model, dataset] = _answered_by(getattr(trial, "message", None))
-            self.scores[model, dataset] = {key: _best(trial, key) for key in ("reward", *(alias for alias, _ in metrics))}
+            latency = self.latency.get(dataset, LATENCY)
+            self.scores[model, dataset] = {key: measured_value(key, _best(trial, key), latency) for key in ("reward", *(alias for alias, _ in metrics))}
             if trial.status != COMPLETED and getattr(trial, "message", None):
                 # Masked before it is cut: an older engine stored the raw text, and half a key is not one to find.
                 self.errors[dataset][model] = _last_line(clean_error(trial.message))

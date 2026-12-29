@@ -11,7 +11,7 @@ as an opaque `Program`.
 
 import synalinks
 
-from openarena.programs.utils import answer_layout, keeps_native_trace, language_model as _language_model, safe_name, with_model_effort
+from openarena.programs.utils import answer_layout, keeps_native_trace, language_model as _language_model, safe_name, with_model_effort, with_streaming
 
 
 def _fits_thinking(dataset, block: dict) -> bool:
@@ -75,6 +75,7 @@ async def build_program(
     if dataset.output_schema is not None and "schema" not in gen_kwargs:
         gen_kwargs["schema"] = dataset.output_schema
 
+    gen_kwargs = with_streaming(metrics, gen_kwargs)
     outputs = await module(
         language_model=_language_model(model_id, lm_kwargs, gen_kwargs),
         **with_model_effort(lm_kwargs, gen_kwargs),

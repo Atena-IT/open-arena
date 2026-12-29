@@ -176,6 +176,13 @@ on any other metric is dropped without an error. This covers a typo
 `--no-eol`. If every share you wrote is dropped, the board falls back to the
 default preset.
 
+The three latency metrics (`avg_time_to_first_token`,
+`avg_time_to_last_token`, `avg_trajectory_time_to_first_token`) are the
+exception: one cell with a value is enough, and a model without one is scored
+0.05 on that metric, the worst. Such a model shows a dash for it and is not
+marked on the frontier. A dataset where no model has a value scores everyone
+alike and is left out of the mean. A latency of 0 saved by an earlier run counts as no value.
+
 !!! warning "Read the `Shares:` line"
     `leaderboards run` prints the shares it actually used, for example
     `Shares: reward 70%, cost 30%`. If a metric you gave a share above 0 is
@@ -403,13 +410,15 @@ flowchart TB
 
 1. **Scope.** The datasets in scope, minus those weighed 0. The models in
    scope.
-2. **Weights.** Keep the shares of metrics that every cell in scope records,
-   or use the default preset if none are left. Divide each by their sum, so
+2. **Weights.** Keep the shares of metrics that every cell in scope records
+   (a latency: that any cell records), or use the default preset if none are
+   left. Divide each by their sum, so
    the weights add up to 1.
 3. **Per dataset**, among the models that have a cell there:
     1. drop the models that break a budget on this dataset;
     2. rescale each weighted metric to `[0.05, 1]`, with 1 for the best value
        and 0.05 for the worst. When every model has the same value, all get
+       1. A model with no latency value gets 0.05; where none has one, all get
        1;
     3. the dataset score is the **weighted geometric mean** of the rescaled
        values: the product of `normalized ^ weight`.

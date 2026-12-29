@@ -9,10 +9,13 @@ import pytest
 from openarena import leaderboard as lb
 
 
+TTFT = "avg_time_to_first_token"
+
+
 def _result(cells):
     """A `run_sweep` result: `cells` is `{(model, dataset): {metric: value}}`."""
     rows = [
-        {"model": m, "dataset": d, "metric": k, "value": v, "direction": "min" if k == "cost" else "max"}
+        {"model": m, "dataset": d, "metric": k, "value": v, "direction": "min" if k in ("cost", TTFT) else "max"}
         for (m, d), metrics in cells.items()
         for k, v in metrics.items()
     ]
@@ -238,3 +241,48 @@ def test_a_dataset_weighed_zero_is_neither_scored_nor_required():
     ranked = lb.rank(data, shares={"reward": 100}, group_shares={"diagnostic": 0})["rows"]
     assert [r["model"] for r in ranked] == ["m", "n"]
     assert data["groups"] == {"x": "main", "diag": "diagnostic"}
+
+
+# --- a latency nothing timed ----------------------------------------------------------
+
+
+def _board(cells):
+    return lb.board([{"id": "r", "result": _result(cells)}], eol=False)
+
+
+def test_a_latency_of_zero_was_never_measured():
+    assert lb.measured_value(TTFT, 0.0) is None and lb.measured_value(TTFT, 0.4) == 0.4 and lb.measured_value(TTFT, None) is None
+    assert lb.measured_value("cost", 0.0) == 0.0 and lb.measured_value("ttft", 0.0) == 0.0 and lb.measured_value("ttft", 0.0, {"ttft"}) is None
+
+
+def test_a_model_with_no_latency_is_scored_last_on_it_and_the_metric_still_ranks():
+    # `old` was saved as 0.0 by an earlier release, `never` was run without the metric.
+    data = _board({("timed", "d"): {"reward": 0.8, TTFT: 0.4}, ("old", "d"): {"reward": 0.8, TTFT: 0.0}, ("never", "d"): {"reward": 0.8}})
+    ranked = lb.rank(data, shares={"reward": 50, TTFT: 50})
+    assert ranked["shares"] == {TTFT: 50.0, "reward": 50.0} and ranked["skipped"] == [] and ranked["gaps"] == {}
+    timed, never, old = ranked["rows"]
+    # One value in the column: it scores 1, and a model without one the floor, not a tie.
+    assert (timed["model"], timed["score"]) == ("timed", 1.0)
+    assert never["score"] == old["score"] == pytest.approx(lb.FLOOR**0.5)
+    assert timed["values"][TTFT] == 0.4 and old["values"][TTFT] is None and never["values"][TTFT] is None
+    assert [c["value"] for c in old["contributions"] if c["metric"] == TTFT] == [None]
+    assert [r["on_frontier"] for r in ranked["rows"]] == [True, False, False]
+
+
+def test_a_dataset_where_no_model_has_a_latency_costs_nobody_and_stays_out_of_its_mean():
+    cells = {("a", "d"): {"reward": 0.5, TTFT: 0.2}, ("b", "d"): {"reward": 0.5, TTFT: 0.4}, ("a", "e"): {"reward": 0.5}, ("b", "e"): {"reward": 0.5}}
+    a, b = lb.rank(_board(cells), shares={"reward": 50, TTFT: 50})["rows"]
+    assert (a["model"], b["model"]) == ("a", "b")
+    assert a["per_dataset"] == {"d": 1.0, "e": 1.0} and b["per_dataset"] == pytest.approx({"d": lb.FLOOR**0.5, "e": 1.0})
+    assert (a["values"][TTFT], b["values"][TTFT]) == (0.2, 0.4) and (a["on_frontier"], b["on_frontier"]) == (True, False)
+
+
+def test_a_latency_missing_where_others_have_it_has_no_mean():
+    cells = {("a", "d"): {"reward": 0.5, TTFT: 0.2}, ("b", "d"): {"reward": 0.5, TTFT: 0.4}, ("a", "e"): {"reward": 0.5, TTFT: 0.2}, ("b", "e"): {"reward": 0.5}}
+    a, b = lb.rank(_board(cells), shares={"reward": 50, TTFT: 50})["rows"]
+    assert a["values"][TTFT] == 0.2 and b["values"][TTFT] is None
+
+
+def test_a_latency_no_model_has_carries_no_weight():
+    data = _board({("a", "d"): {"reward": 0.5, TTFT: 0.0}, ("b", "d"): {"reward": 0.9, TTFT: 0.0}})
+    assert lb.rank(data, shares={"reward": 50, TTFT: 50})["shares"] == {"reward": 100.0}

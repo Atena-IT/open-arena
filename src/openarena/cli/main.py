@@ -256,6 +256,8 @@ def _kind(name) -> str:
         return "rate"
     if n.endswith("cost"):
         return "money"
+    if "time_to_" in n:  # before "token": `time_to_first_token` is a time, and a short one
+        return "short seconds"
     if "token" in n:
         return "count"
     if "latency" in n:
@@ -286,6 +288,8 @@ def _column(name, values: list, *, ints: bool = False) -> list[str]:
             return _money(v)
         if kind == "ms":
             return f"{v:,.0f} ms"
+        if kind == "short seconds":
+            return f"{v:,.2f} s"
         if kind == "seconds":
             return f"{v:,.1f} s"
         if kind in ("count", "rate") or whole:
@@ -298,6 +302,7 @@ def _column(name, values: list, *, ints: bool = False) -> list[str]:
 def _results(result: dict, total: float | None = None) -> None:
     """One table per dataset: a row per model, a column per metric, then what the run cost in all (`total`, else what
     the cost metrics of the rows add up to)."""
+    from openarena.leaderboard import measured_value
     from openarena.remote import COST_METRICS
 
     metrics = result["meta"]["metrics"]
@@ -307,7 +312,7 @@ def _results(result: dict, total: float | None = None) -> None:
         table.add_column("model", style="cyan", no_wrap=True)
         for metric in metrics:
             table.add_column(_label(metric), justify="right")
-        found = {(r["model"], r["metric"]): r.get("value") for r in result["rows"] if r["dataset"] == dataset}
+        found = {(r["model"], r["metric"]): measured_value(r["metric"], r.get("value")) for r in result["rows"] if r["dataset"] == dataset}
         columns = [_column(m, [found.get((model, m)) for model in models]) for m in metrics]
         for i, model in enumerate(models):
             table.add_row(_safe(model), *(column[i] for column in columns))

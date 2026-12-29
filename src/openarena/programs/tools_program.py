@@ -20,7 +20,7 @@ from __future__ import annotations
 import synalinks
 
 from openarena.datasets.dataset import TOOLS_FIELD
-from openarena.programs.utils import language_model as _language_model, safe_name, with_model_effort
+from openarena.programs.utils import language_model as _language_model, safe_name, with_model_effort, with_streaming
 
 
 class RowToolsGenerator(synalinks.Generator):
@@ -94,6 +94,7 @@ async def build_tools(model_id: str, dataset, tools_kwargs: dict, reward, metric
     )
     if per_row:
         kwargs["row_schema"] = dataset.row_schema
+    kwargs = with_streaming(metrics, kwargs)
     generator = RowToolsGenerator if per_row else synalinks.Generator
     outputs = await generator(
         language_model=_language_model(model_id, lm_kwargs, kwargs),

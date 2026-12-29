@@ -71,6 +71,10 @@ Any other key is an error. `group_shares` / `dataset_shares` weigh datasets
   wrote. It shows whole percents that add up to 100 (equal shares over three
   metrics print as 34, 33 and 33), so a difference of one point is rounding;
   a metric with a share above 0 that is missing from the line was dropped.
+- **Latency is the exception** (`avg_time_to_first_token`,
+  `avg_time_to_last_token`, `avg_trajectory_time_to_first_token`): one cell
+  with a value is enough, and a model without one takes the worst score on it
+  and shows a dash.
 - **Budgets** are checked per dataset on that cell's value, before
   normalizing; breaking one on any dataset leaves the model out. A cell
   without the budget's metric cannot break it, so a misspelled metric

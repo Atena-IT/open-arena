@@ -190,6 +190,15 @@ list are kept in `result.json`, so only those can be ranked on a leaderboard:
 | `sandbox_cost` | USD the Harbor sandboxes cost while the rows ran: each trial's seconds times its CPUs and memory at its provider's rate (0 on the local Docker) |
 | `input_tokens`, `output_tokens`, `total_tokens` | tokens consumed |
 | `avg_latency` | seconds per model call, on average |
+| `avg_time_to_first_token`, `avg_time_to_last_token` | seconds until a model call's first and last token |
+| `avg_trajectory_time_to_first_token` | seconds from an agent's start to the first token of its answer |
+
+!!! note "Time to first token needs a streamed call"
+    Selecting one of the three turns `streaming` on for the dataset's calls; a
+    `streaming:` written on its `generator:`, `agent:` or `tools:` block wins.
+    A value nothing timed (a request the provider cannot stream, an agent
+    server, A2A, Harbor, a cell scored before) is not measured: a dash, never 0,
+    and on a leaderboard the model takes that metric's worst score.
 
 !!! note "Which way is better is read off the name"
     Without `direction:`, a metric is `min` when it measures what the calls
