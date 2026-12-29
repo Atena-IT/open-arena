@@ -585,7 +585,8 @@ the task, the model and a short id. One line per trial goes to
 | `error` | why it failed, or why an answered trial stopped early |
 | `seconds`, `input_tokens`, `cached_tokens`, `output_tokens` | time and tokens, as the agent reported them; `input_tokens` includes the cached ones |
 | `cost_usd` | what the trial's model calls cost ([Cost and time](#cost-and-time)); `null` when unknown, absent when the agent never ran |
-| `sandbox` | what the trial's sandbox cost: `provider`, `seconds` (from the environment's setup to the trial's end), `cpus`, `memory_gib`, and `disk_gib` and `gpus`/`gpu_type` where the provider prices them (the run's override, else the task's, else the provider's default), `rates` (the provider and the day its rates were read, `openarena/lookups/sandbox_prices.py`) and `usd`; `usd` null with `unpriced` and `why` when the rates cannot price it (a provider with no row, a GPU type with no rate, an unknown size) |
+| `reward_usage` | for a task [scored by the arena's rewards](#scoring-with-the-arenas-rewards): what their model calls counted, under `llm` and `embedding` (`calls`, `prompt_tokens`, ..., `cost`, which is `null` when unknown). No part of `cost_usd` |
+| `sandbox` | what the trial's sandbox cost: `provider`, `seconds` (from the environment's setup to the trial's end), `cpus`, `memory_gib`, and `disk_gib` and `gpus`/`gpu_type` where the provider prices them (the run's override, else the task's, else the provider's default), `rates` (the provider and the day its rates were read, `openarena/lookups/sandbox_prices.py`) and `usd`; `usd` null with `unpriced` and `why` when the rates cannot price it (a provider with no row, a GPU type with no rate, an unknown size) or when a paid sandbox did not start |
 | `agent_version` | for an agent Harbor installs: `requested` (the pin, or `latest`), `detected` (what its version command printed after the install), `origin` (`arena` for the arena's pin, `harness` for the dataset's `agent_version`, `latest`) and a `warning` when the pin and what ran differ; for an ACP agent, `detected` alone, the version it gives of itself |
 
 See [Reading results](results.md) for how to read a run.
@@ -645,7 +646,13 @@ A `rewards.yaml` that is not valid, names an unknown reward type or a model
 missing from `models.yaml` stops the run, saying what to fix. One that fails
 while scoring sets `reward` to 0 and says why in the trial's `error`.
 
-A judge costs a model call per trial, on top of the agent's.
+A judge costs a model call per trial, on top of the agent's. That spend is the
+cell's `reward_cost` (`reward_embedding_cost` for `cosine_similarity`), not its
+`cost`: list the metric to see it. A call billed nothing is priced at the
+arena's price; with no price, the metric has no value. A resumed or rescored
+cell books what its trial lines say and calls no judge again. An older
+engine's lines do not say what their judge spent, so there too the metric has no
+value.
 
 ## Timeouts and attempts
 

@@ -146,7 +146,8 @@ Each reward becomes one named score; the first is also `reward` (unless one
 is named `reward`) and replaces the verifier's. The dataset's reward stays
 `harbor_verifier`. An invalid file, unknown reward type or unknown model
 stops the run; one that fails while scoring gives `reward` 0, with why in
-the trial's `error`.
+the trial's `error`. What its models spend is the cell's `reward_cost` (or
+`reward_embedding_cost`), apart from `cost`: list the metric to see it.
 
 ### solution/solve.sh
 
