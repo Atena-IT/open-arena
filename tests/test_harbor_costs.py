@@ -260,7 +260,7 @@ def _billed(monkeypatch, cost=0.001):
     return calls
 
 
-def _judged_sweep(monkeypatch, tmp_path, rewards, metrics, **evaluation):
+def _judged_sweep(monkeypatch, tmp_path, rewards, metrics, judge=None, **evaluation):
     """A sweep of three tasks at once, each scored by `rewards`, its agent billed 0.5: the result's rows and the live events."""
     from openarena.evaluate import run_sweep
 
@@ -277,7 +277,7 @@ def _judged_sweep(monkeypatch, tmp_path, rewards, metrics, **evaluation):
         (task / "tests" / "expected.txt").write_text("done")
     path = _harbor_config(tmp_path, tasks, models=("gpt-4o",), batch_size=3)
     raw = yaml.safe_load(path.read_text())
-    raw["models"]["judge"] = {"model": "openai/judge"}
+    raw["models"]["judge"] = {"model": "openai/judge", **(judge or {})}
     raw["models"]["unpriced"] = {"model": "openai/unpriced"}
     raw["models"]["embed"] = {
         "model": "openai/text-embedding-3-small",
@@ -364,6 +364,17 @@ def test_a_judge_call_billed_nothing_is_priced_by_the_arena_else_unknown(
         assert rows["reward_cost"] is None and "reward_cost" not in live
     else:
         assert rows["reward_cost"] == live["reward_cost"] == pytest.approx(3 * per_call)
+
+
+def test_a_judge_with_params_is_counted_once_a_row_too(monkeypatch, tmp_path, defaults):
+    """An entry with params reaches the reward as a mapping it builds the model from, not as a bare id."""
+    calls = _billed(monkeypatch)
+    rewards = {"judge": {"type": "lm_as_judge", "config": {"language_model": "judge"}}}
+    rows, _ = _judged_sweep(
+        monkeypatch, tmp_path, rewards, ["reward_cost"], judge={"params": {"temperature": 0}}
+    )
+    assert len(calls) == 3
+    assert rows["reward_cost"] == pytest.approx(0.003)
 
 
 def _judged_task(tmp_path, **rewards):
