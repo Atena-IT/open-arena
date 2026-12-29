@@ -217,7 +217,7 @@ the score to one of two files:
     Every value must be a number: a text value fails the row. Always write a
     `reward` key, or point the reward at a key you do write.
 
-How the score is held to range:
+How the reward is held to range:
 
 | the verifier wrote | the row scores |
 |---|---|
@@ -242,7 +242,8 @@ The verifier is the whole measurement. A wrong one ranks models on noise.
 - **Give partial credit when the task has parts.** 0.6 for "builds and passes
   3 of 5 tests" separates models that a 0 for both would not.
 - **Keep the sub-scores.** Write them to `reward.json` beside `reward`, and
-  report them as extra metrics (see [A dataset of tasks](#a-dataset-of-tasks)).
+  report them as extra metrics, each on its own scale (see
+  [A dataset of tasks](#a-dataset-of-tasks)).
 
 A verifier with partial credit:
 
@@ -383,6 +384,14 @@ instruction.
 
 The `harbor_verifier` reward takes one setting, `key`: the key of
 `reward.json` it reads, `reward` by default.
+
+Under `metrics:` it is not held to 0 to 1: the column keeps what the verifier
+wrote, so a score out of 100 stays 64 and a count of turns stays 37. The cell
+is the mean over the trials that wrote a number for the key. A trial that wrote
+none is left out, and a cell where no trial wrote one has no value (with
+`objective: true`, such a trial counts as 0). A count where less is better
+needs `direction: min`, as in
+`{class: harbor_verifier, alias: turns_to_win, key: turns_to_win, direction: min}`.
 
 !!! warning "Not for task folders"
     `harbor.environment` is refused: each task brings its own sandbox.
