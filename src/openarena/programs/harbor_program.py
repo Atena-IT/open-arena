@@ -450,7 +450,7 @@ def _judge_usage(rewards: list) -> dict[str, dict[str, Any]]:
     for kind, models in (("llm", language_models(judged)), ("embedding", embedding_models(judged))):
         for model in models:
             counted = {k.removeprefix("cumulated_"): v for k, v in vars(model).items() if k.startswith("cumulated_") and isinstance(v, (int, float)) and v}
-            if counted.get("tokens") and not counted.get("cost") and not counted.get("cache_hits"):
+            if counted.get("tokens") and not counted.get("cost"):
                 usage = {"input_tokens": counted.get("prompt_tokens", 0), "output_tokens": counted.get("completion_tokens", 0), "cached_tokens": counted.get("cached_tokens")}
                 counted["cost"] = _costed(usage, model.model)["cost_usd"]
             for key, value in counted.items():

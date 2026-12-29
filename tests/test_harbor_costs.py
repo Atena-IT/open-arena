@@ -391,6 +391,17 @@ def test_the_copy_of_a_default_judge_keeps_its_key(defaults):
     assert own.default_kwargs == {"api_key": "not-a-key"}
 
 
+def test_a_cache_hit_does_not_hide_a_judge_call_with_no_price():
+    """A hit returns before anything is counted, so the tokens are a real call's: with no price, its cost is unknown."""
+    import synalinks
+
+    model = synalinks.LanguageModel(model="openai/unpriced")
+    model.cumulated_prompt_tokens, model.cumulated_completion_tokens = 100, 10
+    model.cumulated_tokens, model.cumulated_cache_hits = 110, 1
+    spent = harbor_program._judge_usage([SimpleNamespace(language_model=model)])
+    assert spent["llm"]["cost"] is None
+
+
 JUDGE = {"name": "lm_as_judge", "language_model": "openai/judge"}
 
 
