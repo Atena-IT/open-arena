@@ -90,9 +90,11 @@ bar, `-vv` for a line per batch.
   },
   "rows": [
     {"model": "gpt-4o-mini", "dataset": "gsm8k-20", "metric": "reward",
-     "value": 0.85, "status": "COMPLETED", "direction": "max", "on_frontier": true},
+     "value": 0.85, "status": "COMPLETED", "direction": "max", "on_frontier": true,
+     "reward_version": "5f0c2a91d4b7e310"},
     {"model": "gpt-4o-mini", "dataset": "gsm8k-20", "metric": "cost",
-     "value": 0.0021, "status": "COMPLETED", "direction": "min", "on_frontier": true}
+     "value": 0.0021, "status": "COMPLETED", "direction": "min", "on_frontier": true,
+     "reward_version": "5f0c2a91d4b7e310"}
   ],
   "last_run_prices": {
     "qwen38": {"input": 1.3e-07, "output": 1.69e-07, "kinds": ["structured"], "approx": false},
@@ -127,6 +129,7 @@ needs to be read alone.
 | `status` | the cell's outcome, the same on all of its rows |
 | `direction` | `max` or `min`: which way is better |
 | `on_frontier` | whether the model is on the dataset's Pareto frontier |
+| `reward_version` | a hash of the dataset's reward entry, with the models it names: rows with the same one were scored by the same reward. The code of a Harbor task's own verifier is not part of it |
 | `source_dataset`, `agent_server`, `answered_by` | only on a dataset an [agent server](agent-servers.md) answered: the dataset it came from, who answered it, and the model names the agent's replies gave |
 
 `status` tells "did not run" apart from "ran and scored 0":
@@ -521,7 +524,7 @@ only when you know what changed between them: diff their `config.yaml` first.
 | you want | do |
 |---|---|
 | the same evaluation after a fix | run it again; finished cells are kept, failed ones run again |
-| fresh numbers after changing a dataset's config or local files, a model's params or a reward | run it again: the cells it changed run again |
+| fresh numbers after changing a dataset's config or local files, a model's params or a reward | run it again: the cells it changed run again; a Harbor cell whose reward or `metrics` alone changed is scored from its trials, with no agent run |
 | to keep each run | `--json results/2026-10-15-math-compare.json`, or a new evaluation name |
 | two setups side by side | two evaluations with different names: each has its own folder |
 | less noise between runs | `seed:` on the evaluation, and `temperature: 0` on the models; the provider's sampling can still vary |

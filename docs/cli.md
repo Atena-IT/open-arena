@@ -493,6 +493,8 @@ or were never reached. So:
   local files it reads, a reward, a model's `model` or params): run the same
   command again. Each finished cell is saved with a hash of those, so the cells
   it changed run again, one line each says why, and the others are kept.
+  A Harbor cell whose reward or `metrics` alone changed is scored again from
+  its trials: no agent runs.
   Editing only a `description`, `tags` or a dataset's `batch_size` changes
   nothing (with a pass@k metric, `batch_size` does change the score: add
   `--no-cache`). The hash does not see the value behind a `${NAME}`, the files

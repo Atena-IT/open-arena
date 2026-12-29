@@ -46,7 +46,8 @@ scores are good: still read the statuses and values.
   },
   "rows": [
     {"model": "gpt-4o-mini", "dataset": "gsm8k-20", "metric": "reward",
-     "value": 0.85, "status": "COMPLETED", "direction": "max", "on_frontier": false}
+     "value": 0.85, "status": "COMPLETED", "direction": "max", "on_frontier": false,
+     "reward_version": "5f0c2a91d4b7e310"}
   ]
 }
 ```
@@ -75,6 +76,8 @@ scores are good: still read the statuses and values.
 
 - `frontier_by_ds` is empty and every `on_frontier` is `false` unless a metric is
   marked `objective: true`, which gives the frontier a second axis.
+- `reward_version` is a hash of the dataset's reward entry: rows with different
+  ones were not scored by the same reward.
 - `status` is the cell's outcome, and it is the same on all of the cell's rows:
 
 | status | meaning |
@@ -110,7 +113,8 @@ error>`: a missing key or an unreachable server shows there, not as a 0. A
 plain rerun runs the failed cells again, so after fixing the cause no
 `--no-cache` is needed. A `COMPLETED` cell is reused as it is, its 0s too:
 rerun without the cache (`--no-cache`, a fresh run) to redo one where only
-some rows failed.
+some rows failed. A Harbor cell whose reward or `metrics` alone changed is
+scored again from its trials on a plain rerun, with no agent run.
 
 | symptom | likely cause | fix |
 |---|---|---|

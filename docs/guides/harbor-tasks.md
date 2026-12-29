@@ -408,7 +408,10 @@ A Harbor dataset cannot share an evaluation with other kinds of dataset. Give
 it its own evaluation ([Running evaluations](evaluations.md)).
 
 After editing a task, run again: the dataset's finished cells notice that a
-file of a task they run changed, and run again.
+file of a task they run changed, and run again. Changing only the dataset's
+`reward` or `metrics`, or the reward's entry in the workspace, runs no agent:
+the cells are scored again from their trials
+([Resuming](evaluations.md#resuming-and-starting-over)).
 
 ## Agents and models
 
