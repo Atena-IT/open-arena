@@ -604,3 +604,26 @@ def test_a_registry_entry_flattens_to_what_the_provider_and_the_sweep_read():
     cfg = _config(generator={"instructions": "Answer."}, metrics=[{"class": "answer_accuracy", "alias": "acc"}])
     assert cfg.dataset_entry("ds") == {"type": "local", "path": "x.jsonl", "input_template": '{"q": {{ q | tojson }}}', "generator": {"instructions": "Answer."}, "reward": "exact", "metrics": [{"class": "answer_accuracy", "alias": "acc"}]}
     assert cfg.generator_kwargs("ds") == {"instructions": "Answer."} and cfg.model_id("m") == "openai/gpt-4o-mini" and cfg.model_id("not-a-model") == "not-a-model"
+
+
+# -- latency metrics ----------------------------------------------------------------
+
+
+def _streaming(kind, block, metrics):
+    """`streaming` of the module a `kind` cell builds for these metrics."""
+    build = {"model": build_program, "tools": build_tools, "agent": build_agent}[kind]
+    block = {**{"model": {}, "tools": {"tool_schemas": [{"type": "function", "function": {"name": "add", "parameters": {"type": "object", "properties": {}}}}]}, "agent": {"mcp_servers": SERVERS}}[kind], **block}
+    program = asyncio.run(build("openai/gpt-4o-mini", _dataset(), block, get("exact_match"), metrics))
+    [module] = _modules(program, synalinks.FunctionCallingAgent if kind == "agent" else synalinks.Generator)
+    return module.streaming
+
+
+@pytest.mark.parametrize("kind", ["model", "tools", "agent"])
+def test_a_latency_metric_turns_streaming_on_unless_the_block_turns_it_off(monkeypatch, kind):
+    _mcp(monkeypatch)
+    assert _streaming(kind, {}, None) is False
+    # By class, so under any name: only a streamed call is timed.
+    for metric in (synalinks.metrics.AvgTimeToFirstToken(name="ttft"), synalinks.metrics.AvgTimeToLastToken(), synalinks.metrics.AvgTrajectoryTimeToFirstToken()):
+        assert _streaming(kind, {}, [metric]) is True
+    with pytest.warns(UserWarning, match="not measured"):
+        assert _streaming(kind, {"streaming": False}, [synalinks.metrics.AvgTimeToFirstToken()]) is False

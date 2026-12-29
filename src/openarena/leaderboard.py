@@ -36,6 +36,13 @@ MODEL_FACTS = {"eol_days"}
 # Normalized linearly: the reward, and calendar time, where a day is a day.
 # `preference` is the app's: the votes' Bradley-Terry rating, an Elo-like scale where differences, not ratios, mean something.
 LINEAR = {"reward", "eol_days", "preference"}
+# The latency metrics synalinks reads as 0.0 when no call was streamed, so nothing was timed.
+LATENCY = frozenset({"avg_time_to_first_token", "avg_time_to_last_token", "avg_trajectory_time_to_first_token"})
+
+
+def measured_value(metric: str, value: float | None, latency=LATENCY) -> float | None:
+    """`value`, or None for a latency of 0.0: nothing was timed. `latency` names the latency metrics, aliases included."""
+    return None if value == 0 and metric in latency else value
 
 
 def board(runs: list[dict], *, today: date | None = None, eol: bool = True) -> dict:
@@ -65,7 +72,7 @@ def board(runs: list[dict], *, today: date | None = None, eol: bool = True) -> d
         model_ids = run.get("model_ids") or {}
         by_cell: dict[tuple[str, str], dict[str, dict]] = {}
         for row in run["result"].get("rows", []):
-            if row.get("value") is None:
+            if measured_value(row["metric"], row.get("value")) is None:
                 continue
             model = row["model"]
             ids.setdefault(model, model_ids.get(model, model))

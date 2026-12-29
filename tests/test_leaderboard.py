@@ -9,6 +9,9 @@ import pytest
 from openarena import leaderboard as lb
 
 
+TTFT = "avg_time_to_first_token"
+
+
 def _result(cells):
     """A `run_sweep` result: `cells` is `{(model, dataset): {metric: value}}`."""
     rows = [
@@ -238,3 +241,32 @@ def test_a_dataset_weighed_zero_is_neither_scored_nor_required():
     ranked = lb.rank(data, shares={"reward": 100}, group_shares={"diagnostic": 0})["rows"]
     assert [r["model"] for r in ranked] == ["m", "n"]
     assert data["groups"] == {"x": "main", "diag": "diagnostic"}
+
+
+# --- a latency nothing timed ----------------------------------------------------------
+
+
+def _board(cells):
+    return lb.board([{"id": "r", "result": _result(cells)}], eol=False)
+
+
+def test_a_latency_of_zero_was_never_measured():
+    assert lb.measured_value(TTFT, 0.0) is None and lb.measured_value(TTFT, 0.4) == 0.4 and lb.measured_value(TTFT, None) is None
+    assert lb.measured_value("cost", 0.0) == 0.0 and lb.measured_value("ttft", 0.0) == 0.0 and lb.measured_value("ttft", 0.0, {"ttft"}) is None
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        # One 0.0 saved by an earlier release, one model never asked.
+        {("timed", "d"): {"reward": 0.8, TTFT: 0.4}, ("old", "d"): {"reward": 0.9, TTFT: 0.0}, ("never", "d"): {"reward": 0.7}},
+        # Timed on one dataset, on no model for the other.
+        {("a", "d"): {"reward": 0.5, TTFT: 0.2}, ("b", "d"): {"reward": 0.6, TTFT: 0.4}, ("a", "e"): {"reward": 0.5}, ("b", "e"): {"reward": 0.6}},
+        # Timed nowhere.
+        {("a", "d"): {"reward": 0.5, TTFT: 0.0}, ("b", "d"): {"reward": 0.9, TTFT: 0.0}},
+    ],
+)
+def test_a_latency_any_cell_lacks_carries_no_weight_and_moves_no_score(cells):
+    bare = {cell: {"reward": metrics["reward"]} for cell, metrics in cells.items()}
+    for shares in (None, {"reward": 50, TTFT: 50}):
+        assert lb.rank(_board(cells), shares=shares) == lb.rank(_board(bare), shares=shares)

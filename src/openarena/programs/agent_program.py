@@ -12,7 +12,7 @@ as an opaque `Program`.
 
 import synalinks
 
-from openarena.programs.utils import language_model as _language_model, safe_name, with_model_effort
+from openarena.programs.utils import language_model as _language_model, safe_name, with_model_effort, with_streaming
 
 
 class McpToolsUnavailable(RuntimeError):
@@ -113,6 +113,7 @@ async def build_agent(
         schema=dataset.input_schema,
         data_model=dataset.input_data_model if dataset.input_schema is None else None,
     )
+    cfg = with_streaming(metrics, cfg)
     outputs = await synalinks.FunctionCallingAgent(
         language_model=_language_model(model_id, lm_kwargs, cfg),
         tools=tools,

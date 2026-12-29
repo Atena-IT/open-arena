@@ -1137,6 +1137,19 @@ def test_a_bad_media_file_stops_a_cell_before_its_first_call(tmp_path, monkeypat
         assert "dataset 'qa', row 3 (3.json): " in end["errors"][model] and "gone.png" in end["errors"][model]
 
 
+def test_a_latency_nothing_timed_is_no_value_under_any_name(tmp_path, monkeypatch):
+    events = []
+    _fake_model(monkeypatch, [])  # answers with no call to time, so synalinks reads 0.0
+    metrics = [{"class": "avg_time_to_first_token", "alias": "ttft", "objective": True}, {"class": "avg_time_to_last_token"}]
+    result = asyncio.run(run_sweep(str(_config(tmp_path, metrics=metrics)), state_dir=tmp_path / "state", on_event=events.append))
+    cells = _cells(result)
+    assert cells[("right", "ttft")] == (None, "COMPLETED", "min")
+    assert cells[("right", "avg_time_to_last_token")] == (None, "COMPLETED", "min")
+    ends = [e["metrics"] for e in events if e["event"] == "cell_end"]
+    assert len(ends) == 2 and all("reward" in m and not [k for k in m if k.endswith(("ttft", "last_token"))] for m in ends)
+    assert result["meta"]["frontier_by_ds"] == {"qa": []}  # a value missing on an objective
+
+
 # -- a Harbor cell scored again from its trials (ABC-433) -------------------------
 
 

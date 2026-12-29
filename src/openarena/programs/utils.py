@@ -3,6 +3,7 @@
 """Helpers shared by the program builders in this package."""
 
 import os
+import warnings
 
 # Where the framework calls an `ollama/` model built with no `api_base`.
 OLLAMA_DEFAULT_BASE = "http://localhost:11434"
@@ -71,6 +72,21 @@ def with_provider_routing(model_id: str, lm_kwargs: dict | None) -> dict:
 
 # The arena's "off" (`model_types.REASONING_EFFORTS`) is the framework's `none`.
 _FRAMEWORK_EFFORT = {"disable": "none"}
+
+
+def with_streaming(metrics, module_kwargs: dict) -> dict:
+    """`module_kwargs` with `streaming` on when `metrics` hold a latency one: only a streamed call is timed.
+
+    A `streaming:` the block writes wins; `false` leaves the latency unmeasured, said so.
+    """
+    import synalinks
+
+    latency = (synalinks.metrics.AvgTimeToFirstToken, synalinks.metrics.AvgTimeToLastToken, synalinks.metrics.AvgTrajectoryTimeToFirstToken)
+    if not any(isinstance(m, latency) for m in metrics or []):
+        return module_kwargs
+    if not module_kwargs.get("streaming", True):
+        warnings.warn("`streaming: false` is set on the block, so its latency is not measured.")
+    return {"streaming": True, **module_kwargs}
 
 
 def with_model_effort(lm_kwargs: dict | None, module_kwargs: dict) -> dict:

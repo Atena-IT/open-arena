@@ -55,6 +55,7 @@ from synalinks.src.utils.naming import to_snake_case  # noqa: E402
 from synalinks.src.utils.keras_tuner_utils import run_trial_async  # noqa: E402
 
 from openarena.callbacks.otel import OtelCallback  # noqa: E402
+from openarena.leaderboard import LATENCY, measured_value  # noqa: E402
 from openarena.config import Config, MetricEntry  # noqa: E402
 from openarena.config.model_types import MODEL_TYPES  # noqa: E402
 from openarena.datasets import load_dataset_from_config  # noqa: E402
@@ -135,8 +136,9 @@ class _ProgressCallback(synalinks.callbacks.Callback):
     """Forward `program.evaluate` batch events to `on_event` for one cell; not `per_batch`, only its end (a Harbor
     cell is one batch, and tells each row as it ends: `_trial_events`)."""
 
-    def __init__(self, on_event, ds_name, model, ds, per_batch=True):
+    def __init__(self, on_event, ds_name, model, ds, per_batch=True, latency=LATENCY):
         super().__init__()
+        self._latency = latency
         self._on_event = on_event
         self._ds_name = ds_name
         self._model = model
@@ -166,7 +168,9 @@ class _ProgressCallback(synalinks.callbacks.Callback):
         )
 
     def on_test_end(self, logs=None):
-        self._emit("cell_end", metrics=_scalars(logs or {}, f"{self._ds_name} · {self._model}"))
+        metrics = _scalars(logs or {}, f"{self._ds_name} · {self._model}")
+        # A latency nothing timed is left out, not sent as 0.
+        self._emit("cell_end", metrics={k: v for k, v in metrics.items() if measured_value(k.removeprefix("val_"), v, self._latency) is not None})
 
 
 class _RunMonitor(synalinks.callbacks.Monitor):
@@ -561,6 +565,16 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
             )
         out.append((resolved_alias, instance, entry.direction, entry.objective))
     return out
+
+
+def _latency_names(*entry_lists) -> set[str]:
+    """The names a dataset's latency metrics report under, aliases included; a name's first entry wins, as in `_first_by_alias`."""
+    named: dict[str, str] = {}
+    for entries in entry_lists:
+        for entry in entries:
+            key = to_snake_case(entry.class_name)
+            named.setdefault(entry.alias or entry.kwargs.get("name") or key, key)
+    return {name for name, key in named.items() if key in LATENCY}
 
 
 async def _release(resources) -> None:
@@ -1695,6 +1709,7 @@ async def run_sweep(
                 }
             )
 
+            results.latency[name] = _latency_names(cfg.dataset_metrics(ds_name), cfg.metrics)
             prepared.append(
                 {
                     "name": name,
@@ -1748,7 +1763,7 @@ async def run_sweep(
             rows.batch_size = 1
             total = _num_batches(rows if harbor else view)
             # The trace destinations' hook, on the program and its judges: idle outside `use_tracing`.
-            callbacks = [OtelCallback(), _ProgressCallback(emit, item["name"], model_id, view, per_batch=not harbor)]
+            callbacks = [OtelCallback(), _ProgressCallback(emit, item["name"], model_id, view, per_batch=not harbor, latency=results.latency[item["name"]])]
             monitor = None
             try:
                 # Built as the cell starts, not with the grid: a program and what it opens live for one cell.

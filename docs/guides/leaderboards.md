@@ -176,6 +176,11 @@ on any other metric is dropped without an error. This covers a typo
 `--no-eol`. If every share you wrote is dropped, the board falls back to the
 default preset.
 
+A latency that was not timed is not recorded: `avg_time_to_first_token`,
+`avg_time_to_last_token` or `avg_trajectory_time_to_first_token` with no streamed
+call to time, and the 0 an earlier run saved for one. So a single model without
+it takes that metric out of the score for all of them.
+
 !!! warning "Read the `Shares:` line"
     `leaderboards run` prints the shares it actually used, for example
     `Shares: reward 70%, cost 30%`. If a metric you gave a share above 0 is

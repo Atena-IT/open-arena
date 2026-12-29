@@ -341,6 +341,9 @@ def test_a_run_config_that_does_not_read_is_named_by_its_file(tmp_path):
         ("sandbox_cost", [0.0117], ["$0.0117"]),
         ("avg_latency", [52.04, 9.5371], ["52.0 s", "9.5 s"]),
         ("p95_ttft_ms", [1509.0635], ["1,509 ms"]),
+        # A time, though the name says token: 0.04 s is not 0.
+        ("avg_time_to_first_token", [0.0412, None], ["0.04 s", "—"]),
+        ("avg_time_to_last_token", [12.5], ["12.50 s"]),
         ("tokens_per_second", [88.7], ["89"]),
         ("reward", [1.0, 0.5], ["1.0000", "0.5000"]),
         ("reward", ["n/a"], ["n/a"]),
@@ -503,3 +506,11 @@ def test_ctrl_c_with_no_cache_before_any_cell_ran_says_nothing_is_kept(tmp_path,
     out = CliRunner().invoke(cli, ["evaluations", "run", "smoke", "--configs", str(tmp_path / "configs"), "--state-dir", str(tmp_path / "state"), "--no-cache"])
     assert out.exit_code == 130, out.output
     assert said in " ".join(out.output.split())
+
+
+def test_a_latency_an_earlier_run_saved_as_zero_is_shown_as_not_measured(capsys):
+    from openarena.cli.main import _results
+
+    rows = [{"model": "a", "dataset": "d", "metric": m, "value": v, "status": "COMPLETED"} for m, v in (("reward", 1.0), ("avg_time_to_first_token", 0.0))]
+    _results({"meta": {"models": ["a"], "datasets": ["d"], "metrics": ["reward", "avg_time_to_first_token"]}, "rows": rows})
+    assert "—" in capsys.readouterr().out
