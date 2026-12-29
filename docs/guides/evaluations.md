@@ -198,7 +198,7 @@ list are kept in `result.json`, so only those can be ranked on a leaderboard:
     `streaming:` written on its `generator:`, `agent:` or `tools:` block wins.
     A value nothing timed (a request the provider cannot stream, an agent
     server, A2A, Harbor, a cell scored before) is not measured: a dash, never 0,
-    and on a leaderboard the model takes that metric's worst score.
+    and a leaderboard weighs the metric only when every model has it.
 
 !!! note "Which way is better is read off the name"
     Without `direction:`, a metric is `min` when it measures what the calls
