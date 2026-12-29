@@ -580,12 +580,13 @@ the task, the model and a short id. One line per trial goes to
 | `dataset`, `task`, `model`, `agent` | what ran |
 | `question` | the instruction |
 | `status` | `started` as the trial begins, then `answered` or `failed`: read each trial's last line |
-| `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial. Its usage is Harbor's count when Harbor stopped it; for a trial the backend was killed under, the calls of an agent that runs in the arena (Terminus 2: every call, written down as it returns), else its trajectory so far. An agent in a cloud sandbox leaves no usage then, its logs never downloaded, and its `sandbox` runs only to the last write in its folder |
+| `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial. Its usage is Harbor's count when Harbor stopped it; for a trial the backend was killed under, the calls of an agent that runs in the arena (Terminus 2: every call, written down as it returns), else its trajectory so far. An agent in a cloud sandbox leaves no usage then, its logs never downloaded: its cost is unknown, and its `sandbox` runs only to the last write in its folder |
 | `answer`, `steps`, `rewards` | for an answered trial |
 | `error` | why it failed, or why an answered trial stopped early |
-| `seconds`, `input_tokens`, `output_tokens`, `cost_usd` | time and usage, as the agent reported them |
+| `seconds`, `input_tokens`, `cached_tokens`, `output_tokens` | time and tokens, as the agent reported them; `input_tokens` includes the cached ones |
+| `cost_usd` | what the trial's model calls cost ([Cost and time](#cost-and-time)); `null` when unknown, absent when the agent never ran |
 | `sandbox` | what the trial's sandbox cost: `provider`, `seconds` (from the environment's setup to the trial's end), `cpus`, `memory_gib`, and `disk_gib` and `gpus`/`gpu_type` where the provider prices them (the run's override, else the task's, else the provider's default), `rates` (the provider and the day its rates were read, `openarena/lookups/sandbox_prices.py`) and `usd`; `usd` null with `unpriced` and `why` when the rates cannot price it (a provider with no row, a GPU type with no rate, an unknown size) |
-| `agent_version` | for an agent Harbor installs: `requested` (the pin, or `latest`), `detected` (what its version command printed after the install), `origin` (`arena` for the arena's pin, `harness` for the dataset's `agent_version`, `latest`) and a `warning` when the pin and what ran differ |
+| `agent_version` | for an agent Harbor installs: `requested` (the pin, or `latest`), `detected` (what its version command printed after the install), `origin` (`arena` for the arena's pin, `harness` for the dataset's `agent_version`, `latest`) and a `warning` when the pin and what ran differ; for an ACP agent, `detected` alone, the version it gives of itself |
 
 See [Reading results](results.md) for how to read a run.
 
@@ -700,9 +701,22 @@ and the verifier.
 - **Tokens.** An agent session makes many model calls, each over a growing
   history. One task can cost as much as many Q&A rows. The agent's timeout is
   your cost cap.
-- **What is reported.** Tokens and cost are the agent's own count: an agent
-  that reports no cost shows 0. Latency is the agent's seconds per model
-  call, the commands it ran in between included.
+- **What is reported.** Tokens are the agent's own count. So is cost, when the
+  agent reports one above 0; else it is the tokens at the arena's price for the
+  model, cached input at the price source's cache rate. A local model costs 0.
+  SWE-agent, Hermes and the CLI adapters price a missing cost themselves:
+  SWE-agent and the adapters bill cached input at the full input rate, and
+  Hermes leaves it out. Latency is the agent's seconds per model call, the
+  commands it ran in between included.
+- **Unknown cost.** With no cost reported and none to work out (no price for the
+  model, cached tokens and no cache rate, or no tokens counted), the trial's
+  `cost_usd` is `null` and the cell has no `cost` or `avg_cost_per_call`, never
+  the sum of the other trials. A `cost` with `objective: true` is that sum: an
+  objective cannot be empty. In a ranking, a cell with no `cost` cannot break a
+  cost budget, and `cost` carries no weight while one cell lacks it. A finished
+  cell keeps the figures it was run with
+  (`--no-cache` runs it again). A resumed or rescored cell does not price an
+  older engine's trial line: one with usage and no cost is unknown.
 - **Plan in steps.** One task with one model, then a few tasks, then the set.
   Finished cells are kept, so a stopped run resumes where it stopped.
 

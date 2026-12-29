@@ -262,7 +262,10 @@ evaluations:
 ### Harbor cells
 
 The agent calls the model itself, inside the sandbox, so a Harbor cell's usage
-is what the agent reported per trial: its tokens and its cost. `avg_latency` is
+is what the agent reported per trial: its tokens and its cost. A cost it does
+not report is its tokens at the arena's price; when that cannot be told either,
+the cell has no `cost` rather than a part of it
+([Cost and time](harbor-tasks.md#cost-and-time)). `avg_latency` is
 the agent's run time divided by its model calls, so the commands it ran
 between calls are included. That is the wait a task costs, not the model's
 speed.

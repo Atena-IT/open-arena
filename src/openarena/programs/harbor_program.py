@@ -788,34 +788,39 @@ def _seconds(timing) -> float:
     return max((end - start).total_seconds(), 0.0) if start and end else 0.0
 
 
-def _book(ledger, result, trial_dir: Path | None = None) -> dict[str, Any]:
-    """Add a trial's usage, as Harbor's agent reported it, to the ledger model's inference counters; its `calls` and
-    `agent_seconds`, which its line keeps for a later attempt to book.
+def _book(ledger, result, usage: dict[str, Any], trial_dir: Path | None = None) -> dict[str, Any]:
+    """Add a trial's `usage` (`trial_usage`) to the ledger model's inference counters; its `calls` and `agent_seconds`,
+    which its line keeps for a later attempt to book.
 
-    Tokens and cost as the agent counted them. Calls are the trajectory's
+    Tokens as the agent counted them. Calls are the trajectory's
     model calls, and their time the agent's whole run: a Harbor cell's
     latency is the agent's seconds per model call, the commands it ran in
     between included, which is what a task costs in waiting.
     """
     if ledger is None or result is None:
         return {}
-    ctx = getattr(result, "agent_result", None)
-    prompt = (ctx.n_input_tokens or 0) if ctx else 0
-    completion = (ctx.n_output_tokens or 0) if ctx else 0
     try:
         calls = model_calls(find_trajectory(trial_dir / "agent")) if trial_dir is not None else 0
     except (OSError, ValueError):
         calls = 0
     elapsed = _seconds(getattr(result, "agent_execution", None)) if calls else 0.0
-    _add(ledger, prompt_tokens=prompt, completion_tokens=completion, cost=(ctx.cost_usd or 0.0) if ctx else 0.0, calls=calls, elapsed_s=elapsed)
+    _add(
+        ledger, prompt_tokens=usage.get("input_tokens") or 0, completion_tokens=usage.get("output_tokens") or 0,
+        cached_tokens=usage.get("cached_tokens") or 0, cost=usage.get("cost_usd", 0.0), calls=calls, elapsed_s=elapsed,
+    )
     return {"calls": calls, "agent_seconds": round(elapsed, 3)}
 
 
-def _add(ledger, *, prompt_tokens: int, completion_tokens: int, cost: float, calls: int = 0, elapsed_s: float = 0.0) -> None:
-    """Add usage to the ledger model's inference counters, which the cell's token, cost and latency metrics sum."""
+def _add(
+    ledger, *, prompt_tokens: int, completion_tokens: int, cost: float | None, cached_tokens: int = 0, calls: int = 0, elapsed_s: float = 0.0
+) -> None:
+    """Add usage to the ledger model's inference counters, which the cell's token, cost and latency metrics sum. A `cost`
+    of None is unknown: counted apart (`unpriced`), so that the cell says no cost rather than a part of it."""
+    if cost is None:
+        ledger.unpriced = getattr(ledger, "unpriced", 0) + 1
     for suffix, value in (
         ("prompt_tokens", prompt_tokens), ("completion_tokens", completion_tokens), ("tokens", prompt_tokens + completion_tokens),
-        ("cost", cost), ("calls", calls), ("elapsed_s", elapsed_s),
+        ("cached_tokens", cached_tokens), ("cost", cost or 0.0), ("calls", calls), ("elapsed_s", elapsed_s),
     ):
         attr = f"inference_cumulated_{suffix}"
         setattr(ledger, attr, getattr(ledger, attr, 0) + value)
@@ -825,8 +830,27 @@ def _usage(result) -> dict[str, Any]:
     ctx = getattr(result, "agent_result", None)
     if ctx is None:
         return {}
-    usage = {"input_tokens": ctx.n_input_tokens, "output_tokens": ctx.n_output_tokens, "cost_usd": ctx.cost_usd}
+    usage = {
+        "input_tokens": ctx.n_input_tokens, "cached_tokens": getattr(ctx, "n_cache_tokens", None),
+        "output_tokens": ctx.n_output_tokens, "cost_usd": ctx.cost_usd,
+    }
     return {k: v for k, v in usage.items() if v is not None}
+
+
+def _costed(usage: dict[str, Any], model: str) -> dict[str, Any]:
+    """`usage` of an agent that ran, with what it cost on `model`: its own figure above 0, else its tokens at the arena's
+    price (`token_cost`), else None, which is unknown. 0 only for a model with no bill."""
+    from openarena.harbor_agents import token_cost
+
+    cost = usage.get("cost_usd") or token_cost(model, usage.get("input_tokens"), usage.get("output_tokens"), usage.get("cached_tokens"))
+    if cost is None and token_cost(model, 1, 1) == 0:
+        cost = 0.0
+    return {**usage, "cost_usd": cost}
+
+
+def trial_usage(result, model: str) -> dict[str, Any]:
+    """What a trial's line says it used (`_usage`, `_costed`); empty when its agent never ran."""
+    return _costed(_usage(result), model) if getattr(result, "agent_result", None) is not None else {}
 
 
 def trial_result(trial_dir: Path):
@@ -839,29 +863,42 @@ def trial_result(trial_dir: Path):
         return None
 
 
-def cut_usage(trial_dir: Path) -> dict[str, Any]:
-    """What a trial stopped before its end spent, as `_usage` reads it: Harbor's `result.json`, else the calls an agent
+def cut_usage(trial_dir: Path, model: str) -> dict[str, Any]:
+    """What a trial stopped before its end spent, as `trial_usage` says it: Harbor's `result.json`, else the calls an agent
     in the arena's process wrote down (`logged_usage`: every call, the one whose commands still ran included), else the
-    agent's trajectory so far (its `final_metrics`, else its steps' metrics summed); empty when none is on disk (the
-    backend was killed while the agent ran in a cloud sandbox, whose logs it never downloaded)."""
-    if (result := trial_result(trial_dir)) is not None and (usage := _usage(result)):
-        return usage
-    if usage := logged_usage(trial_dir):
-        return usage
+    agent's trajectory so far (its `final_metrics`, else its steps' metrics summed). Empty when its agent never ran; an
+    unknown cost when nothing is on disk (the backend was killed while the agent ran in a cloud sandbox, whose logs it
+    never downloaded)."""
+    result = trial_result(trial_dir)
+    usage = (_usage(result) if result is not None else {}) or logged_usage(trial_dir) or _trajectory_usage(trial_dir)
+    never_ran = result.agent_result is None if result is not None else not (trial_dir / "config.json").is_file()
+    return {} if never_ran and not usage else _costed(usage, model)
+
+
+def _trajectory_usage(trial_dir: Path) -> dict[str, Any]:
     try:
         raw = find_trajectory(trial_dir / "agent")
     except (OSError, ValueError):
         return {}
+    unpriced = False
     final = raw.get("final_metrics") or {}
     if final:
-        usage = {"input_tokens": final.get("total_prompt_tokens"), "output_tokens": final.get("total_completion_tokens"), "cost_usd": final.get("total_cost_usd")}
+        usage = {
+            "input_tokens": final.get("total_prompt_tokens"), "cached_tokens": final.get("total_cached_tokens"),
+            "output_tokens": final.get("total_completion_tokens"), "cost_usd": final.get("total_cost_usd"),
+        }
     else:
         metrics = [s.get("metrics") or {} for s in agent_steps(raw)]
         usage = {
             key: sum(m[field] for m in metrics if m.get(field) is not None) if any(m.get(field) is not None for m in metrics) else None
-            for key, field in (("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens"), ("cost_usd", "cost_usd"))
+            for key, field in (
+                ("input_tokens", "prompt_tokens"), ("cached_tokens", "cached_tokens"),
+                ("output_tokens", "completion_tokens"), ("cost_usd", "cost_usd"),
+            )
         }
-    return {k: v for k, v in usage.items() if v is not None}
+        # A step with usage and no price: the others' sum is not the trial's cost.
+        unpriced = not all(m.get("cost_usd") for m in metrics if any(m.get(f) for f in ("prompt_tokens", "completion_tokens", "cost_usd")))
+    return {k: v for k, v in usage.items() if v is not None and not (unpriced and k == "cost_usd")}
 
 
 def logged_usage(trial_dir: Path) -> dict[str, Any]:
@@ -877,11 +914,11 @@ def logged_usage(trial_dir: Path) -> dict[str, Any]:
     calls = [c for c in calls if isinstance(c, dict)]
     if not calls:
         return {}
-    costs = [c["cost_usd"] for c in calls if c.get("cost_usd") is not None]
+    costs = [c.get("cost_usd") for c in calls]
     return {
         "input_tokens": sum(int(c.get("prompt_tokens") or 0) for c in calls),
         "output_tokens": sum(int(c.get("completion_tokens") or 0) for c in calls),
-        **({"cost_usd": sum(costs)} if costs else {}),
+        **({"cost_usd": sum(costs)} if all(costs) else {}),  # a call with no price: the others' sum is not the cost
     }
 
 
@@ -1057,7 +1094,7 @@ class HarborTask(Module):
                     result = trial_result(trial_dir) or killed_result(trial_dir)
                     task = trial_dir.parent.parent / "tasks" / line["trial"]
                     sandbox = trial_sandbox(result, task) if result is not None else None
-                    line = {**line, "status": "failed", "error": CUT, "cut": True, **cut_usage(trial_dir), **({"sandbox": sandbox} if sandbox else {})}
+                    line = {**line, "status": "failed", "error": CUT, "cut": True, **cut_usage(trial_dir, self.model), **({"sandbox": sandbox} if sandbox else {})}
                     self._record(line)
                     shutil.rmtree(task, ignore_errors=True)  # the task folder its row's `finally` never removed
                 # A line from before `row` was written (`legacy_row`) whose row cannot be told runs again, its spend counted.
@@ -1071,9 +1108,18 @@ class HarborTask(Module):
     def _book_line(self, line: dict[str, Any]) -> None:
         """Add what an earlier attempt's trial spent, as its line says, to this attempt's counters: tokens, cost, the model
         calls and their time (a cut trial's are not known), its sandbox."""
+        cost = line.get("cost_usd")
+        if not cost:
+            from openarena.harbor_agents import token_cost
+
+            # No usage at all: its agent never ran. Else a cost not above 0 is unknown (a line from before this dropped a
+            # cost it did not have), unless the model has no bill.
+            ran = any(k in line for k in ("input_tokens", "output_tokens", "cost_usd"))
+            cost = None if ran and token_cost(self.model, 1, 1) != 0 else 0.0
         _add(
             self.language_model, prompt_tokens=line.get("input_tokens") or 0, completion_tokens=line.get("output_tokens") or 0,
-            cost=line.get("cost_usd") or 0.0, calls=line.get("calls") or 0, elapsed_s=line.get("agent_seconds") or 0.0,
+            cached_tokens=line.get("cached_tokens") or 0, cost=cost, calls=line.get("calls") or 0,
+            elapsed_s=line.get("agent_seconds") or 0.0,
         )
         self.sandbox_cost += (line.get("sandbox") or {}).get("usd") or 0.0
 
@@ -1156,6 +1202,7 @@ class HarborTask(Module):
         }
         began = time.monotonic()
         result = None
+        usage: dict[str, Any] = {}
         spent: dict[str, Any] = {}
         effort: dict[str, Any] = {}
         try:
@@ -1169,10 +1216,11 @@ class HarborTask(Module):
                 task, space / "trials", name, line["agent"], self.model, self.spec.get("timeout_sec"), self.agent_kwargs,
                 spec_sandbox(self.spec), self.spec.get("agent_env"), run=self.slots,
             )
+            usage = await asyncio.to_thread(trial_usage, result, self.model)  # off the loop: a price may be fetched
             if sandbox := trial_sandbox(result, task):
                 spent = {"sandbox": sandbox}
                 self.sandbox_cost += sandbox["usd"] or 0.0  # an unpriced sandbox is said on its line, not counted
-            effort = _book(self.language_model, result, space / "trials" / name)
+            effort = _book(self.language_model, result, usage, space / "trials" / name)
             predicted = prediction(space / "trials" / name, result, self.spec.get("answer_file"), bool(self.spec.get("tasks")), secrets)
             # A task scored by the arena's reward system: its tests collected the answer, its reward scores it here.
             scoring = (self.spec.get("task_rewards") or {}).get(str(row.get("task"))) if self.spec.get("tasks") else None
@@ -1190,13 +1238,13 @@ class HarborTask(Module):
             sandbox = trial_sandbox(stopped, task) if stopped is not None else None
             self._record({
                 **line, "status": "failed", "error": CUT, "cut": True, "seconds": round(time.monotonic() - began, 1),
-                **cut_usage(trial_dir), **({"sandbox": sandbox} if sandbox else {}),
+                **cut_usage(trial_dir, self.model), **({"sandbox": sandbox} if sandbox else {}),
             })
             raise
         except Exception as e:  # noqa: BLE001 - a row that could not be answered scores 0; the cell goes on
             said = masking.mask(reason(e), secrets)
             log.warning("Harbor task for %s answered nothing: %s", self.model, said)
-            self._record({**line, "status": "failed", "error": said, "seconds": round(time.monotonic() - began, 1), **(_usage(result) if result else {}), **spent, **effort})
+            self._record({**line, "status": "failed", "error": said, "seconds": round(time.monotonic() - began, 1), **usage, **spent, **effort})
             if result is not None:
                 await asyncio.to_thread(self._trace, space / "trials" / name, result, line, error=said or type(e).__name__)
             return None, said or type(e).__name__
@@ -1210,7 +1258,7 @@ class HarborTask(Module):
         self._record({
             **line, "status": "answered", "answer": predicted["answer"][:MAX_QUESTION], "steps": len(predicted.get("steps") or []),
             **({"rewards": predicted["rewards"]} if predicted.get("rewards") else {}),
-            "seconds": round(time.monotonic() - began, 1), **({"error": said} if said else {}), **_usage(result), **spent, **effort,
+            "seconds": round(time.monotonic() - began, 1), **({"error": said} if said else {}), **usage, **spent, **effort,
         })
         # Off the loop (it waits for MLflow's uploads), and awaited: the call's span, and the root's, end after it.
         await asyncio.to_thread(self._trace, space / "trials" / name, result, {**line, "steps": len(predicted.get("steps") or [])}, rewards=predicted.get("rewards"), answer=predicted.get("answer"))
@@ -1290,6 +1338,35 @@ class SandboxCost(synalinks.metrics.ProgramOperationalMetric):
 
     def result(self):
         return float(self._spent() - self._baseline)
+
+
+class _OnlyWhenPriced:
+    """A cost metric with no value once one of its program's Harbor trials has an unknown cost: the sum of the others
+    would read as the whole. A program with no Harbor task keeps its value."""
+
+    def bind_program(self, program):
+        self._tasks = harbor_tasks(program)
+        super().bind_program(program)
+
+    def result(self):
+        if any(getattr(task.language_model, "unpriced", 0) for task in getattr(self, "_tasks", [])):
+            return None
+        return super().result()
+
+
+class Cost(_OnlyWhenPriced, synalinks.metrics.Cost):
+    pass
+
+
+class AvgCostPerCall(_OnlyWhenPriced, synalinks.metrics.AvgCostPerCall):
+    def result(self):
+        # Money spent and no call counted (a trial with no trajectory): no cost per call, not 0.
+        if not (self._delta("calls") or self._delta("failed_calls")) and self._delta("cost"):
+            return None
+        return super().result()
+
+
+COST_METRICS = {"cost": Cost, "avg_cost_per_call": AvgCostPerCall}
 
 
 def no_answer_guard(program) -> NoAnswerGuard | None:

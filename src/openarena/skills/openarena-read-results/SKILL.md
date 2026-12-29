@@ -147,8 +147,12 @@ Each row's trial appends one line to `harbor/trials.jsonl`:
 `question`, `status` (`started` as it begins, then `answered` or `failed`;
 read each trial's last line), `cut` (stopped before its end, its row run
 again on resume), `answer`, `steps`, `rewards`,
-`error`, `seconds`, `input_tokens`, `output_tokens`, `cost_usd`, `sandbox` (the sandbox's
-provider, seconds, CPUs, memory, rate version and `usd`).
+`error`, `seconds`, `input_tokens` (cached ones included), `cached_tokens`,
+`output_tokens`, `cost_usd`, `sandbox` (the sandbox's provider, seconds, CPUs,
+memory, rate version and `usd`). `cost_usd` is the agent's own figure, else its
+tokens at the arena's price (SWE-agent, Hermes and the CLI adapters work it out
+themselves, without the cache rate), else `null`: unknown, not 0. A cell with
+one such trial has no `cost` and no `avg_cost_per_call`.
 
 ```bash
 jq -c 'select(.status != "started") | {model, task, status, rewards, error}' .open-arena/<evaluation>/harbor/trials.jsonl

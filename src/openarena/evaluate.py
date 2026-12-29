@@ -66,7 +66,7 @@ from openarena import masking, telemetry  # noqa: E402
 from openarena.run_prices import RunPrices, judge_keys  # noqa: E402
 from openarena.programs import build_a2a, build_agent, build_agent_server, build_embedding, build_harbor, build_program, build_tools  # noqa: E402
 from openarena.programs.utils import OLLAMA_DEFAULT_BASE, ollama_base  # noqa: E402
-from openarena.programs.harbor_program import TRIALS_LOG, SandboxCost, harbor_tasks, no_answer_guard  # noqa: E402
+from openarena.programs.harbor_program import COST_METRICS, TRIALS_LOG, SandboxCost, harbor_tasks, no_answer_guard  # noqa: E402
 from openarena.programs.a2a_program import CHAT_MESSAGE_SCHEMA, A2aAgent  # noqa: E402
 from openarena.programs.agent_server_program import AgentServerAgent, AgentServerUnavailable, answer_schema  # noqa: E402
 from synalinks.src.modules.module import release_resource  # noqa: E402
@@ -520,6 +520,9 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
         elif key == "sandbox_cost":
             # The engine's own metric, which synalinks does not know: what a Harbor cell's sandboxes cost, named as aliased.
             instance = SandboxCost(**{**entry.kwargs, "name": entry.alias or entry.kwargs.get("name") or key})
+        elif key in COST_METRICS and not entry.objective:
+            # No value once a Harbor trial's cost is unknown. An objective is added up with the others and cannot be empty.
+            instance = COST_METRICS[key](**{**entry.kwargs, "name": entry.alias or entry.kwargs.get("name") or key})
         elif entry.kwargs:
             # A model with params (`{model, ...params}`) is built here; the framework would read it as a saved config.
             kwargs = build_models(entry.kwargs)
@@ -851,6 +854,8 @@ def _trial_events(task, emit, dataset: str, model: str, total: int | None, slots
             "output_tokens": getattr(ledger, "inference_cumulated_completion_tokens", 0),
             "sandbox_cost": task.sandbox_cost,
         }
+        if getattr(ledger, "unpriced", 0):
+            del usage["cost"]  # the known part would stay as the cell's cost if it failed or stopped
         try:
             emit({
                 "event": "trial", "dataset": dataset, "model": model, "batch": done, "batches_total": total,

@@ -149,8 +149,8 @@ class Hermes(HarborHermes):
     # found any. The rows are read from Hermes's database when the run copied it, with the subagents and auxiliary calls
     # the export leaves out; else from the export, the run's own sessions. Input counts the cache, as Harbor's does
     # (`n_cache_tokens` the reads). The cost is Hermes's own, actual else its estimate, when every row has one above 0;
-    # else the tokens at the arena's price, as SWE-agent's: only the fresh input and the output, since that price has no
-    # cache rates and the cache at the full input rate would overcharge (the cache is left out: a floor). So an auxiliary
+    # else the tokens at the arena's price, as SWE-agent's: only the fresh input and the output, since no cached count is
+    # passed to `token_cost` and the cache at the full input rate would overcharge (left out: a floor). So an auxiliary
     # call Hermes could not price sends the whole cost to the arena's price for the trial's model. Nothing reported stays None.
     # shortcut: every session in the database counts, so a Harbor resume of the same session counts its earlier turns
     # again and an image whose Hermes already holds sessions counts theirs too; the arena runs no resume. Check an image's
