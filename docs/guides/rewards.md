@@ -350,6 +350,10 @@ asking you to fix the task's `tests/test.sh`. Set `key` when the tests write
 several numbers (`{"reward": 0.5, "tests_passed": 0.8}`) and you want one
 other than `reward`.
 
+Those rules are the reward's. Listed under a dataset's `metrics:`,
+`harbor_verifier` keeps the number the tests wrote, on their scale
+([Harbor tasks](harbor-tasks.md#a-dataset-of-tasks)).
+
 ## Judged rewards
 
 A judge is a language model that reads the answer, and the expected answer

@@ -106,6 +106,10 @@ not the method; never fail on something the instruction did not ask for;
 keep it deterministic (no network, no clock). A `pytest` or Python file can
 sit beside it (`tests/check.py`) and `test.sh` run it.
 
+Those rules are the reward's. Under the dataset's `metrics:`, the same type
+keeps the number as written (64 out of 100, 37 turns), averaged over the
+trials that wrote one; a count where less is better needs `direction: min`.
+
 ### Scoring with the arena's rewards (optional)
 
 When no script can check the result (a summary, an explanation), let the
@@ -173,7 +177,7 @@ datasets:
                                    # hermes, pi
       timeout_sec: 600             # optional: per task, over task.toml's [agent] timeout_sec
     reward: harbor-tests
-    metrics:                       # optional: reward.json sub-scores as extra columns
+    metrics:                       # optional: other reward.json numbers as columns, on their own scale
       - {class: harbor_verifier, alias: style, key: style}
 rewards:
   harbor-tests:
