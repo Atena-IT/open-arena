@@ -6,6 +6,91 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
+## [1.3.0] - 2026-12-30
+
+Models compared inside an agent that somebody else runs, a Harbor cell scored again without its agent, and costs and
+latencies that say when they are not known. **An evaluation can score or cost differently on this version**: see the
+lines marked **Scores change**, **Runs again** and **Stricter** under *Changed*. After upgrading, run each evaluation
+once with nothing changed: from then on an edited dataset file is noticed, and a Harbor cell can be scored again without
+its agent.
+
+### Added
+
+- `agent_servers`, a new registry and a list on an evaluation: agents behind the
+  [LangSmith Agent Server API](https://docs.langchain.com/langsmith/server-api-ref) that stay as they are, while each run
+  names one of the evaluation's models to them. A dataset is written once and scored once per agent, as
+  `<dataset>.<agent server>`, with the answer, the steps, the tokens and the model that answered. The agent has to read
+  the model from the run's context. `openarena agent-servers list` shows them, `openarena check` checks them, and each
+  row they answer says so in `source_dataset`, `agent_server` and `answered_by`. The hosted platform does not run them
+  yet: `openarena push` leaves such an evaluation out and says so
+  ([Agent servers](https://atena-it.github.io/open-arena/guides/agent-servers/)).
+  ([#283](https://github.com/Atena-IT/open-arena/pull/283))
+- Each result row says which reward scored it, in `reward_version`.
+  ([#286](https://github.com/Atena-IT/open-arena/pull/286))
+- A Harbor trial's line and its cell count the cached tokens.
+  ([#287](https://github.com/Atena-IT/open-arena/pull/287))
+
+### Changed
+
+- **Scores change:** a `harbor_verifier` under `metrics:` keeps the number the task's tests wrote, on its own scale (64
+  out of 100, 37 turns). It was cut to between 0 and 1, so both read 1. A trial that wrote none is left out of the
+  column (with `objective: true` it counts 0). The `reward` is still held to 0 to 1. Finished cells keep the cut value:
+  if such a metric holds a count or a score above 1, run again with `--no-cache` before adding models, or one column
+  mixes the two. ([#285](https://github.com/Atena-IT/open-arena/pull/285))
+- **Scores change:** a saved leaderboard that weighed a latency stored as 0 no longer counts that metric (see *Fixed*).
+  ([#288](https://github.com/Atena-IT/open-arena/pull/288))
+- An evaluation that lists a time to first or last token now streams its calls (see *Fixed*).
+  ([#288](https://github.com/Atena-IT/open-arena/pull/288))
+- A Harbor cell whose `reward` or `metrics:` alone changed is scored again from the trials it kept: no agent runs, and
+  its tokens, cost and latency stay. A judge is called again. A changed verifier (a task's `tests/`) still runs the
+  agent. ([#286](https://github.com/Atena-IT/open-arena/pull/286))
+- **Stricter:** `openarena check` refuses a `k` of `pass_at_k`, `pass_hat_k` or `gap_k` that is not a whole number of 1
+  or more, and reports a `folder` dataset's media file that is missing, above 20 MB or outside the folder.
+  ([#278](https://github.com/Atena-IT/open-arena/pull/278), [#282](https://github.com/Atena-IT/open-arena/pull/282))
+- A trace holds an inlined image or audio clip as its kind and size (`<image/png, 20480 bytes>`), not its content, so
+  MLflow no longer shows a preview of it. ([#281](https://github.com/Atena-IT/open-arena/pull/281))
+- **Runs again:** the cells of a `local`, `folder` or Harbor task dataset whose files changed since they last ran (see
+  *Fixed*). No finished cell runs again because of the upgrade itself: its files are taken as they are the first time
+  this version runs the evaluation, so an edit made just before that run is not noticed.
+  ([#279](https://github.com/Atena-IT/open-arena/pull/279))
+- A Harbor cell finished on an earlier version can be scored again from its trials only once this version has run its
+  evaluation with nothing changed; change its reward before that, and the agent runs again.
+  ([#286](https://github.com/Atena-IT/open-arena/pull/286))
+- Atena-IT's synalinks is `atena-synalinks` 0.11.7.post3.
+  ([#288](https://github.com/Atena-IT/open-arena/pull/288))
+
+### Fixed
+
+- Editing a dataset's files in place (the rows of a `local` file, a file of a `folder`, a Harbor task folder) runs its
+  cells again. The old score was shown as the new one. ([#279](https://github.com/Atena-IT/open-arena/pull/279))
+- A Harbor run no longer counts a cost it does not know as 0. It prices the tokens, cached input at the cache rate, and
+  when it cannot, the cell has no `cost` and no `avg_cost_per_call`. Finished cells keep their figures; `--no-cache` runs
+  them again. ([#287](https://github.com/Atena-IT/open-arena/pull/287))
+- What a Harbor task's own judge or similarity reward spends (`tests/rewards.yaml`) is counted, in `reward_cost` and
+  `reward_embedding_cost`; both read 0. A paid sandbox that did not start is unpriced, not billed for the failed start.
+  ([#289](https://github.com/Atena-IT/open-arena/pull/289))
+- An ACP agent's input tokens include the cached ones, and its trials say which version ran.
+  ([#287](https://github.com/Atena-IT/open-arena/pull/287))
+- A time to first or last token is measured when an evaluation lists it. No call streamed, so it read 0, the best value
+  there is. A latency that was not timed is now shown as not measured, never as 0, and the results table writes these
+  times in seconds. ([#288](https://github.com/Atena-IT/open-arena/pull/288))
+- MLflow receives the reward of a run scored by a judge and of runs that overlap, and a reward cut off by a dropped
+  connection is sent again. ([#288](https://github.com/Atena-IT/open-arena/pull/288))
+- Sandboxes start again on a fresh install. ([#288](https://github.com/Atena-IT/open-arena/pull/288))
+- `pass_at_k`, `pass_hat_k` and `gap_k` accept `k`; it stopped the run with `KeyError: 'reward'`. A plain metric with an
+  `alias` shows its value. ([#278](https://github.com/Atena-IT/open-arena/pull/278))
+- A media file of a `folder` dataset that is missing, above 20 MB or outside the folder stops its cells before the first
+  model call, not at its row. ([#282](https://github.com/Atena-IT/open-arena/pull/282))
+- Stopping a run with several Harbor models returns once every model has ended. It could print `Event loop is closed` and
+  leave a sandbox open. ([#276](https://github.com/Atena-IT/open-arena/pull/276))
+- The results of an evaluation no longer show the errors of a model removed from it.
+  ([#280](https://github.com/Atena-IT/open-arena/pull/280))
+
+### Security
+
+- A provider key that a provider repeats in its error no longer reaches traces, logs, warnings or a printed error.
+  ([#280](https://github.com/Atena-IT/open-arena/pull/280))
+
 ## [1.2.0] - 2026-12-23
 
 One new setting, for a program that runs evaluations for several accounts at once. Without it nothing changes: scores,
@@ -453,6 +538,7 @@ The first tagged version.
   ([#19](https://github.com/Atena-IT/open-arena/pull/19)).
 - The `forge_gpt54` verifier reproduction benchmark ([#14](https://github.com/Atena-IT/open-arena/pull/14)).
 
+[1.3.0]: https://github.com/Atena-IT/open-arena/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Atena-IT/open-arena/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/Atena-IT/open-arena/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/Atena-IT/open-arena/compare/v1.1.0...v1.1.1
