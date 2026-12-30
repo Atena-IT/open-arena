@@ -811,35 +811,43 @@ async def _run_cell(tuner, trial, note: Callable[[], str] | None = None, **fit_k
     """
     with _TUNER:
         tuner.on_trial_begin(trial)
+    message = trial.message
     try:
         results = await run_trial_async(tuner, trial, **fit_kwargs)
         objective = tuner.oracle.objective
         tuner_utils.validate_trial_results(results, objective, "Tuner.run_trial()")
+        metrics = _scalars(
+            tuner_utils.convert_to_metrics_dict(results, objective),
+            f"{tuner.project_name} · {trial.hyperparameters.values.get('language_model')}",
+        )
+        # `update_trial` would raise for a missing objective with the oracle's lock held, and keras-tuner keeps it then:
+        # the same check, made here, raises with the lock free.
+        tuner.oracle._check_objective_found(metrics)
         tuner.oracle.update_trial(
             trial.trial_id,
-            _scalars(
-                tuner_utils.convert_to_metrics_dict(results, objective),
-                f"{tuner.project_name} · {trial.hyperparameters.values.get('language_model')}",
-            ),
+            metrics,
             step=tuner_utils.get_best_step(results, objective),
         )
-        trial.status = trial_module.TrialStatus.COMPLETED
+        status = trial_module.TrialStatus.COMPLETED
         if note is not None:
             # What the cell records beside its scores, in the one free field of a trial's record: nothing else reads
             # a completed trial's `message`, and a cell served from the cache keeps it.
-            trial.message = note()
+            message = note()
     except keras_tuner.errors.FatalError:
         raise
     except Exception as e:  # noqa: BLE001 - a failed cell is a result, recorded on its trial
         failed = isinstance(e, keras_tuner.errors.FailedTrialError)
-        trial.status = (
+        status = (
             trial_module.TrialStatus.FAILED
             if failed
             else trial_module.TrialStatus.INVALID
         )
         # What a cell recorded is said wherever it goes (the result, the events, `trial.json`): a secret the error quotes is masked once, here.
-        trial.message = masking.mask(traceback.format_exc(), masking.secrets_of())
+        message = masking.mask(traceback.format_exc(), masking.secrets_of())
     with _TUNER:
+        # `end_trial` ranks every COMPLETED trial of the oracle: one marked so before it is scored raises there, and
+        # keras-tuner keeps the oracle's lock, so the other cells wait for ever. The status goes on with the end that scores it.
+        trial.status, trial.message = status, message
         tuner.on_trial_end(trial)
 
 
