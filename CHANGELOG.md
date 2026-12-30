@@ -54,8 +54,10 @@ its agent.
   this version runs the evaluation, so an edit made just before that run is not noticed.
   ([#279](https://github.com/Atena-IT/open-arena/pull/279))
 - A Harbor cell finished on an earlier version can be scored again from its trials only once this version has run its
-  evaluation with nothing changed; change its reward before that, and the agent runs again.
-  ([#286](https://github.com/Atena-IT/open-arena/pull/286))
+  evaluation with nothing changed; change its reward before that, and the agent runs again. Scored again or resumed, it
+  can lose its `cost` or `reward_cost`: its trials did not say when a cost was unknown, so a 0 is no longer trusted.
+  `--no-cache` measures them. ([#286](https://github.com/Atena-IT/open-arena/pull/286),
+  [#287](https://github.com/Atena-IT/open-arena/pull/287), [#289](https://github.com/Atena-IT/open-arena/pull/289))
 - Atena-IT's synalinks is `atena-synalinks` 0.11.7.post3.
   ([#288](https://github.com/Atena-IT/open-arena/pull/288))
 
