@@ -151,10 +151,17 @@ again on resume), `answer`, `steps`, `rewards`,
 `output_tokens`, `cost_usd`, `reward_usage` (what a task's own judge or
 embedding calls counted: the cell's `reward_cost` and `reward_embedding_cost`,
 no part of `cost`), `sandbox` (the sandbox's provider, seconds, CPUs,
-memory, rate version and `usd`). `cost_usd` is the agent's own figure, else its
-tokens at the arena's price (SWE-agent, Hermes and the CLI adapters work it out
-themselves, without the cache rate), else `null`: unknown, not 0. A cell with
-one such trial has no `cost` and no `avg_cost_per_call`.
+memory, rate version and `usd`). `usage_source` says where tokens and cost come
+from. `calls`: the agent's model calls, recorded on the way to the provider
+(`opencode` and `mini-swe-agent` on `openrouter/` or `openai/` models), with
+`reasoning_tokens` (part of `output_tokens`), a `models` split and
+`cost_source` (`charged` by the provider, `list` price, or `mixed`); the calls
+are in the trial's `agent/model-calls.jsonl`. `partial`: a call's usage is
+missing, or the agent counted more, each figure the larger of the two. `agent`:
+the agent's own count; `cost_usd` is then its figure, else its tokens at the
+arena's price (SWE-agent, Hermes and the CLI adapters work it out themselves,
+without the cache rate). `cost_usd` `null` is unknown, not 0: a cell with one
+such trial has no `cost` and no `avg_cost_per_call`.
 
 ```bash
 jq -c 'select(.status != "started") | {model, task, status, rewards, error}' .open-arena/<evaluation>/harbor/trials.jsonl
