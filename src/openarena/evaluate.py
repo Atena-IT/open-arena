@@ -816,12 +816,16 @@ async def _run_cell(tuner, trial, note: Callable[[], str] | None = None, **fit_k
         results = await run_trial_async(tuner, trial, **fit_kwargs)
         objective = tuner.oracle.objective
         tuner_utils.validate_trial_results(results, objective, "Tuner.run_trial()")
+        metrics = _scalars(
+            tuner_utils.convert_to_metrics_dict(results, objective),
+            f"{tuner.project_name} · {trial.hyperparameters.values.get('language_model')}",
+        )
+        # `update_trial` would raise for a missing objective with the oracle's lock held, and keras-tuner keeps it then:
+        # the same check, made here, raises with the lock free.
+        tuner.oracle._check_objective_found(metrics)
         tuner.oracle.update_trial(
             trial.trial_id,
-            _scalars(
-                tuner_utils.convert_to_metrics_dict(results, objective),
-                f"{tuner.project_name} · {trial.hyperparameters.values.get('language_model')}",
-            ),
+            metrics,
             step=tuner_utils.get_best_step(results, objective),
         )
         status = trial_module.TrialStatus.COMPLETED

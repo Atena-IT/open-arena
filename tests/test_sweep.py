@@ -933,6 +933,28 @@ def test_a_cell_is_not_ranked_before_it_is_scored(monkeypatch, tmp_path):
     assert [t.status for t in trials] == ["COMPLETED", "COMPLETED"]
 
 
+def test_a_cell_without_its_objective_leaves_the_oracle_free(monkeypatch, tmp_path):
+    """keras-tuner keeps its lock when `update_trial` raises: a Harbor cell on another thread would wait for ever."""
+    from keras_tuner import Objective
+    from keras_tuner.src.engine.oracle import LOCKS
+    from keras_tuner.src.tuners.gridsearch import GridSearchOracle
+
+    oracle = GridSearchOracle(objective=Objective("reward", "max"))
+    oracle._set_project_dir(tmp_path, "grid")
+    _hand_out(oracle, ["a"])
+    trial = oracle.create_trial("0")
+    tuner = SimpleNamespace(oracle=oracle, project_name="grid", on_trial_begin=lambda trial: None, on_trial_end=oracle.end_trial)
+
+    async def unscored(tuner, trial, **kwargs):
+        return {"reward": None, "other": 1.0}
+
+    monkeypatch.setattr(evaluate, "run_trial_async", unscored)
+    with pytest.warns(UserWarning, match="not a number"):
+        asyncio.run(evaluate._run_cell(tuner, trial))
+    assert trial.status == "FAILED" and "Objective value missing" in trial.message
+    assert not LOCKS[oracle].locked()
+
+
 def test_a_dataset_without_a_length_has_no_batch_count():
     class Unknown:
         def __len__(self):
