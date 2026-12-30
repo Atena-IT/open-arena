@@ -5,8 +5,8 @@
 Harbor 0.27 runs SWE-agent on the task's working directory as a repository it resets, which an arena task's folder
 rarely is; it reads one trajectory file at most, asks `pip show swe-agent` for the version and leaves SWE-agent 1.x's
 usage unread. It fails an OpenCode run that finished, on the exit code OpenCode gives it. Its ACP runner fails to start
-on the SDK it installs, and its ACP agent gets no key for the model it drives. `run_trial` runs these classes
-instead of Harbor's (`OWN_AGENTS`). `test_harbor_agents_are_for_harbor_0_27`
+on the SDK it installs, and its ACP agent gets no key for the model it drives and writes in the working directory.
+`run_trial` runs these classes instead of Harbor's (`OWN_AGENTS`). `test_harbor_agents_are_for_harbor_0_27`
 fails on any other Harbor, so a bump has to check each fix again.
 
 This is the one module that reaches Harbor's private names (`HARBOR_PRIVATE`, each with the upstream change that would
@@ -239,9 +239,12 @@ def provider_keys(model: str | None) -> dict[str, str]:
 class Acp(HarborAcp):
     # Harbor 0.27 installs its runner's SDK unpinned, and every release since 1.0 fails the runner's import: it is pinned
     # to the last 0.x. Harbor hands an ACP agent no key (`MODEL_CONNECTION` is None), so the agent could not call the
-    # model it drives: the key of the model's provider is handed to it, as Harbor hands one to its own agents.
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+    # model it drives: the key of the model's provider is handed to it, as Harbor hands one to its own agents. And it writes
+    # the agent's registry entry, which it never reads back, under the working directory: `/` once a sandbox of this process
+    # mounted a folder (libfuse moves it there). It goes in the trial's own logs.
+    def __init__(self, *args, logs_dir, **kwargs):
+        kwargs.setdefault("registry_cache_dir", Path(logs_dir) / "acp-registry")
+        super().__init__(*args, logs_dir=logs_dir, **kwargs)
         for name, value in provider_keys(self.model_name).items():
             self._extra_env.setdefault(name, value)
 

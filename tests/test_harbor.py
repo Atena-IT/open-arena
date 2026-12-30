@@ -801,6 +801,25 @@ def test_an_acp_agent_runs_on_the_sdk_its_runner_needs_with_its_models_key(monke
     assert AgentFactory.get_agent_class_from_config(config) is Acp and config.kwargs["registry_spec"] == "opencode@1.2.3"
 
 
+def test_an_acp_agents_registry_entry_is_written_in_its_trial_wherever_the_process_stands(monkeypatch, tmp_path):
+    # Harbor 0.27 writes it under the working directory: `/` once a sandbox of the process mounted a folder (libfuse).
+    import asyncio
+
+    from harbor.agents.installed import acp_registry
+    from openarena.harbor_agents import Acp
+
+    entry = {"id": "opencode", "name": "OpenCode", "version": "1.2.3", "description": "", "distribution": {"npx": {"package": "opencode-ai"}}}
+    monkeypatch.setattr(acp_registry, "_fetch_json", lambda url: entry)
+    elsewhere, logs = tmp_path / "elsewhere", tmp_path / "trial" / "agent"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    agent = Acp(logs_dir=logs, model_name="openrouter/x/y", registry_spec="opencode")
+    assert asyncio.run(agent._ensure_registry_entry()).version == "1.2.3"
+    assert not list(elsewhere.iterdir())
+    assert [p.name for p in logs.rglob("agent.json")] == ["agent.json"]
+
+
 def test_harbor_agents_are_for_harbor_0_27():
     # On a bump, check each fix again against the new Harbor, then move this pin:
     # - openarena.harbor_agents.SweAgent: Harbor 0.27 neither commits a task folder for SWE-agent (harbor-framework/harbor#3713),
