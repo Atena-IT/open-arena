@@ -48,6 +48,9 @@ and a line in `harbor/trials.jsonl` (`TRIALS_LOG`) says which dataset, model
 and question it was, what came of it and why, and which version of the
 agent ran (`agent_version`): what the app's trial viewer reads. The task folder is removed once its trial is done.
 
+The line's tokens and cost are the agent's own count, or, for the agents `openarena.harbor_recorder` covers, what their
+model calls used, read on the way to the provider; `usage_source` says which.
+
 What a trial's sandbox cost is on its line too (`sandbox`, `trial_sandbox`): the seconds it lived times
 its size at its provider's rate (`openarena.lookups.sandbox_prices`), with each of those, so it can be
 recomputed, or `unpriced` with why when the rates cannot tell. A cell's sandboxes are its `sandbox_cost`
@@ -126,6 +129,7 @@ from openarena.harbor import (
     sandbox_slot,
     trajectory_messages,
 )
+from openarena.harbor_recorder import with_calls
 from openarena.programs.utils import safe_name
 
 class HarborTrajectory(Trajectory, synalinks.DataModel):
@@ -767,6 +771,7 @@ async def run_trial(
 
     from openarena.config.entries import AGENT_MODULES, agent_kind, agent_module_allowed
     from openarena.harbor_mcp import check_servers, task_servers
+    from openarena.harbor_recorder import record
     from openarena.harbor_versions import agent_path
     from openarena.list_price import CALLS_LOG  # here: importing it prices the process's calls, as a run does
 
@@ -801,6 +806,7 @@ async def run_trial(
         # Never more trials on a provider than its cap (`sandbox_slot`): on the local Docker one at a time, by default.
         async with sandbox_slot(provider, run):
             trial = await Trial.create(config)
+            record(trial, agent, model)
             if servers := task_servers(task):
                 # The agent is installed and about to start: a server the sandbox cannot reach fails the cell, named, not the score.
                 async def reachable(event):
@@ -842,8 +848,8 @@ def _book(ledger, result, usage: dict[str, Any], trial_dir: Path | None = None) 
     """Add a trial's `usage` (`trial_usage`) to the ledger model's inference counters; its `calls` and `agent_seconds`,
     which its line keeps for a later attempt to book.
 
-    Tokens as the agent counted them. Calls are the trajectory's
-    model calls, and their time the agent's whole run: a Harbor cell's
+    Tokens as `usage` has them. Calls are the trajectory's model
+    calls, or the recorded ones when there are more, and their time the agent's whole run: a Harbor cell's
     latency is the agent's seconds per model call, the commands it ran in
     between included, which is what a task costs in waiting.
     """
@@ -853,6 +859,7 @@ def _book(ledger, result, usage: dict[str, Any], trial_dir: Path | None = None) 
         calls = model_calls(find_trajectory(trial_dir / "agent")) if trial_dir is not None else 0
     except (OSError, ValueError):
         calls = 0
+    calls = max(calls, usage.get("calls") or 0)  # recorded: a second model's included
     elapsed = _seconds(getattr(result, "agent_execution", None)) if calls else 0.0
     _add(
         ledger, prompt_tokens=usage.get("input_tokens") or 0, completion_tokens=usage.get("output_tokens") or 0,
@@ -898,9 +905,12 @@ def _costed(usage: dict[str, Any], model: str) -> dict[str, Any]:
     return {**usage, "cost_usd": cost}
 
 
-def trial_usage(result, model: str) -> dict[str, Any]:
-    """What a trial's line says it used (`_usage`, `_costed`); empty when its agent never ran."""
-    return _costed(_usage(result), model) if getattr(result, "agent_result", None) is not None else {}
+def trial_usage(result, model: str, trial_dir: Path) -> dict[str, Any]:
+    """What a trial's line says it used: what its recorded model calls did (`with_calls`), else what its agent counted
+    (`_usage`, `_costed`); empty when its agent never ran."""
+    if getattr(result, "agent_result", None) is None:
+        return {}
+    return with_calls(_costed(_usage(result), model), trial_dir, model)
 
 
 def trial_result(trial_dir: Path):
@@ -916,13 +926,14 @@ def trial_result(trial_dir: Path):
 def cut_usage(trial_dir: Path, model: str) -> dict[str, Any]:
     """What a trial stopped before its end spent, as `trial_usage` says it: Harbor's `result.json`, else the calls an agent
     in the arena's process wrote down (`logged_usage`: every call, the one whose commands still ran included), else the
-    agent's trajectory so far (its `final_metrics`, else its steps' metrics summed). Empty when its agent never ran; an
+    agent's trajectory so far (its `final_metrics`, else its steps' metrics summed); over any of these, its recorded model
+    calls (`with_calls`). Empty when its agent never ran; an
     unknown cost when nothing is on disk (the backend was killed while the agent ran in a cloud sandbox, whose logs it
     never downloaded)."""
     result = trial_result(trial_dir)
     usage = (_usage(result) if result is not None else {}) or logged_usage(trial_dir) or _trajectory_usage(trial_dir)
     never_ran = result.agent_result is None if result is not None else not (trial_dir / "config.json").is_file()
-    return {} if never_ran and not usage else _costed(usage, model)
+    return with_calls({} if never_ran and not usage else _costed(usage, model), trial_dir, model)
 
 
 def _trajectory_usage(trial_dir: Path) -> dict[str, Any]:
@@ -1174,7 +1185,7 @@ class HarborTask(Module):
         """Add what an earlier attempt's trial spent, as its line says, to this attempt's counters: tokens, cost, the model
         calls and their time (a cut trial's are not known), what its task's rewards spent, its sandbox."""
         cost = line.get("cost_usd")
-        if not cost:
+        if not cost and not (cost == 0 and line.get("cost_source")):  # a recorded 0 is what was charged
             from openarena.harbor_agents import token_cost
 
             # No usage at all: its agent never ran. Else a cost not above 0 is unknown (a line from before this dropped a
@@ -1290,7 +1301,7 @@ class HarborTask(Module):
                 task, space / "trials", name, line["agent"], self.model, self.spec.get("timeout_sec"), self.agent_kwargs,
                 spec_sandbox(self.spec), self.spec.get("agent_env"), run=self.slots,
             )
-            usage = await asyncio.to_thread(trial_usage, result, self.model)  # off the loop: a price may be fetched
+            usage = await asyncio.to_thread(trial_usage, result, self.model, space / "trials" / name)  # off the loop: a price may be fetched
             if sandbox := trial_sandbox(result, task):
                 spent = {"sandbox": sandbox}
                 self.sandbox_cost += sandbox["usd"] or 0.0  # an unpriced sandbox is said on its line, not counted

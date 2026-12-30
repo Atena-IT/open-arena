@@ -1016,6 +1016,9 @@ def test_goose_swe_agent_and_cline_take_the_arenas_ids_and_tasks(monkeypatch, tm
     seen = {}
 
     class Ran:
+        def add_hook(self, event, hook):
+            pass
+
         async def run(self):
             return "result"
 

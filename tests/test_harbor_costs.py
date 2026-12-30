@@ -139,7 +139,7 @@ def test_a_cut_trial_with_nothing_on_disk_is_unknown_and_a_partly_priced_log_is_
     began = tmp_path / "t"
     began.mkdir()
     (began / "config.json").write_text("{}")
-    assert harbor_program.cut_usage(began, MODEL) == {"cost_usd": None}
+    assert harbor_program.cut_usage(began, MODEL) == {"cost_usd": None, "usage_source": "agent"}
     (began / "agent").mkdir()
     final = {"total_prompt_tokens": 1000, "total_completion_tokens": 100, "total_cached_tokens": 900}
     (began / "agent" / "trajectory.json").write_text(json.dumps({**_trajectory(), "final_metrics": final}))
