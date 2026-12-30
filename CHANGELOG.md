@@ -6,6 +6,39 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
+## [1.4.0] - 2026-12-30
+
+What an agent in a sandbox really used and cost, read from its model calls, and a Harbor sweep of several models that no
+longer hangs. **An OpenCode or mini-swe-agent cell can cost and count differently on this version**: see the line marked
+**Scores change** under *Changed*.
+
+### Added
+
+- For `opencode` and `mini-swe-agent` on an `openrouter/` or `openai/` model, a Harbor trial's tokens and cost are read
+  from the agent's model calls, by a small recorder that openarena starts in the sandbox. Reasoning tokens, calls to a
+  second model and what the provider charged are counted. It writes the model and the usage of each call, never a prompt,
+  a header or a key. It is always on; where it cannot run (an image without `python3`, a restricted network, a task with
+  several steps) the agent's own count stays
+  ([Recorded model calls](https://atena-it.github.io/open-arena/guides/harbor-tasks/#recorded-model-calls)).
+  ([#290](https://github.com/Atena-IT/open-arena/pull/290))
+- `usage_source`, `reasoning_tokens`, `cost_source` and `models` on a Harbor trial's line: where its figures come from,
+  and the same figures for each model called. ([#290](https://github.com/Atena-IT/open-arena/pull/290))
+
+### Changed
+
+- **Scores change:** for those trials, `cost` is what the provider says it charged, else the arena's price for the
+  tokens, no longer the agent's own figure. Tokens include the reasoning and the second model, and latency is divided
+  by every recorded call. Finished cells keep their figures: run again with `--no-cache` before adding models, or one
+  column mixes the two. ([#290](https://github.com/Atena-IT/open-arena/pull/290))
+
+### Fixed
+
+- A sweep with several models on a Harbor dataset no longer stops for ever, with no error, when two cells end together
+  or when one ends with no number for its objective. ([#293](https://github.com/Atena-IT/open-arena/pull/293))
+- An ACP agent (`acp:<id>`) runs wherever the process stands. It failed with `PermissionError: '/.cache'` in a program
+  that had used a sandbox of its own, and left a `.cache` folder in the working directory elsewhere.
+  ([#292](https://github.com/Atena-IT/open-arena/pull/292))
+
 ## [1.3.0] - 2026-12-30
 
 Models compared inside an agent that somebody else runs, a Harbor cell scored again without its agent, and costs and
@@ -540,6 +573,7 @@ The first tagged version.
   ([#19](https://github.com/Atena-IT/open-arena/pull/19)).
 - The `forge_gpt54` verifier reproduction benchmark ([#14](https://github.com/Atena-IT/open-arena/pull/14)).
 
+[1.4.0]: https://github.com/Atena-IT/open-arena/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Atena-IT/open-arena/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Atena-IT/open-arena/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/Atena-IT/open-arena/compare/v1.1.1...v1.1.2
