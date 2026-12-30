@@ -583,7 +583,9 @@ the task, the model and a short id. One line per trial goes to
 | `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial. Its usage is Harbor's count when Harbor stopped it; for a trial the backend was killed under, the calls of an agent that runs in the arena (Terminus 2: every call, written down as it returns), else its trajectory so far. An agent in a cloud sandbox leaves no usage then, its logs never downloaded: its cost is unknown, and its `sandbox` runs only to the last write in its folder |
 | `answer`, `steps`, `rewards` | for an answered trial |
 | `error` | why it failed, or why an answered trial stopped early |
-| `seconds`, `input_tokens`, `cached_tokens`, `output_tokens` | time and tokens, as the agent reported them; `input_tokens` includes the cached ones |
+| `seconds`, `input_tokens`, `cached_tokens`, `output_tokens` | time and tokens; `input_tokens` includes the cached ones |
+| `usage_source` | where tokens and cost come from: `calls` (the agent's [recorded model calls](#recorded-model-calls)), `agent` (its own count), or `partial` (a call was cut or answered without usage, or the agent counted more: each figure is then the larger of the two) |
+| `reasoning_tokens`, `cost_source`, `models` | with recorded calls: the reasoning tokens, part of `output_tokens`; `charged` (what the provider said it charged), `list` (the arena's price) or `mixed`; and the same figures for each model called |
 | `cost_usd` | what the trial's model calls cost ([Cost and time](#cost-and-time)); `null` when unknown, absent when the agent never ran |
 | `reward_usage` | for a task [scored by the arena's rewards](#scoring-with-the-arenas-rewards): what their model calls counted, under `llm` and `embedding` (`calls`, `prompt_tokens`, ..., `cost`, which is `null` when unknown). No part of `cost_usd` |
 | `sandbox` | what the trial's sandbox cost: `provider`, `seconds` (from the environment's setup to the trial's end), `cpus`, `memory_gib`, and `disk_gib` and `gpus`/`gpu_type` where the provider prices them (the run's override, else the task's, else the provider's default), `rates` (the provider and the day its rates were read, `openarena/lookups/sandbox_prices.py`) and `usd`; `usd` null with `unpriced` and `why` when the rates cannot price it (a provider with no row, a GPU type with no rate, an unknown size) or when a paid sandbox did not start |
@@ -708,15 +710,19 @@ and the verifier.
 - **Tokens.** An agent session makes many model calls, each over a growing
   history. One task can cost as much as many Q&A rows. The agent's timeout is
   your cost cap.
-- **What is reported.** Tokens are the agent's own count. So is cost, when the
-  agent reports one above 0; else it is the tokens at the arena's price for the
-  model, cached input at the price source's cache rate. A local model costs 0.
+- **What is reported.** Where the [model calls are recorded](#recorded-model-calls),
+  tokens and cost come from them: a call costs what the provider says it charged,
+  else its tokens at the arena's price for the model asked. Elsewhere tokens are
+  the agent's own count. So is cost, when the agent reports one above 0; else it
+  is the tokens at the arena's price for the model, cached input at the price
+  source's cache rate. A local model costs 0.
   SWE-agent, Hermes and the CLI adapters price a missing cost themselves:
   SWE-agent and the adapters bill cached input at the full input rate, and
   Hermes leaves it out. Latency is the agent's seconds per model call, the
   commands it ran in between included.
 - **Unknown cost.** With no cost reported and none to work out (no price for the
-  model, cached tokens and no cache rate, or no tokens counted), the trial's
+  model, cached tokens and no cache rate, or no tokens counted; a recorded call
+  with neither a charge nor a price), the trial's
   `cost_usd` is `null` and the cell has no `cost` or `avg_cost_per_call`, never
   the sum of the other trials. A `cost` with `objective: true` is that sum: an
   objective cannot be empty. In a ranking, a cell with no `cost` cannot break a
@@ -728,6 +734,24 @@ and the verifier.
   Finished cells are kept, so a stopped run resumes where it stopped.
 
 See [Running evaluations](evaluations.md) for running and resuming.
+
+### Recorded model calls
+
+An agent's own report leaves out reasoning tokens (OpenCode's), calls to a
+second model (the one that writes a session's title) and what the provider
+charged. For `opencode` and `mini-swe-agent` on an `openrouter/` or `openai/`
+model, openarena reads them from the calls themselves: as the agent is about to
+run, it starts a small recorder in the sandbox and points the agent at it, on
+`127.0.0.1`. The recorder passes each request's body on unchanged and writes the
+model asked and the usage, never a prompt, a header or a key, to
+`agent/model-calls.jsonl` in the trial's folder.
+
+The agent goes to its provider as before, and the line says `usage_source:
+agent`, where the recorder cannot serve it: the image has no `python3` (none is
+installed for it), the task restricts the network or has several steps, the
+agent takes its endpoint from its own configuration, or no request reaches the
+provider through the recorder. It runs beside the agent, so a task or an agent
+in the sandbox can make its figures wrong.
 
 ## Checklist for a new task
 
