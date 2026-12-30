@@ -908,8 +908,9 @@ def _costed(usage: dict[str, Any], model: str) -> dict[str, Any]:
 def trial_usage(result, model: str, trial_dir: Path) -> dict[str, Any]:
     """What a trial's line says it used: what its recorded model calls did (`with_calls`), else what its agent counted
     (`_usage`, `_costed`); empty when its agent never ran."""
-    usage = _costed(_usage(result), model) if getattr(result, "agent_result", None) is not None else {}
-    return with_calls(usage, trial_dir, model)
+    if getattr(result, "agent_result", None) is None:
+        return {}
+    return with_calls(_costed(_usage(result), model), trial_dir, model)
 
 
 def trial_result(trial_dir: Path):

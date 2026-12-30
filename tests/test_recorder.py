@@ -304,6 +304,12 @@ def test_a_log_nothing_can_read_leaves_the_agents_figures(tmp_path):
     assert with_calls(AGENT, folder, MODEL) == {**AGENT, "usage_source": "agent"}
 
 
+def test_a_trial_whose_agent_never_ran_reads_no_log(tmp_path):
+    """Nothing to read, and no time spent looking: rate-limited rows retry in the order their trials were booked."""
+    folder = written(tmp_path, call(0, input=1000, output=100, cost=0.5))
+    assert harbor_program.trial_usage(SimpleNamespace(agent_result=None), MODEL, folder) == {}
+
+
 class Sandbox:
     """A trial's environment: records what runs; the probe answers `said`."""
 
