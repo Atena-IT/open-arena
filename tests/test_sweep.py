@@ -898,6 +898,41 @@ def test_the_grid_hands_out_one_trial_per_model_then_stops():
     assert oracle.populate_space("t2") == {"status": "STOPPED", "values": None}
 
 
+def test_a_cell_is_not_ranked_before_it_is_scored(monkeypatch, tmp_path):
+    """Harbor cells end on threads of their own. keras-tuner's `end_trial` ranks every completed trial, and one not yet
+    scored raised there with the oracle's lock held: the other cells waited for it for ever."""
+    from keras_tuner import Objective
+    from keras_tuner.src.tuners.gridsearch import GridSearchOracle
+
+    oracle = GridSearchOracle(objective=Objective("reward", "max"))
+    oracle._set_project_dir(tmp_path, "grid")
+    _hand_out(oracle, ["a", "b"])
+    trials = [oracle.create_trial("0"), oracle.create_trial("1")]
+    tuner = SimpleNamespace(oracle=oracle, project_name="grid", on_trial_begin=lambda trial: None, on_trial_end=oracle.end_trial)
+
+    async def scored(tuner, trial, **kwargs):
+        return {"reward": 1.0}
+
+    lock = evaluate._TUNER
+
+    class AnotherCellEnding:
+        """The sweep's lock, the trials ranked first: what the cell holding it does while this one waits."""
+
+        def __enter__(self):
+            oracle.get_best_trials()
+            return lock.__enter__()
+
+        def __exit__(self, *error):
+            return lock.__exit__(*error)
+
+    monkeypatch.setattr(evaluate, "run_trial_async", scored)
+    monkeypatch.setattr(evaluate, "_TUNER", AnotherCellEnding())
+
+    for trial in trials:
+        asyncio.run(evaluate._run_cell(tuner, trial))
+    assert [t.status for t in trials] == ["COMPLETED", "COMPLETED"]
+
+
 def test_a_dataset_without_a_length_has_no_batch_count():
     class Unknown:
         def __len__(self):
