@@ -1,0 +1,1971 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Compare language models and agents on datasets, score them, and rank them on leaderboards.">
+      
+      
+      
+        <link rel="canonical" href="https://atena-it.github.io/open-arena/guides/agent-servers/">
+      
+      
+      
+        <link rel="prev" href="../a2a-agents/">
+      
+      
+        <link rel="next" href="../environments/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/openarena-mark-dark.svg">
+      <meta name="generator" content="zensical-0.0.70">
+    
+    
+      
+        <title>Agent servers - openarena</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.e442bf79.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Geist:300,300i,400,400i,500,500i,700,700i%7CGeist+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Geist";--md-code-font:"Geist Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="black" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="openarena" class="md-header__button md-logo" aria-label="openarena" data-md-component="logo">
+      
+  <img src="../../assets/openarena-mark-dark.svg" alt="openarena">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer" aria-label="Navigation">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            openarena
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Agent servers
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="black" data-md-color-accent="indigo"  aria-label="Dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="black" data-md-color-accent="indigo"  aria-label="Light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search" aria-label="Search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/Atena-IT/open-arena" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Atena-IT/open-arena
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="openarena" class="md-nav__button md-logo" aria-label="openarena" data-md-component="logo">
+      
+  <img src="../../assets/openarena-mark-dark.svg" alt="openarena">
+
+    </a>
+    openarena
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Atena-IT/open-arena" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Atena-IT/open-arena
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Quickstart
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../introduction/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Introduction
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../workspace/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The workspace
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Models
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rewards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rewards
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Datasets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mcp-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MCP tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../a2a-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  A2A agents
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Agent servers
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Agent servers
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#agent-server-a2a-agent-or-mcp-tools" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Agent server, A2A agent or MCP tools?
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-agent-has-to-do" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What the agent has to do
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#registering-an-agent-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Registering an agent server
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Registering an agent server">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-server-on-your-computer" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A server on your computer
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-evaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The evaluation
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#which-datasets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Which datasets
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-row-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What a row does
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What a row does">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-large-a-reply-can-be" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How large a reply can be
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-model-that-answered" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The model that answered
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-gets-recorded-and-scored" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What gets recorded and scored
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reruns-and-the-cache" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reruns and the cache
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#leaderboards" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Leaderboards
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#not-yet" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Not yet
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../environments/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Environments
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../harbor-tasks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Harbor tasks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../evaluations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Running evaluations
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../leaderboards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Leaderboards
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reading results
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../check/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Checking configs
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../coding-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  With a coding agent
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../platform-tutorial/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Platform tutorial
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  CLI reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../releasing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Releasing
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  API reference
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_9">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  API reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  API reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/entries/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration entries
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Run configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/check/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Checking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/evaluate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Running a sweep
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/leaderboard/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Leaderboards
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Dataset providers
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/rewards/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rewards
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/harbor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Harbor
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#agent-server-a2a-agent-or-mcp-tools" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Agent server, A2A agent or MCP tools?
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-agent-has-to-do" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What the agent has to do
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#registering-an-agent-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Registering an agent server
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Registering an agent server">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-server-on-your-computer" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A server on your computer
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-evaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The evaluation
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#which-datasets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Which datasets
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-a-row-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What a row does
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What a row does">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-large-a-reply-can-be" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How large a reply can be
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-model-that-answered" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The model that answered
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-gets-recorded-and-scored" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What gets recorded and scored
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reruns-and-the-cache" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reruns and the cache
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#leaderboards" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Leaderboards
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#not-yet" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Not yet
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="agent-servers">Agent servers<a class="headerlink" href="#agent-servers" title="Permanent link">&para;</a></h1>
+<p>Some agents are built by somebody else, run behind a
+<a href="https://docs.langchain.com/langsmith/server-api-ref">LangSmith Agent Server API</a>,
+and let each run choose its model. openarena can compare <strong>models inside such
+an agent</strong>, without changing it: it asks the agent every row once per model,
+naming the model in the run's context, and scores what comes back.</p>
+<p>The dataset holds the questions, the expected answers and the reward, written
+once. The evaluation says who answers: which models, through which agents.</p>
+<pre class="mermaid"><code>flowchart LR
+  R[row] --&gt;|input_template| Q[the agent's input]
+  M[model name] --&gt;|run context| A[agent server]
+  Q --&gt; A
+  A --&gt;|answer and steps| S[reward]
+  S --&gt; C["cell: model x dataset.agent"]</code></pre>
+<h2 id="agent-server-a2a-agent-or-mcp-tools">Agent server, A2A agent or MCP tools?<a class="headerlink" href="#agent-server-a2a-agent-or-mcp-tools" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>agent server</th>
+<th><a href="../a2a-agents/">A2A agent</a></th>
+<th><a href="../mcp-tools/">model + MCP tools</a></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>what is compared</td>
+<td>models, inside an agent as it is</td>
+<td>agents</td>
+<td>models, inside a loop openarena runs</td>
+</tr>
+<tr>
+<td>the evaluation lists</td>
+<td><code>agent_servers</code> and <code>models</code> keys</td>
+<td><code>a2a_agents</code> keys</td>
+<td><code>models</code> keys</td>
+</tr>
+<tr>
+<td>what openarena sees</td>
+<td>the answer and the steps</td>
+<td>the answer</td>
+<td>the answer and the steps</td>
+</tr>
+<tr>
+<td>cost and tokens</td>
+<td>measured per cell</td>
+<td>not measured</td>
+<td>measured per cell</td>
+</tr>
+<tr>
+<td>the provider's API key</td>
+<td>on the agent's side</td>
+<td>on the agent's side</td>
+<td>on yours</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-the-agent-has-to-do">What the agent has to do<a class="headerlink" href="#what-the-agent-has-to-do" title="Permanent link">&para;</a></h2>
+<p>openarena sends the model's name in the run's <code>context</code>, in a field named
+<code>model</code> (or the entry's <code>model_field</code>). The graph has to declare that field in
+its context schema and call whatever model it names. An agent with its model
+written in the code cannot be compared this way: openarena fails such a cell
+before the first row when the schema shows it, and fails every row that only
+another model answered (<a href="#the-model-that-answered">The model that answered</a>).</p>
+<h2 id="registering-an-agent-server">Registering an agent server<a class="headerlink" href="#registering-an-agent-server" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">agent_servers</span><span class="p">:</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">helpdesk</span><span class="p">:</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">http://localhost:2024</span><span class="w">           </span><span class="c1"># required: the Agent Server's base URL</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">    </span><span class="nt">assistant_id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">agent</span><span class="w">                  </span><span class="c1"># required: an assistant id, or the graph's name</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">    </span><span class="nt">headers</span><span class="p">:</span><span class="w">                             </span><span class="c1"># sent on every request</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">      </span><span class="nt">x-api-key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${HELPDESK_API_KEY}</span><span class="w">     </span><span class="c1"># read from the environment or .env</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">    </span><span class="nt">models</span><span class="p">:</span><span class="w">                              </span><span class="c1"># the agent's name for a model, where it differs</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">      </span><span class="nt">gpt-4o-mini</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">openai:gpt-4o-mini</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="w">    </span><span class="nt">timeout_sec</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">120</span><span class="w">                     </span><span class="c1"># one row (default 300)</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">The helpdesk assistant.</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>field</th>
+<th>required</th>
+<th>default</th>
+<th>what it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>url</code></td>
+<td>yes</td>
+<td></td>
+<td>the server's base URL; must start with <code>http://</code> or <code>https://</code></td>
+</tr>
+<tr>
+<td><code>assistant_id</code></td>
+<td>yes</td>
+<td></td>
+<td>the assistant every row is run on: its id, or the name of its graph</td>
+</tr>
+<tr>
+<td><code>headers</code></td>
+<td>no</td>
+<td><code>{}</code></td>
+<td>HTTP headers sent on every request; their values are masked in errors</td>
+</tr>
+<tr>
+<td><code>model_field</code></td>
+<td>no</td>
+<td><code>model</code></td>
+<td>the field of the run's context that takes the model</td>
+</tr>
+<tr>
+<td><code>models</code></td>
+<td>no</td>
+<td><code>{}</code></td>
+<td>per <code>models.yaml</code> key, the name the agent knows it by; a key left out is sent as the entry's <code>model</code></td>
+</tr>
+<tr>
+<td><code>timeout_sec</code></td>
+<td>no</td>
+<td><code>300</code></td>
+<td>how long one row may take, in seconds; above 0, and <code>14400</code> (4 hours) at most</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>no</td>
+<td></td>
+<td>for you and <code>openarena agent-servers list</code></td>
+</tr>
+<tr>
+<td><code>tags</code></td>
+<td>no</td>
+<td><code>[]</code></td>
+<td>labels for browsing</td>
+</tr>
+</tbody>
+</table>
+<h3 id="a-server-on-your-computer">A server on your computer<a class="headerlink" href="#a-server-on-your-computer" title="Permanent link">&para;</a></h3>
+<p>To serve an agent you have the code of, in the folder of its <code>langgraph.json</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </span><span class="s2">"langgraph-cli[inmem]"</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>langgraph<span class="w"> </span>dev<span class="w"> </span>--no-browser<span class="w">             </span><span class="c1"># until you stop it, on http://localhost:2024</span>
+</code></pre></div>
+<p>That address is the <code>url</code>, and a name under <code>graphs</code> in <code>langgraph.json</code> the
+<code>assistant_id</code>. The models' provider keys go in that server's environment.</p>
+<h2 id="the-evaluation">The evaluation<a class="headerlink" href="#the-evaluation" title="Permanent link">&para;</a></h2>
+<p>List the agent servers beside the models:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">evaluations</span><span class="p">:</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">helpdesk-models</span><span class="p">:</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">datasets</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">support-questions</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">    </span><span class="nt">agent_servers</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">helpdesk</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">    </span><span class="nt">language_models</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">gpt-4o-mini</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">claude-haiku</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<p>Every dataset, agent server and model makes one cell. In the tables a dataset
+answered by an agent server is named <code>&lt;dataset&gt;.&lt;agent server&gt;</code>, here
+<code>support-questions.helpdesk</code>, so the same questions through two agents are two
+columns. That name must be free: openarena refuses a dataset that already has
+it, and a name longer than 128 characters.</p>
+<p>Without <code>agent_servers</code>, the same datasets go to the models alone. Running
+both tells you what the agent adds to each model.</p>
+<p>Two models that would reach an agent under one name are refused, since their
+cells could not differ. A model's <code>params</code> are not sent, and openarena says so:
+the agent calls the model its own way. The models' provider keys stay with the
+agent: openarena needs none unless a reward's judge does.</p>
+<h2 id="which-datasets">Which datasets<a class="headerlink" href="#which-datasets" title="Permanent link">&para;</a></h2>
+<p>A dataset with no kind block, or with <code>generator:</code>. Any other kind beside
+<code>agent_servers</code> is refused: write a second evaluation for it. Of the
+<code>generator:</code> keys:</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>beside <code>agent_servers</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>instructions</code></td>
+<td>sent before the row: in the same message, or as a system message before chat messages that have no system prompt of their own</td>
+</tr>
+<tr>
+<td><code>schema</code>, <code>return_inputs</code></td>
+<td>shape what is scored, as for a model</td>
+</tr>
+<tr>
+<td><code>prompt_template</code>, <code>prompt_variables</code>, <code>examples</code></td>
+<td>refused: the agent would not be asked what the model alone is asked</td>
+</tr>
+<tr>
+<td>any other</td>
+<td>not sent, and openarena says which</td>
+</tr>
+</tbody>
+</table>
+<p>An output field cannot be named <code>messages</code>: that is where the agent's steps go.</p>
+<h2 id="what-a-row-does">What a row does<a class="headerlink" href="#what-a-row-does" title="Permanent link">&para;</a></h2>
+<p>Before the first row of a cell, openarena reads the assistant's schemas. The
+cell fails when the context schema has no <code>model_field</code>, or lists the models it
+takes and the one asked for is not among them, and when the server does not
+answer within 60 seconds (<code>timeout_sec</code>, if that is less). A server that gives no
+context schema is warned about and tried.</p>
+<p>Each row is then one stateless run (<code>POST /runs/stream</code>). A row of chat
+messages (a dataset with no <code>input_schema</code>) is sent as those messages, as a
+model alone gets them: images and audio stay parts of the message (a URL is
+downloaded and inlined first), and <code>instructions</code> are left out when a row has a
+<code>system</code> or <code>developer</code> message of its own. Any other row is sent as JSON text in
+one user message, after <code>instructions</code> when there are any.</p>
+<p>The answer is the run's <code>structured_response</code>, else the text of its last AI
+message after the last human one, so that a turn of the row's own history is not
+taken for it. With an <code>output_schema</code> it is read as JSON, fenced or not.</p>
+<p>The agent never sees your <code>output_schema</code>. Say the format in the <code>generator:</code>
+block's <code>instructions</code>, which are sent before every row:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">generator</span><span class="p">:</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">instructions</span><span class="p">:</span><span class="w"> </span><span class="s">'Reply</span><span class="nv"> </span><span class="s">with</span><span class="nv"> </span><span class="s">a</span><span class="nv"> </span><span class="s">JSON</span><span class="nv"> </span><span class="s">object</span><span class="nv"> </span><span class="s">with</span><span class="nv"> </span><span class="s">one</span><span class="nv"> </span><span class="s">string</span><span class="nv"> </span><span class="s">field,</span><span class="nv"> </span><span class="s">answer,</span><span class="nv"> </span><span class="s">and</span><span class="nv"> </span><span class="s">nothing</span><span class="nv"> </span><span class="s">else:</span><span class="nv"> </span><span class="s">{"answer":</span><span class="nv"> </span><span class="s">"..."}'</span>
+</code></pre></div>
+<p>A reply that does not follow the schema is scored as it is. A warning names each
+field that is missing or holds another kind of value, once per cell. A number,
+<code>true</code> or <code>false</code> where the schema asks for text needs no quotes: it matches the
+same number in your expected answer, so <code>{"answer": 391}</code> is right for <code>"391"</code>.
+<code>7</code> is wrong for a code such as <code>"007"</code>. Where a list leaves it in doubt which text
+a number stands for, it stays a number, with a warning; one that matches no text is
+wrong, with none.</p>
+<p>A row the agent does not answer (an HTTP error, a run error, an interrupt, a
+stream that ends early, no answer, the timeout, a reply that is too large), or
+that another model answered, is warned about, predicts nothing and scores 0. A
+cell where no row got an answer is <code>FAILED</code>, and the next run tries it again.</p>
+<h3 id="how-large-a-reply-can-be">How large a reply can be<a class="headerlink" href="#how-large-a-reply-can-be" title="Permanent link">&para;</a></h3>
+<p>openarena stops reading a reply that goes past these sizes, and the row fails
+saying which:</p>
+<table>
+<thead>
+<tr>
+<th>what</th>
+<th>at most</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>one event of the stream: the run's whole state, the images in its messages included</td>
+<td>64 MB</td>
+</tr>
+<tr>
+<td>a run's whole stream, which sends the state again after each step</td>
+<td>10 GB</td>
+</tr>
+<tr>
+<td>the model calls of a run</td>
+<td>10,000</td>
+</tr>
+<tr>
+<td>an error, or the assistant's schemas</td>
+<td>10 MB</td>
+</tr>
+</tbody>
+</table>
+<p>Replies are asked for uncompressed, and a compressed one is refused: its size is
+not known before it is unpacked.</p>
+<h3 id="the-model-that-answered">The model that answered<a class="headerlink" href="#the-model-that-answered" title="Permanent link">&para;</a></h3>
+<p>A row fails when the replies name models and none is the one asked for: its
+score would be another model's. The message names both. A reply names the model
+asked for when it gives:</p>
+<ul>
+<li>the name sent, or that name without its provider (<code>openai:</code>, <code>openai/</code>) or its
+  tag (<code>:nitro</code>);</li>
+<li>either of these with a version (<code>-2024-11-20</code>, <code>-001</code>) where the other has none,
+  or <code>-latest</code>, <code>:latest</code> or <code>-0</code>. Two versions are two models: <code>gpt-4o</code> can be
+  answered by <code>gpt-4o-2024-11-20</code>, but <code>gpt-4o-2024-11-20</code> cannot by
+  <code>gpt-4o-2024-05-13</code>;</li>
+<li>for a model under the entry's <code>models:</code>, the <code>model</code> of its <code>models.yaml</code> entry
+  too, read the same way.</li>
+</ul>
+<p>So when a gateway calls the model by a name of its own, make <code>model</code> the name the
+replies give, and map the gateway's name under <code>models:</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nt">models</span><span class="p">:</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nt">gpt-4o-mini</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="nv">openai/gpt-4o-mini</span><span class="p p-Indicator">}</span><span class="w">   </span><span class="c1"># what the replies say</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="nt">agent_servers</span><span class="p">:</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">  </span><span class="nt">helpdesk</span><span class="p">:</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">http://localhost:2024</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">    </span><span class="nt">assistant_id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">agent</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">    </span><span class="nt">models</span><span class="p">:</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="w">      </span><span class="nt">gpt-4o-mini</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">our-fast-model</span><span class="w">            </span><span class="c1"># what the agent is asked for</span>
+</code></pre></div>
+<p>A reply that names no model is accepted. An agent that calls a helper model of
+its own, beside the one asked for or beside a reply that does not say its model,
+is only warned about.</p>
+<h2 id="what-gets-recorded-and-scored">What gets recorded and scored<a class="headerlink" href="#what-gets-recorded-and-scored" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>The answer and the steps.</strong> The run's messages are kept beside the answer,
+  in <code>messages</code>, as for an <a href="../mcp-tools/#what-gets-recorded-and-scored"><code>agent:</code> dataset</a>;
+  a file among them is kept as its kind and size. The dataset's <code>reward</code> does
+  not read the steps: a judge does when its <code>config</code> names a mask of its own
+  (<code>out_mask: [output_thinking]</code>, see <a href="../rewards/">Rewards</a>). A tool-use judge
+  listed under <code>metrics:</code> reads them.</li>
+<li><strong>The model that answered.</strong> The names the agent's replies gave are kept in
+  each row of the results as <code>answered_by</code>.</li>
+<li><strong>Tokens and cost.</strong> <code>metrics: [cost, total_tokens]</code> count every model call of
+  a run once, priced at the price of the model under test, also the calls an
+  agent makes to a model of its own.</li>
+<li><strong>Unknown cost.</strong> A cell has no <code>cost</code> and no <code>avg_cost_per_call</code>, never 0 or a
+  part, once one of its rows cost something openarena cannot tell: the model has
+  no known price, the agent did not report the tokens of every model call, or the
+  run was cut (the timeout, a dropped connection, a reply too large). openarena
+  says which, once. The tokens are those that were reported. A local model costs
+  0, and so does a row the server refused with an HTTP error, but for 408, 502, 504
+  and 524, which a proxy may answer with once the run has begun. A model with no
+  <code>cost</code> is left out of a <a href="../results/#the-pareto-frontier">Pareto frontier</a> with a
+  cost axis; in a ranking it cannot break a cost budget, and <code>cost</code> carries no
+  weight while one cell lacks it.</li>
+<li><strong>Latency.</strong> <code>avg_latency</code> is a run's time over its model calls, the tools'
+  time included.</li>
+</ul>
+<p>Every row of <code>result.json</code> for such a dataset also has <code>source_dataset</code> and
+<code>agent_server</code>, and <code>meta.agent_servers</code> lists them by name, so nothing has to
+read them out of <code>&lt;dataset&gt;.&lt;agent server&gt;</code>. Events, samples and MLflow run
+tags carry the same two fields.</p>
+<h2 id="reruns-and-the-cache">Reruns and the cache<a class="headerlink" href="#reruns-and-the-cache" title="Permanent link">&para;</a></h2>
+<p>Cells are cached as any other (<a href="../evaluations/">Running evaluations</a>). A
+changed <code>agent_servers</code> entry runs its own cells again, and a changed dataset
+runs every agent server's cells of it. A change <strong>inside</strong> the agent is not
+something openarena can see: run with <code>--no-cache</code> after one.</p>
+<p>A cell keeps the figures it finished with. One finished on openarena 1.4.0 or
+earlier may show a <code>cost</code> of 0, or of a part, where the cost was not known, and a
+score that another model earned: run with <code>--no-cache</code> before you compare its cost.
+One finished on 1.5.0 or earlier may score 0 for a right number without quotes
+where the schema asks for text: <code>--no-cache</code> scores it again.</p>
+<h2 id="leaderboards">Leaderboards<a class="headerlink" href="#leaderboards" title="Permanent link">&para;</a></h2>
+<p>A board names what was scored, so it names the agent server's columns:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nt">leaderboards</span><span class="p">:</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">helpdesk</span><span class="p">:</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">    </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Models inside the helpdesk agent</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">    </span><span class="nt">datasets</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">support-questions.helpdesk</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<p>A board that picks datasets by <code>dataset_tags</code> sees the datasets of
+<code>datasets.yaml</code> only, so it reads the cells of the models run alone.</p>
+<h2 id="not-yet">Not yet<a class="headerlink" href="#not-yet" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The platform does not run these. <code>openarena push</code> leaves such an evaluation
+  in the folder, says why, and sends the rest. <code>agent_servers.yaml</code> is neither
+  pushed nor pulled, and <code>pull --force</code> replaces <code>evaluations.yaml</code> without the
+  evaluation, as for any entry the platform does not hold.</li>
+<li>One question and one answer per row: no conversation of several turns, and no
+  reply to an interrupt.</li>
+<li>The row is sent as <code>messages</code>: its own chat messages, or one user message. An
+  agent that wants an input of its own shape is not supported.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../a2a-agents/" class="md-footer__link md-footer__link--prev" aria-label="Previous: A2A agents">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                A2A agents
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../environments/" class="md-footer__link md-footer__link--next" aria-label="Next: Environments">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Environments
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.code.copy","content.tabs.link","navigation.sections","navigation.top","navigation.footer","search.highlight"],"redirect":null,"search":"../../assets/javascripts/workers/search.c47bb847.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a2388154.min.js"></script>
+      
+    
+  </body>
+</html>
