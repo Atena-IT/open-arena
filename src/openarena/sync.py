@@ -4,8 +4,9 @@
 
 A platform serves each entry as the engine's own entry (`config.entries`, the YAML of `configs/<registry>.yaml`) under its
 `name`, plus what the platform adds on read: prices, checks, a position, counts. `canonical` is the entry as the engine
-reads it: the fields of its model, no `None`, no value that is the field's default. Pulled and pushed entries are compared
-in that form, so an entry that was pulled and not edited is unchanged however the platform words its defaults.
+reads it: the fields of its model, no `None`, no value that is the field's default, in the entry and in each block of it.
+Pulled and pushed entries are compared in that form, so an entry that was not edited since a pull or a push is unchanged
+however the platform words its defaults.
 
 What is the platform's alone does not travel: an evaluation's `harbor` harnesses, a leaderboard's `hidden_series`
 and an entry's `position`, prices and checks are not in the YAML, and a change sent never names them, so they stay as
@@ -28,9 +29,10 @@ import os
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import yaml
+from pydantic import BaseModel
 from pydantic_core import PydanticUndefined
 
 from openarena.config.entries import ENTRIES, NAME_PATTERN
@@ -67,10 +69,10 @@ REFERENCE = re.compile(r"(?:[A-Za-z]+ )?\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 SCHEME = re.compile(r"(Bearer|Basic|Token) .+", re.I | re.S)
 
 
-def _defaults(section: str) -> dict[str, Any]:
-    """The value each field of the registry's entry has when it is left out."""
+def _defaults(model: type[BaseModel]) -> dict[str, Any]:
+    """The value each field of `model` (a registry's entry, or a block of one) has when it is left out."""
     out = {}
-    for key, info in ENTRIES[section].model_fields.items():
+    for key, info in model.model_fields.items():
         if info.default is not PydanticUndefined:
             out[key] = info.default
         elif info.default_factory is not None:
@@ -83,14 +85,36 @@ def _defaults(section: str) -> dict[str, Any]:
     return out
 
 
+def _settings(model: type[BaseModel], entry: dict) -> dict:
+    """What `entry` sets of `model`: no field that is `None` or its default, and the same in each block it holds.
+
+    A key `model` does not know stays, so a misspelled one is seen; as `None` it is a field a newer platform leaves unset."""
+    defaults, out = _defaults(model), {}
+    for key, value in entry.items():
+        info = model.model_fields.get(key)
+        if info is None:
+            if value is not None or model.model_config.get("extra") == "allow":
+                out[key] = value
+            continue
+        types = (info.annotation, *get_args(info.annotation))
+        block = next((t for t in types if isinstance(t, type) and issubclass(t, BaseModel)), None)
+        if block and isinstance(value, dict):
+            value = _settings(block, value)
+        if value is not None and not (key in defaults and value == defaults[key]):
+            out[key] = value
+    return out
+
+
 def canonical(section: str, entry: dict) -> dict:
-    """`entry` as the engine reads it: its model's fields only, none that is `None` or the field's default."""
-    fields, defaults = ENTRIES[section].model_fields, _defaults(section)
-    return {
-        k: v
-        for k, v in entry.items()
-        if k in fields and v is not None and not (k in defaults and v == defaults[k])
-    }
+    """`entry` as the engine reads it: what it sets of its model's fields (`_settings`), each value as the model keeps it (a tag
+    in lower case, a Dockerfile without the blanks around it), which is how the platform answers it."""
+    model = ENTRIES[section]
+    said = _settings(model, {k: v for k, v in entry.items() if k in model.model_fields})
+    try:
+        read = model.model_validate(said)
+        return read.model_dump(mode="json", exclude_defaults=True, exclude_computed_fields=True)
+    except ValueError:  # what `check` refuses, or only the platform takes: as written
+        return said
 
 
 def _variable(*parts: str) -> str:
@@ -261,7 +285,7 @@ def plan(
 ) -> Plan:
     """What turns the platform's entries `there` (as it sent them) into the file's `local`, entry by entry."""
     out = Plan(section)
-    defaults = _defaults(section)
+    defaults = _defaults(ENTRIES[section])
     for name, body in local.items():
         mine = canonical(section, body if isinstance(body, dict) else {})
         if scrub(name, mine)[1]:

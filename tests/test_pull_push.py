@@ -26,6 +26,8 @@ SECRET = "arena_abc123def456_notarealsecret"
 PATHS = remote.REGISTRY_PATHS
 # What the platform adds to every entry it serves, and the engine's YAML does not have.
 EXTRAS = {"position": 0, "last_check": None}
+# A `harbor:` block as the platform answers it, for a file that says `{agent: terminus-2}`.
+HARBOR = {"environment": None, "agent": "terminus-2", "agent_version": None, "agent_env": {}, "instructions": None, "answer_file": None, "timeout_sec": None}
 MCP = {
     "tools": {
         "transport": "streamable_http",
@@ -43,6 +45,16 @@ def seed(tmp_path_factory):
     found = registries(dest / "configs")
     found["mcp_servers"] = dict(MCP)
     return found
+
+
+def served(entry):
+    """`entry` as the platform answers it: a `harbor:` block with every field, a Dockerfile without its last line break."""
+    out = dict(entry)
+    if "harbor" in out:
+        out["harbor"] = {**HARBOR, **out["harbor"]}
+    if "dockerfile" in out:
+        out["dockerfile"] = out["dockerfile"].strip()
+    return out
 
 
 class Platform:
@@ -125,7 +137,7 @@ def platform(monkeypatch, seed, tmp_path):
                 return None
             items = state.store[collection]
             if method == "GET":
-                return self.reply(200, [{"name": n, **e} for n, e in items.items()])
+                return self.reply(200, [{"name": n, **served(e)} for n, e in items.items()])
             if method == "POST":
                 if body["name"] in items:
                     return self.reply(409, {"detail": f"{body['name']} exists"})
@@ -923,6 +935,96 @@ def test_a_link_that_leaves_the_folder_stops_the_push_and_one_inside_travels(pla
 def test_a_task_name_the_platform_cannot_hold_stops_the_push(platform, bench, name):
     write(bench / "tasks/bench" / name, TASK)
     assert "64" in push(bench, code=1) and not platform.writes()
+
+
+# -- push: nothing edited, nothing sent ---------------------------------------------------------------------------------
+
+
+def test_a_second_push_of_a_new_workspace_finds_no_change(platform, tmp_path):
+    for entries in platform.store.values():
+        entries.clear()
+    init(tmp_path)
+    push(tmp_path)
+    before = len(platform.writes())
+    assert "Nothing to push" in push(tmp_path)
+    assert len(platform.writes()) == before
+
+
+def test_pull_writes_a_block_without_what_it_leaves_at_its_default(platform, pulled):
+    platform.entries("datasets")["hello-tasks"]["harbor"] = {"agent": "codex"}
+    assert invoke("pull", str(pulled), "--force").exit_code == 0
+    assert registries(pulled)["datasets"]["hello-tasks"]["harbor"] == {"agent": "codex"}
+    assert "Up to date" in invoke("pull", str(pulled)).output
+    assert "Nothing to push" in push(pulled.parent)
+
+
+def test_a_field_of_a_block_taken_out_goes_back_to_its_default(platform, pulled):
+    platform.entries("datasets")["hello-tasks"]["harbor"] = {"agent": "codex", "timeout_sec": 600}
+    edit(pulled, "datasets", lambda d: d["hello-tasks"].update(harbor={"agent": "codex"}))
+    assert "~ datasets.hello-tasks: harbor" in push(pulled.parent)
+    assert [w[1:] for w in platform.writes()] == [("/datasets/hello-tasks", "default", {"harbor": {"agent": "codex"}})]
+    assert "Nothing to push" in push(pulled.parent)
+
+
+def test_a_misspelled_field_of_a_block_stops_the_push(platform, pulled):
+    edit(pulled, "datasets", lambda d: d["hello-tasks"].update(harbor={"agent": "terminus-2", "timeout": 600}))
+    assert "timeout" in push(pulled.parent, code=1) and not platform.writes()
+
+
+ROWS = {"type": "local", "config": {"path": "x.jsonl", "input_template": "{{ q }}\n"}}
+
+
+@pytest.mark.parametrize(
+    "section, file, there",
+    [
+        ("environments", {"dockerfile": "FROM x\n"}, {"dockerfile": "FROM x"}),
+        (
+            "environments",
+            {"docker_image": "x", "healthcheck": {"command": "true"}},
+            {"docker_image": "x", "healthcheck": {"command": "true", "interval_sec": 5.0, "timeout_sec": 30.0, "start_period_sec": 0.0, "start_interval_sec": 5.0, "retries": 3}},
+        ),
+        (
+            "environments",
+            {"docker_image": "x", "clock": {"start": "2026-01-05T10:00:00+01:00"}},
+            {"docker_image": "x", "clock": {"start": "2026-01-05T09:00:00Z", "rate": 0.0}},
+        ),
+        (
+            "leaderboards",
+            {"title": "T", "dataset_tags": {"include": ["Math"]}, "budgets": [{"metric": "cost", "op": "lte", "value": 1}]},
+            {"title": "T", "dataset_tags": {"include": ["math"], "exclude": []}, "budgets": [{"metric": "cost", "op": "lte", "value": 1.0}]},
+        ),
+        ("a2a_agents", {"url": "https://a.example/"}, {"url": "https://a.example", "headers": {}, "card_path": None, "timeout_sec": 300.0}),
+        (
+            "datasets",
+            {**ROWS, "agent": {"mcp_servers": ["tools"], "max_iterations": 5}},
+            {**ROWS, "agent": {"type": "function_calling", "mcp_servers": ["tools"], "max_iterations": 5}},
+        ),
+        # A platform newer than this openarena, and an agent class this computer does not allow.
+        ("datasets", {"type": "harbor_tasks", "harbor": {}}, {"type": "harbor_tasks", "harbor": {**HARBOR, "added_since": None}}),
+        ("datasets", {"type": "harbor_tasks", "harbor": {"agent": "own.agents:Mine"}}, {"type": "harbor_tasks", "harbor": {**HARBOR, "agent": "own.agents:Mine"}}),
+    ],
+)
+def test_what_the_platform_fills_in_or_tidies_is_no_change(section, file, there):
+    plan = sync.plan(section, {"e": file}, {"e": there})
+    assert plan.same == ["e"], plan.change
+
+
+@pytest.mark.parametrize(
+    "file, there",
+    [
+        ({"harbor": {"agent": "codex"}}, {"harbor": HARBOR}),
+        ({"harbor": {}}, {"harbor": {**HARBOR, "timeout_sec": 600.0}}),
+        ({"harbor": {"timeout_sec": 600}}, {"harbor": HARBOR}),
+        ({"harbor": {}}, {"harbor": {**HARBOR, "added_since": 3}}),
+        # Text the engine reads as written, and an agent's own settings, where None is a value.
+        ({"config": {**ROWS["config"], "input_template": "{{ q }}"}}, {"config": ROWS["config"]}),
+        ({"agent": {"mcp_servers": ["tools"], "max_iterations": None}}, {"agent": {"mcp_servers": ["tools"]}}),
+    ],
+)
+def test_a_real_change_in_a_block_is_found(file, there):
+    (field,) = file
+    plan = sync.plan("datasets", {"e": {**ROWS, **file}}, {"e": {**ROWS, **there}})
+    assert list(plan.change["e"]) == [field]
 
 
 # -- push: refusals -----------------------------------------------------------------------------------------------------
