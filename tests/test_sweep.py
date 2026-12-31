@@ -639,6 +639,20 @@ def test_a_first_unit_on_a_metric_runs_nothing_again(tmp_path, monkeypatch, wher
     assert [e["changed"] for e in events if e["event"] == "cell_stale"] == ([["dataset"]] * 2 if runs_again else [])
 
 
+def test_a_run_with_nothing_changed_stores_the_hash_of_one_spelling(tmp_path, monkeypatch):
+    """What the evaluations guide says to do after 1.4.0: any respelling of the metrics then runs nothing again."""
+    calls = []
+    _fake_model(monkeypatch, calls)
+    path, state = _config(tmp_path, metrics=["exact_match", _MAPPED]), tmp_path / "state"
+    with monkeypatch.context() as old:
+        old.setattr(evaluate, "_scored_metrics", lambda metrics, *_: metrics)
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    _edited(path, lambda c: c["datasets"]["qa"].update(metrics=[{"class": "exact_match", "unit": "points"}, _LABELLED]))
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    assert len(calls) == 6
+
+
 def test_a_key_the_hash_has_no_exclusion_for_is_in_it(tmp_path):
     """A missed change is worse than a rerun: a `limit`, a metric's `direction` and a key nobody knows all count."""
     raw = yaml.safe_load(_config(tmp_path).read_text())

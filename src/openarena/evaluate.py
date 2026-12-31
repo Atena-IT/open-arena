@@ -1046,7 +1046,8 @@ def _scored_metrics(metrics, bare=None):
 
 
 # How 1.4.0 may have hashed the metrics: `{class: X}` as written, not as `X`; the same, but `X` where a unit or a range was added since.
-# shortcut: a list 1.4.0 hashed with both `X` and `{class: Y}`, both labelled at once, runs again; try each spelling if that is ever met.
+# shortcut: other respellings of such a list run its cells again, though no score changes (`[X, {class: Y}]` with a unit added to both, `{class: X}`
+# written as `X`); a run before the edit stores today's hash, which has one spelling. Try each spelling if that is not enough.
 _BARE_IN_1_4 = (lambda metric: False, lambda metric: len(metric) > 1)
 
 

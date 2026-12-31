@@ -752,12 +752,25 @@ def test_a_sampled_metrics_k_is_a_whole_number_of_at_least_one(name):
             assert _fix(wrong, where) == "write `k:` as a whole number, 1 or more, e.g. `k: 2`"
 
 
+@pytest.mark.parametrize(
+    "wrong, key",
+    [({"class": "cost", "direction": "up"}, "direction"), ({"class": "cost", "alias": 3}, "alias"), ({"class": "cost", "objective": "maybe"}, "objective"), ({"alias": "usd"}, "class")],
+    ids=["direction", "alias", "objective", "no class"],
+)
+@pytest.mark.parametrize("section, entry", [("datasets", {"type": "local", "config": {"path": "x"}, "reward": "r"}), ("evaluations", {"language_models": ["m"], "datasets": ["qa"]})])
+def test_a_wrong_metric_is_told_from_the_others_by_its_place(section, entry, wrong, key):
+    from openarena.config import check_registry
+
+    report = check_registry(section, {"d": {**entry, "metrics": ["total_tokens", {"class": "avg_latency"}, wrong]}}, registries=_REGISTRIES)
+    assert [p.where for p in report.errors if ".metrics" in p.where] == [f"{section}.d.metrics[2].{key}"]
+
+
 def test_a_metrics_unit_is_a_short_text_and_its_range_two_numbers():
     from openarena.config import check_registry
 
     dataset = {"type": "local", "config": {"path": "x"}, "generator": {}, "reward": "r"}
     for section, entry in (("datasets", dataset), ("evaluations", {"language_models": ["m"], "datasets": ["qa"]})):
-        where = f"{section}.d.metrics"
+        where = f"{section}.d.metrics[2]"
 
         def report(**said):
             return check_registry(section, {"d": {**entry, "metrics": ["total_tokens", {"class": "avg_latency", "unit": "s"}, {"class": "cost", **said}]}}, registries=_REGISTRIES)
@@ -766,11 +779,11 @@ def test_a_metrics_unit_is_a_short_text_and_its_range_two_numbers():
             assert not [p for p in report(**said).errors if p.where.startswith(where)], said
         for value in (100, "0-100", [0], [0, 50, 100], [100, 0], [1, 1], [0, "100"], [False, True], [0, float("inf")], [0, float("nan")], {"min": 0}):
             wrong = report(range=value)
-            assert _message(wrong, f"{where}.range") == f"`range` of `cost` must be two numbers, the lowest then the highest, not {value!r}", value
+            assert _message(wrong, f"{where}.range") == f"`range` must be two numbers, the lowest then the highest, not {value!r}", value
             assert _fix(wrong, f"{where}.range") == "write `range:` as the lowest and the highest value the metric can take, e.g. `range: [0, 100]`"
-        for value in (100, True, ["turns"], "", "  ", "turns\nto win", "turns\u2028to win", "x" * 25, "x" * 10_000):
+        for value in (100, True, ["turns"], "", "  ", "turns\nto win", "turns\u2028to win", "turns\tto win", "turns\x1b[31m", "x" * 25, "x" * 10_000):
             wrong = report(unit=value)
-            assert _message(wrong, f"{where}.unit") == "`unit` of `cost` must be text on one line, 1 to 24 characters", value
+            assert _message(wrong, f"{where}.unit") == "`unit` must be printable text on one line, 1 to 24 characters", value
             assert _fix(wrong, f"{where}.unit") == "write what the value counts, e.g. `unit: turns`, or take `unit:` out"
 
 

@@ -24,7 +24,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationInfo, computed_field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, computed_field, field_validator, model_validator
 
 from openarena.config.errors import Invalid
 from openarena.config.model_types import MODEL_TYPES, Modality, ModelKind, clean_modalities
@@ -149,25 +149,26 @@ class MetricEntry(BaseModel):
 
     @field_validator("unit", mode="before")
     @classmethod
-    def _short_text(cls, value: Any, info: ValidationInfo) -> Any:
+    def _short_text(cls, value: Any) -> Any:
         if value is None:
             return None
         unit = value.strip() if isinstance(value, str) else ""
-        if len(unit.splitlines()) != 1 or len(unit) > UNIT_MAX_LENGTH:
+        # Not printable: a line break, a tab, a control character.
+        if not 1 <= len(unit) <= UNIT_MAX_LENGTH or not unit.isprintable():
             raise Invalid(
-                f"`unit` of `{info.data.get('class_name')}` must be text on one line, 1 to {UNIT_MAX_LENGTH} characters",
+                f"`unit` must be printable text on one line, 1 to {UNIT_MAX_LENGTH} characters",
                 "write what the value counts, e.g. `unit: turns`, or take `unit:` out",
             )
         return unit
 
     @field_validator("range", mode="before")
     @classmethod
-    def _lowest_then_highest(cls, value: Any, info: ValidationInfo) -> Any:
+    def _lowest_then_highest(cls, value: Any) -> Any:
         numbers = isinstance(value, list) and len(value) == 2 and all(type(v) in (int, float) for v in value)
         # A NaN fails the comparison, and neither end may be infinite: JSON has no number for them.
         if value is not None and not (numbers and -math.inf < value[0] < value[1] < math.inf):
             raise Invalid(
-                f"`range` of `{info.data.get('class_name')}` must be two numbers, the lowest then the highest, not {value!r}",
+                f"`range` must be two numbers, the lowest then the highest, not {value!r}",
                 "write `range:` as the lowest and the highest value the metric can take, e.g. `range: [0, 100]`",
             )
         return value
@@ -198,12 +199,13 @@ class MetricEntry(BaseModel):
 
 # The metrics that take a `k` (`pass_at_k`, or its class `PassAtK`), by name less its underscores.
 _SAMPLED_METRICS = ("passatk", "passhatk", "gapk")
+# Read as one list, so that an error says which metric it is in: `metrics[2].direction`.
+_METRIC_ENTRIES = TypeAdapter(list[MetricEntry])
 
 
 def _metrics(metrics: list[Any]) -> list[Any]:
     """Each metric readable as a `MetricEntry`, a `k` it takes usable; kept as written, so a string stays a string."""
-    for m in metrics:
-        entry = MetricEntry.model_validate(m)
+    for entry in _METRIC_ENTRIES.validate_python(metrics):
         k = entry.kwargs.get("k", 1)
         # The framework takes 0 or -1 and scores nonsense, and cuts 1.5 to 1.
         if entry.class_name.lower().replace("_", "") in _SAMPLED_METRICS and (type(k) is not int or k < 1):

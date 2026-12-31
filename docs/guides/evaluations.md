@@ -410,6 +410,9 @@ runs nothing again. A key counts unless it is known not to change a
 score: `description` and `tags` of an entry, a metric's `unit` and `range`, and
 a dataset's `batch_size`, do not, and editing them runs nothing again: a metric
 listed by its bare name, `- cost`, can become `{class: cost, unit: USD}`.
+On cells saved by 1.4.0 or earlier, some of these edits do run them again, such
+as adding a unit to two metrics at once when one is a bare name and the other a
+mapping. After upgrading, run the evaluation once with nothing changed, then edit.
 One exception: with a `pass_at_k`,
 `pass_hat_k` or `gap_k` metric, which gives one value per batch, changing
 `batch_size` changes the score, so use `--no-cache`. The evaluation's
