@@ -375,6 +375,7 @@ def test_whatever_a_span_holds_is_masked(tmp_path, monkeypatch, key):
     span.set_attribute(1, "a key that is no text")  # MLflow warns and goes on: so does this
     span.add_event(SpanEvent("bare", attributes=None))
     span.end()
+    mlflow.flush_trace_async_logging()  # else MLflow exports it seconds later, starting its threads in whichever test runs then
     assert key not in held
     assert "the tool said: ***" in held and '"answer": "4"' in held
     [event, *_] = span.events
