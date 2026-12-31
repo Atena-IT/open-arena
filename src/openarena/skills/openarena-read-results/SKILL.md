@@ -173,12 +173,15 @@ changed tests have not given a score, `error` saying why when they tried), `cut`
 embedding calls counted: the cell's `reward_cost` and `reward_embedding_cost`,
 no part of `cost`), `sandbox` (the sandbox's provider, seconds, CPUs,
 memory, rate version and `usd`). `usage_source` says where tokens and cost come
-from. `calls`: the agent's model calls, recorded on the way to the provider
-(`opencode` and `mini-swe-agent` on `openrouter/` or `openai/` models), with
+from. `calls`: the agent's model calls, all recorded (`terminus-2` on any model,
+in the trial's `calls.jsonl`; `opencode` and `mini-swe-agent` on `openrouter/`
+or `openai/` models, in its `agent/model-calls.jsonl`), with
 `reasoning_tokens` (part of `output_tokens`), a `models` split and
-`cost_source` (`charged` by the provider, `list` price, or `mixed`); the calls
-are in the trial's `agent/model-calls.jsonl`. `partial`: a call's usage is
-missing, or the agent counted more, each figure the larger of the two. `agent`:
+`cost_source` (`charged` by the provider, `list` price, or `mixed`).
+`agent_usage` is then the agent's own count, when it is not the same: Terminus 2
+leaves out a reply cut by `max_tokens`, which is paid. `partial`: a call's usage
+is missing, or the agent counted more tokens, or none at all. Each figure is then
+the larger of the two, and the trial and its cell cost at least that much. `agent`:
 the agent's own count; `cost_usd` is then its figure, else its tokens at the
 arena's price (SWE-agent, Hermes and the CLI adapters work it out themselves,
 without the cache rate). `cost_usd` `null` is unknown, not 0: a cell with one

@@ -135,7 +135,7 @@ def test_a_resumed_line_with_no_cost_is_unknown_never_0(tmp_path, model, line, u
     assert task.language_model.inference_cumulated_cost == pytest.approx(line.get("cost_usd") or 0.0)
 
 
-def test_a_cut_trial_with_nothing_on_disk_is_unknown_and_a_partly_priced_log_is_not_summed(tmp_path):
+def test_a_cut_trial_with_nothing_on_disk_is_unknown_and_an_unpriced_call_is_never_left_out(tmp_path):
     began = tmp_path / "t"
     began.mkdir()
     (began / "config.json").write_text("{}")
@@ -148,7 +148,8 @@ def test_a_cut_trial_with_nothing_on_disk_is_unknown_and_a_partly_priced_log_is_
         json.dumps({"prompt_tokens": 100, "completion_tokens": 10, "cost_usd": 0.001}) + "\n"
         + json.dumps({"prompt_tokens": 900, "completion_tokens": 90, "cost_usd": None}) + "\n"
     )
-    assert harbor_program.cut_usage(began, MODEL)["cost_usd"] == pytest.approx(1000e-6 + 200e-6)
+    # The call with no cost is its tokens at the arena's price, beside what the other one cost.
+    assert harbor_program.cut_usage(began, MODEL)["cost_usd"] == pytest.approx(0.001 + 900e-6 + 180e-6)
     assert harbor_program.cut_usage(began, "openai/unpriced")["cost_usd"] is None
 
     # The trajectory's steps, one priced and one not: the priced one's cost is not the trial's.

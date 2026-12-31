@@ -6,12 +6,16 @@ An agent installed in a sandbox calls its provider itself, and what it reports l
 second model and what was charged. `record` starts `openarena.recorder` in the trial's sandbox as the agent is about to
 run and hands the agent its address; `with_calls` reads its log back into the trial's line. Where it cannot run, the
 agent goes to its provider as before and the line keeps the agent's own figures.
+
+An agent that runs in the arena's process (Terminus 2) needs no recorder: `openarena.list_price` writes its calls down in
+the same shape (`CALLS`), and `with_calls` reads those too.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import math
 import shlex
 from pathlib import Path
 from typing import Any
@@ -30,6 +34,8 @@ SANDBOX_LOG = f"/logs/agent/{LOG}"
 # Left in the trial's folder, which no sandbox mounts, once its agent is pointed at the recorder. Without it the log is
 # whatever the sandbox wrote, and is not read.
 RECORDED = "model-calls.recorded"
+# The calls an agent made in the arena's process, in its trial's folder too (`openarena.list_price`).
+CALLS = "calls.jsonl"
 SCRIPT = "/tmp/openarena-recorder.py"
 STOP = "/tmp/openarena-recorder.stop"
 PORT = 18421
@@ -122,12 +128,14 @@ async def _stop(environment) -> None:
 
 
 def with_calls(usage: dict[str, Any], trial_dir: Path, model: str) -> dict[str, Any]:
-    """A trial's `usage` as its line says it: what the calls in the recorder's log used, else `usage`, the agent's own.
+    """A trial's `usage` as its line says it: what its recorded calls used, else `usage`, the agent's own.
 
-    `usage_source` says which: `calls`; `agent` when no call was recorded; `partial` when a call's usage is missing (cut,
-    or answered without it) or the agent counted more, and each figure is then the larger of the two. A call costs what
-    the provider charged, else its tokens at the arena's price for the model asked (`cost_source`: `charged`, `list`,
-    `mixed`); one with neither leaves the trial's cost unknown.
+    `usage_source` says which: `calls` when the record is whole; `agent` when no call was recorded; `partial` when it may
+    not be, and each figure is then the larger of the two: a call left with no answer, or answered without its usage; an
+    agent that counted more; and, for calls made in the arena's process, one that counted nothing to check them against,
+    since it may have made others elsewhere. A call costs what the provider charged, else its list price (`cost_source`:
+    `charged`, `list`, `mixed`); one with neither leaves the trial's cost unknown. `agent_usage` is the agent's own count
+    where it differs.
     """
     try:
         return _with_calls(usage, trial_dir, model)
@@ -139,20 +147,25 @@ def with_calls(usage: dict[str, Any], trial_dir: Path, model: str) -> dict[str, 
 def _with_calls(usage: dict[str, Any], trial_dir: Path, model: str) -> dict[str, Any]:
     from openarena.harbor_agents import token_cost
 
-    sent, answers = {}, {}
-    path = trial_dir / "agent" / LOG
-    ours = (trial_dir / RECORDED).is_file() and path.is_file()
-    for raw in path.read_text(errors="replace").splitlines() if ours else []:
+    sent, answers, old = {}, {}, False
+    sandboxed = (trial_dir / RECORDED).is_file()
+    path = trial_dir / "agent" / LOG if sandboxed else trial_dir / CALLS
+    for n, raw in enumerate(path.read_text(errors="replace").splitlines() if path.is_file() else []):
         try:
             line = json.loads(raw)
         except ValueError:
-            continue  # the last line, torn by a kill
-        (answers if "status" in line else sent)[line["id"]] = line
+            continue  # torn by a kill: an answer's call is then an open one, and a call's never left
+        if "cost_usd" in line:  # 1.5.0's: the reply alone, so a call that had none left no trace
+            old, sent[n] = True, {}
+            answers[n] = {"status": 200, "input": line["prompt_tokens"], "output": line["completion_tokens"], "list": line["cost_usd"]}
+        else:
+            (answers if "status" in line else sent)[line["id"]] = line
     if not sent:
         return {**usage, "usage_source": "agent"} if usage else usage
     tokens = ("input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens")
     models: dict[str, dict[str, Any]] = {}
-    sources, partial = set(), False
+    uncounted = not sandboxed and "input_tokens" not in usage
+    sources, partial = set(), old or uncounted or not answers.keys() <= sent.keys()
     for key, call in sent.items():
         answer = answers.get(key)
         if answer is None:
@@ -160,7 +173,9 @@ def _with_calls(usage: dict[str, Any], trial_dir: Path, model: str) -> dict[str,
             continue
         if answer["status"] >= 300:
             continue  # refused: nothing billed
-        name = f"{model.split('/', 1)[0]}/{call['model']}" if call.get("model") else model
+        name = call.get("model") or model
+        if sandboxed and call.get("model"):  # as the provider names it; the arena's own process says litellm's id
+            name = f"{model.split('/', 1)[0]}/{name}"
         counted = models.setdefault(name, {"calls": 0, **dict.fromkeys(tokens, 0), "cost_usd": 0.0})
         counted["calls"] += 1
         said = "input" in answer or "output" in answer
@@ -172,7 +187,7 @@ def _with_calls(usage: dict[str, Any], trial_dir: Path, model: str) -> dict[str,
             counted[field] += value
         cost, source = answer.get("cost"), "charged"
         if cost is None:
-            cost, source = token_cost(name, got["input_tokens"], got["output_tokens"], got["cached_tokens"]), "list"
+            cost, source = answer.get("list") or token_cost(name, got["input_tokens"], got["output_tokens"], got["cached_tokens"]), "list"
             if cost is None and token_cost(name, 1, 1) == 0:
                 cost = 0.0
         sources.add(source)
@@ -188,6 +203,8 @@ def _with_calls(usage: dict[str, Any], trial_dir: Path, model: str) -> dict[str,
             recorded[key] = max(recorded[key], usage.get(key) or 0)
         if recorded["cost_usd"] is not None and (usage.get("cost_usd") or 0) > recorded["cost_usd"]:
             recorded["cost_usd"], sources = usage["cost_usd"], set()  # the agent's figure: no source of the calls' to name
-    if recorded["cost_usd"] is not None and sources:
+    if recorded["cost_usd"] is not None and sources and not old:  # 1.5.0's did not say whose price it was
         recorded["cost_source"] = sources.pop() if len(sources) == 1 else "mixed"
+    if any(usage.get(k) is not None and not math.isclose(usage[k], recorded[k] or 0) for k in ("input_tokens", "output_tokens", "cost_usd")):
+        recorded["agent_usage"] = usage
     return {**recorded, "usage_source": "partial" if partial else "calls", "models": models}

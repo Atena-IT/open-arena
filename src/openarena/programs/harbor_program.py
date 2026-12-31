@@ -48,8 +48,9 @@ and a line in `harbor/trials.jsonl` (`TRIALS_LOG`) says which dataset, model
 and question it was, what came of it and why, and which version of the
 agent ran (`agent_version`): what the app's trial viewer reads. The task folder is removed once its trial is done.
 
-The line's tokens and cost are the agent's own count, or, for the agents `openarena.harbor_recorder` covers, what their
-model calls used, read on the way to the provider; `usage_source` says which.
+The line's tokens and cost are what the agent's model calls used, where they are recorded (`with_calls`: Terminus 2's as
+they return to the arena, those of the agents `openarena.harbor_recorder` covers on the way to the provider), else the
+agent's own count; `usage_source` says which.
 
 What a trial's sandbox cost is on its line too (`sandbox`, `trial_sandbox`): the seconds it lived times
 its size at its provider's rate (`openarena.lookups.sandbox_prices`), with each of those, so it can be
@@ -67,10 +68,9 @@ before a cell's first trial `HarborTask` reads what earlier attempts of the cell
 - an answered trial whose task's tests changed since (`UNSCORED`) is first scored by them, from what its agent did and
   left, and no agent runs (`_rescore`, ABC-433);
 - a trial cut short (a cancelled sweep, whose trial Harbor stopped and recorded, or a `started` line with no
-  end, the backend killed under it) is recorded as failed with what it spent, read from Harbor's
-  `result.json`, else from the calls an agent in the arena's process wrote down (`CALLS`), else from its
-  trajectory (`cut_usage`), and its row runs again. A killed trial's sandbox is priced up to the last write
-  in its folder (`killed_result`);
+  end, the backend killed under it) is recorded as failed with what it spent, read from its recorded calls, else
+  from Harbor's `result.json`, else from its trajectory (`cut_usage`), and its row runs again. A killed trial's
+  sandbox is priced up to the last write in its folder (`killed_result`);
 - every trial has its spend, model calls and their time added to this attempt's counters (`_book_line`): the cell's
   `cost`, `reward_cost`, `sandbox_cost` and latency count what earlier attempts did as well, since a resumed cell's
   metrics replace theirs.
@@ -131,7 +131,7 @@ from openarena.harbor import (
     sandbox_slot,
     trajectory_messages,
 )
-from openarena.harbor_recorder import with_calls
+from openarena.harbor_recorder import CALLS, with_calls
 from openarena.programs.utils import safe_name
 
 class HarborTrajectory(Trajectory, synalinks.DataModel):
@@ -162,8 +162,6 @@ MAX_QUESTION = 2000
 _NO_THINKING = {"pi": "off"}
 # How much of the end of an agent's own log is read for what went wrong: the log of a run with images is hundreds of MB.
 LOG_TAIL = 64 * 1024
-# Each model call an agent made in the arena's process (Terminus 2), one line a call, in its trial's folder (`CALLS_LOG`).
-CALLS = "calls.jsonl"
 # The `status` of an answered trial whose task's tests changed since they scored it: they score it again before it is read back.
 UNSCORED = "unscored"
 # What a trial stopped before its end says on its line.
@@ -808,7 +806,7 @@ async def run_trial(
         verifier=VerifierConfig(),
         source_trial=SourceTrialConfig(action="regrade", type="local", path=source) if source else None,
     )
-    # An agent that calls the model in this process writes each call's spend into the trial's folder as it goes.
+    # An agent that calls the model in this process has each call written into the trial's folder as it goes.
     logged = CALLS_LOG.set(trials / name / CALLS)
     try:
         # Never more trials on a provider than its cap (`sandbox_slot`): on the local Docker one at a time, by default.
@@ -917,7 +915,7 @@ def _costed(usage: dict[str, Any], model: str) -> dict[str, Any]:
 def trial_usage(result, model: str, trial_dir: Path) -> dict[str, Any]:
     """What a trial's line says it used: what its recorded model calls did (`with_calls`), else what its agent counted
     (`_usage`, `_costed`); empty when its agent never ran."""
-    if getattr(result, "agent_result", None) is None:
+    if getattr(result, "agent_result", None) is None and not (trial_dir / CALLS).is_file():  # a task of several steps has none
         return {}
     return with_calls(_costed(_usage(result), model), trial_dir, model)
 
@@ -933,14 +931,12 @@ def trial_result(trial_dir: Path):
 
 
 def cut_usage(trial_dir: Path, model: str) -> dict[str, Any]:
-    """What a trial stopped before its end spent, as `trial_usage` says it: Harbor's `result.json`, else the calls an agent
-    in the arena's process wrote down (`logged_usage`: every call, the one whose commands still ran included), else the
-    agent's trajectory so far (its `final_metrics`, else its steps' metrics summed); over any of these, its recorded model
-    calls (`with_calls`). Empty when its agent never ran; an
-    unknown cost when nothing is on disk (the backend was killed while the agent ran in a cloud sandbox, whose logs it
-    never downloaded)."""
+    """What a trial stopped before its end spent, as `trial_usage` says it: its recorded model calls (`with_calls`: every
+    call, the one whose commands still ran included), over Harbor's `result.json`, else the agent's trajectory so far (its
+    `final_metrics`, else its steps' metrics summed). Empty when its agent never ran; an unknown cost when nothing is on
+    disk (the backend was killed while the agent ran in a cloud sandbox, whose logs it never downloaded)."""
     result = trial_result(trial_dir)
-    usage = (_usage(result) if result is not None else {}) or logged_usage(trial_dir) or _trajectory_usage(trial_dir)
+    usage = (_usage(result) if result is not None else {}) or _trajectory_usage(trial_dir)
     never_ran = result.agent_result is None if result is not None else not (trial_dir / "config.json").is_file()
     return with_calls({} if never_ran and not usage else _costed(usage, model), trial_dir, model)
 
@@ -969,27 +965,6 @@ def _trajectory_usage(trial_dir: Path) -> dict[str, Any]:
         # A step with usage and no price: the others' sum is not the trial's cost.
         unpriced = not all(m.get("cost_usd") for m in metrics if any(m.get(f) for f in ("prompt_tokens", "completion_tokens", "cost_usd")))
     return {k: v for k, v in usage.items() if v is not None and not (unpriced and k == "cost_usd")}
-
-
-def logged_usage(trial_dir: Path) -> dict[str, Any]:
-    """What the model calls the trial's agent made in the arena's process spent, summed from its `CALLS`; empty without."""
-    try:
-        text = (trial_dir / CALLS).read_text()
-    except OSError:
-        return {}
-    calls = []
-    for raw in text.splitlines():
-        with contextlib.suppress(ValueError):  # the last line, torn by the kill
-            calls.append(json.loads(raw))
-    calls = [c for c in calls if isinstance(c, dict)]
-    if not calls:
-        return {}
-    costs = [c.get("cost_usd") for c in calls]
-    return {
-        "input_tokens": sum(int(c.get("prompt_tokens") or 0) for c in calls),
-        "output_tokens": sum(int(c.get("completion_tokens") or 0) for c in calls),
-        **({"cost_usd": sum(costs)} if all(costs) else {}),  # a call with no price: the others' sum is not the cost
-    }
 
 
 def killed_result(trial_dir: Path):
@@ -1233,8 +1208,8 @@ class HarborTask(Module):
             cost = None if ran and token_cost(self.model, 1, 1) != 0 else 0.0
         _add(
             self.language_model, prompt_tokens=line.get("input_tokens") or 0, completion_tokens=line.get("output_tokens") or 0,
-            cached_tokens=line.get("cached_tokens") or 0, cost=cost, calls=line.get("calls") or 0,
-            elapsed_s=line.get("agent_seconds") or 0.0,
+            cached_tokens=line.get("cached_tokens") or 0, cost=cost, elapsed_s=line.get("agent_seconds") or 0.0,
+            calls=line.get("calls") or 0 if "agent_seconds" in line else 0,  # with no time they would lower the latency
         )
         self.sandbox_cost += (line.get("sandbox") or {}).get("usd") or 0.0
         self._book_line_rewards(line)

@@ -13,9 +13,10 @@ it twice.
 Installed on import; `evaluate` imports it, so a process prices this way from its first run on (a platform's
 calls before that, a model check, keep litellm's cost).
 
-The same wrap writes each reply's tokens and cost down as it returns, while `CALLS_LOG` names a file: a Harbor trial
-names its own folder's while it runs, so an agent that calls the model in the arena's process (Terminus 2) leaves what
-each call spent behind it, even when the backend is killed under it (ABC-258).
+The same wrap writes each call down while `CALLS_LOG` names a file, in the shape of `openarena.recorder`: a line before it
+goes, another with what it used once it is answered. A Harbor trial names its own folder's while it runs, so an agent that
+calls the model in the arena's process (Terminus 2) leaves what every call spent, those it does not count and those of a
+trial the backend is killed under included (ABC-258). `openarena.harbor_recorder.with_calls` reads it.
 
 shortcut: list price on prompt and completion tokens only (no cache discount), as synalinks prices a stream; pass
 the usage to `litellm.completion_cost` if cached prompts matter here.
@@ -23,15 +24,20 @@ the usage to `litellm.completion_cost` if cached prompts matter here.
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import functools
+import itertools
 import json
 from pathlib import Path
 
 import litellm
 
-# Where each reply's usage is appended, one JSON line a call; each asyncio task sees its own trial's.
+from openarena.recorder import read_usage
+
+# Where each call is written, two JSON lines a call; each asyncio task sees its own trial's.
 CALLS_LOG: contextvars.ContextVar[Path | None] = contextvars.ContextVar("openarena_calls_log", default=None)
+_IDS = itertools.count()
 
 
 def list_priced(response, model: str | None):
@@ -55,38 +61,55 @@ def list_priced(response, model: str | None):
     return response
 
 
-def log_call(response) -> None:
-    """Append `response`'s tokens and cost to `CALLS_LOG`, when it names a file."""
-    if (path := CALLS_LOG.get()) is None:
-        return
-    usage = (response.get("usage") if hasattr(response, "get") else None) or {}
-    hidden = getattr(response, "_hidden_params", None) or {}
-    line = {
-        "prompt_tokens": usage.get("prompt_tokens") or 0,
-        "completion_tokens": usage.get("completion_tokens") or 0,
-        "cost_usd": hidden.get("response_cost"),
-    }
-    try:
-        with path.open("a") as f:
+def _write(line: dict) -> None:
+    """Append `line` to `CALLS_LOG`, when it names a file. One that cannot be written costs the figures, never the call."""
+    if (path := CALLS_LOG.get()) is not None:
+        with contextlib.suppress(OSError), path.open("a") as f:
             f.write(json.dumps(line) + "\n")
-    except OSError:  # a lost line costs that call's spend on a killed trial, never the call
-        pass
+
+
+def _answered(response) -> dict:
+    """What `response` used, as `openarena.recorder` writes it: `cost` is the provider's charge; without one, or at $0,
+    `list` is the price `list_priced` left on it. Empty when it says no tokens."""
+    try:
+        usage = read_usage(response.model_dump_json().encode())[1]
+    except Exception:  # noqa: BLE001 - reading a reply never costs the agent its reply
+        return {}
+    if not (usage.get("input") or usage.get("output")):
+        return {}
+    if not usage.get("cost"):
+        usage.pop("cost", None)
+        usage["list"] = (getattr(response, "_hidden_params", None) or {}).get("response_cost")
+    return usage
 
 
 def priced(acompletion):
-    """`acompletion` whose replies `list_priced` prices and `log_call` writes down; a stream's are left to synalinks.
+    """`acompletion` whose replies `list_priced` prices, and whose calls are written to `CALLS_LOG`; a stream is left to
+    synalinks.
 
-    shortcut: a stream is not written down; no Harbor agent that runs in the arena's process streams today.
+    shortcut: a stream's usage is not written down, so its trial is `partial`; no Harbor agent that runs in the arena's
+    process streams today.
     """
     if getattr(acompletion, "list_priced", False):
         return acompletion
 
     @functools.wraps(acompletion)
     async def call(*args, **kwargs):
-        response = await acompletion(*args, **kwargs)
+        call_id = str(next(_IDS))
+        _write({"id": call_id, "model": kwargs.get("model")})  # before it goes: with no second line it may still be billed
+        try:
+            response = await acompletion(*args, **kwargs)
+        except Exception as e:
+            # The provider's refusal, which bills nothing. litellm gives a status to a call with no answer too.
+            status = getattr(e, "status_code", None)
+            if isinstance(status, int) and not isinstance(e, (litellm.Timeout, litellm.APIConnectionError)):
+                _write({"id": call_id, "status": status})
+            raise
         if kwargs.get("stream"):
             return response
-        log_call(list_priced(response, kwargs.get("model")))
+        list_priced(response, kwargs.get("model"))
+        if CALLS_LOG.get() is not None:
+            _write({"id": call_id, "status": 200, **_answered(response)})
         return response
 
     call.list_priced = True
