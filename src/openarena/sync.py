@@ -263,6 +263,7 @@ class Plan:
     refused: dict[str, str] = field(
         default_factory=dict
     )  # name -> why it cannot be sent
+    stays: dict[str, str] = field(default_factory=dict)  # name -> why it is left in the file, and the rest still goes
     notes: dict[str, str] = field(default_factory=dict)  # name -> what a change does beyond its fields
 
     @property
@@ -300,7 +301,7 @@ def plan(
             continue
         if section == "evaluations" and mine.get("agent_servers"):
             # Sent without them, it would run the models alone there, and say nothing.
-            out.refused[name] = "it names `agent_servers`, which the platform does not run yet: it stays in the configs folder"
+            out.stays[name] = "it names `agent_servers`, which the platform does not run yet: it stays in the configs folder"
             continue
         if name not in there:
             out.add[name] = mine

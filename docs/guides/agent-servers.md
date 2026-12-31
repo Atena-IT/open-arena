@@ -235,9 +235,9 @@ A board that picks datasets by `dataset_tags` sees the datasets of
 ## Not yet
 
 - The platform does not run these. `openarena push` leaves such an evaluation
-  in the folder and says why, `agent_servers.yaml` is neither pushed nor
-  pulled, and `pull --force` replaces `evaluations.yaml` without it, as for any
-  entry the platform does not hold.
+  in the folder, says why, and sends the rest. `agent_servers.yaml` is neither
+  pushed nor pulled, and `pull --force` replaces `evaluations.yaml` without the
+  evaluation, as for any entry the platform does not hold.
 - One question and one answer per row: no conversation of several turns, and no
   reply to an interrupt.
 - The row is sent as `messages`: its own chat messages, or one user message. An

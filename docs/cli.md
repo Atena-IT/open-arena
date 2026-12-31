@@ -740,6 +740,8 @@ changes: per registry, how many entries it would add, change, and leave alone, t
 line per addition (`+`), change (`~`, with the fields it sends) and deletion (`-`). It also sends the folders those
 entries run on: [the Harbor tasks and the environments' build files](#task-folders-and-environment-files).
 
+- **An evaluation that names `agent_servers` stays in the folder**, on a line of its own (`·`), since the platform does
+  not run them yet; the rest is sent.
 - **Nothing is deleted** unless `--prune`, which adds the entries the platform has and the files do not to the plan as
   deletions, listed. Without it they stay, and the plan says how many.
 - **`--dry-run`** prints the plan and stops. **`--yes`** applies it without asking; without it, it asks, a no (or no

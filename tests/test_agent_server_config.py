@@ -155,7 +155,7 @@ def test_push_keeps_an_evaluation_with_agent_servers_in_the_folder():
     saved = _found()["evaluations"]
     plan = sync.plan("evaluations", {**saved, "plain": {"datasets": ["questions"], "language_models": ["mini"], "agent_servers": []}}, {})
     assert list(plan.add) == ["plain"] and "agent_servers" not in plan.add["plain"]
-    assert "agent_servers" in plan.refused["e"]
+    assert "agent_servers" in plan.stays["e"]
 
 
 def test_the_cli_lists_agent_servers_from_the_folder_only(tmp_path):
