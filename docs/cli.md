@@ -349,7 +349,8 @@ What it does, in order:
    `<model> failed: <why>` for any cell that failed.
 6. Writes `<state-dir>/NAME/result.json`, prints a table per dataset (a row
    per model, a column per metric, `—` where a cell has no value), and writes
-   `--json FILE` if asked.
+   `--json FILE` if asked. Under the tables, a line names each Harbor cell whose
+   cost is [at least the one shown](guides/harbor-tasks.md#recorded-model-calls).
 7. If any cell ended `FAILED` or `INVALID`, prints
    `N cell(s) failed: <model> × <dataset>, ...` and exits 1.
 

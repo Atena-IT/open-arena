@@ -263,6 +263,7 @@ def test_a_trials_line_is_the_sum_of_its_calls_by_model(tmp_path):
             MODEL: {"calls": 1, "input_tokens": 1000, "cached_tokens": 100, "output_tokens": 300, "reasoning_tokens": 200, "cost_usd": 0.25},
             "openrouter/acme/small": {"calls": 1, "input_tokens": 50, "cached_tokens": 0, "output_tokens": 10, "reasoning_tokens": 0, "cost_usd": pytest.approx(70e-7)},
         },
+        "agent_usage": AGENT,
     }
 
 

@@ -246,7 +246,7 @@ evaluations:
 
 | name | unit | what it counts |
 |---|---|---|
-| `cost` | USD | the cell's total spend on the model under test, priced by litellm |
+| `cost` | USD | the cell's total spend on the model under test, priced by litellm. For a Harbor cell with a `partial` trial, [at least that much](#harbor-cells) |
 | `input_tokens`, `output_tokens`, `total_tokens` | tokens | the cell's totals |
 | `avg_input_tokens_per_call`, `avg_output_tokens_per_call`, `avg_total_tokens_per_call` | tokens | per model call |
 | `avg_reasoning_tokens_per_call`, `avg_cached_tokens_per_call` | tokens | per model call |
@@ -275,11 +275,14 @@ evaluations:
 
 ### Harbor cells
 
-The agent calls the model itself, inside the sandbox, so a Harbor cell's usage
-is what the agent reported per trial: its tokens and its cost. A cost it does
-not report is its tokens at the arena's price; when that cannot be told either,
-the cell has no `cost` rather than a part of it
-([Cost and time](harbor-tasks.md#cost-and-time)). `avg_latency` is
+The agent calls the model itself, so a Harbor cell's usage is its trials': what
+their [recorded model calls](harbor-tasks.md#recorded-model-calls) used, else
+the tokens and the cost the agent reported. A cost nobody said is the tokens at
+their list price; when that cannot be told either, the cell has no `cost` rather
+than a part of it ([Cost and time](harbor-tasks.md#cost-and-time)). A trial with
+`usage_source: partial` may miss a call that was paid: its cell cost at least
+what `cost` says, and the run names that cell under its table. `result.json`
+does not say it. `avg_latency` is
 the agent's run time divided by its model calls, so the commands it ran
 between calls are included. That is the wait a task costs, not the model's
 speed.
@@ -382,7 +385,8 @@ Each row's trial writes one line to `harbor/trials.jsonl`:
 | `rewards` | what the verifier, or the task's `rewards.yaml`, scored |
 | `error` | why it failed, or why an answered trial stopped short |
 | `seconds`, `input_tokens`, `output_tokens`, `cost_usd` | that row's time and usage |
-| `usage_source` | `calls`, `agent` or `partial`: whether the usage was read from the agent's [recorded model calls](harbor-tasks.md#recorded-model-calls) or is its own count |
+| `usage_source` | `calls`, `agent` or `partial`: whether the usage was read from the agent's [recorded model calls](harbor-tasks.md#recorded-model-calls), is its own count, or may miss a call |
+| `agent_usage` | the agent's own count, when its recorded calls say another: Terminus 2 leaves out a reply cut by `max_tokens`, which is paid |
 | `sandbox` | what the trial's sandbox cost: `provider`, `seconds` (from the environment's setup to the trial's end), `cpus`, `memory_gib`, and `disk_gib` and `gpus`/`gpu_type` where the provider prices them (the run's override, else the task's, else the provider's default), `rates` (the provider and the day its rates were read, `openarena/lookups/sandbox_prices.py`) and `usd`; `usd` null with `unpriced` and `why` when the rates cannot price it (a provider with no row, a GPU type with no rate, an unknown size) |
 
 ```shell

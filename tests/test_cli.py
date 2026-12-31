@@ -514,3 +514,15 @@ def test_a_latency_an_earlier_run_saved_as_zero_is_shown_as_not_measured(capsys)
     rows = [{"model": "a", "dataset": "d", "metric": m, "value": v, "status": "COMPLETED"} for m, v in (("reward", 1.0), ("avg_time_to_first_token", 0.0))]
     _results({"meta": {"models": ["a"], "datasets": ["d"], "metrics": ["reward", "avg_time_to_first_token"]}, "rows": rows})
     assert "—" in capsys.readouterr().out
+
+
+def test_a_run_says_which_cost_may_miss_a_model_call(tmp_path, capsys):
+    from openarena.cli.main import _finish
+
+    lines = [("a", "m", "started", None), ("a", "m", "answered", "partial"), ("b", "m", "answered", "calls"), ("c", "whole", "answered", "calls"), ("d", "gone", "failed", "partial")]
+    log = tmp_path / "trials.jsonl"
+    log.write_text("".join(json.dumps({"trial": t, "dataset": "d", "model": m, "status": s, "usage_source": u}) + "\n" for t, m, s, u in lines) + '{"torn')
+    rows = [{"model": m, "dataset": "d", "metric": "cost", "value": 0.5, "status": "COMPLETED"} for m in ("m", "whole")]
+    _finish({"meta": {"models": ["m", "whole"], "datasets": ["d"], "metrics": ["cost"]}, "rows": rows}, None, trials=log)
+    said = [x for x in capsys.readouterr().out.splitlines() if "at least" in x]
+    assert said == ["m × d cost: at least the one shown, 1 trial(s) with a model call that may be missing"]
