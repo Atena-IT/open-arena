@@ -390,8 +390,17 @@ wrote, so a score out of 100 stays 64 and a count of turns stays 37. The cell
 is the mean over the trials that wrote a number for the key. A trial that wrote
 none is left out, and a cell where no trial wrote one has no value (with
 `objective: true`, such a trial counts as 0). A count where less is better
-needs `direction: min`, as in
-`{class: harbor_verifier, alias: turns_to_win, key: turns_to_win, direction: min}`.
+needs `direction: min`. Say what the number is with `unit` or `range`, so that
+nobody reads 64 out of 100 as 64 turns:
+
+```yaml
+datasets:
+  my-tasks:
+    # ...
+    metrics:
+      - {class: harbor_verifier, alias: game_score, key: score, range: [0, 100]}
+      - {class: harbor_verifier, alias: turns_to_win, key: turns_to_win, direction: min, unit: turns}
+```
 
 !!! tip "On a platform"
     `openarena push` sends the task folders with the dataset, and gives a task

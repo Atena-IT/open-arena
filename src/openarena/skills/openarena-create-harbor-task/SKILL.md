@@ -109,6 +109,8 @@ sit beside it (`tests/check.py`) and `test.sh` run it.
 Those rules are the reward's. Under the dataset's `metrics:`, the same type
 keeps the number as written (64 out of 100, 37 turns), averaged over the
 trials that wrote one; a count where less is better needs `direction: min`.
+Say what the number is: `range: [0, 100]` for a score out of 100, `unit: turns`
+for a count.
 
 ### Scoring with the arena's rewards (optional)
 

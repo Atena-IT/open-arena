@@ -86,6 +86,22 @@ def test_a_metric_keeps_what_the_verifier_wrote(monkeypatch, tmp_path):
     assert (rows["never"]["value"], rows["never"]["status"]) == (None, "COMPLETED")
 
 
+def test_a_metric_says_its_unit_and_its_range(monkeypatch, tmp_path):
+    written = {"t0": {"reward": 0.64, "score": 64, "turns_to_win": 37, "deception": 0.2}}
+    rows = _sweep(monkeypatch, tmp_path, written, [
+        {"alias": "game_score", "key": "score", "range": [0, 100]},
+        {"alias": "turns_to_win", "key": "turns_to_win", "direction": "min", "unit": "turns"},
+        {"alias": "deception", "key": "deception"},
+    ])
+    assert {metric: row["value"] for metric, row in rows.items()} == pytest.approx({"reward": 0.64, "game_score": 64, "turns_to_win": 37, "deception": 0.2})
+    assert {metric: {k: row[k] for k in ("unit", "range") if k in row} for metric, row in rows.items()} == {
+        "reward": {},
+        "game_score": {"range": [0, 100]},
+        "turns_to_win": {"unit": "turns"},
+        "deception": {},  # declares nothing: its row is as before
+    }
+
+
 def test_an_objective_counts_a_trial_without_its_key_as_zero(monkeypatch, tmp_path):
     written = {"t0": {"reward": 1, "turns_to_win": 37}, "t1": {"reward": 1}}
     rows = _sweep(monkeypatch, tmp_path, written, [{"alias": "turns", "key": "turns_to_win", "objective": True}])

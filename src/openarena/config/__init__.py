@@ -390,6 +390,7 @@ class Config(BaseModel):
                 "alias": entry.alias,
                 "direction": entry.direction,
                 "objective": entry.objective,
+                **entry.scale,
                 **self._resolve(entry.kwargs, where),
             }
         )
