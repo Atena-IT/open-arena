@@ -441,6 +441,13 @@ datasets:
       - {class: harbor_verifier, alias: turns_to_win, key: turns_to_win, direction: min, unit: turns}
 ```
 
+!!! tip "On a platform"
+    `openarena push` sends the task folders with the dataset, and gives a task
+    another name when the platform has a different one under the same name.
+    Scripts and Dockerfiles go with Unix line endings, any other file as it
+    is; a change of a file's mode alone (`chmod +x`) is not seen
+    ([how](../cli.md#task-folders-and-environment-files)).
+
 !!! warning "Not for task folders"
     `harbor.environment` is refused: each task brings its own sandbox.
     `harbor.instructions` and `harbor.answer_file` belong to a dataset over an
@@ -776,8 +783,8 @@ and the verifier.
   model, cached tokens and no cache rate, or no tokens counted; a recorded call
   with neither a charge nor a price), the trial's
   `cost_usd` is `null` and the cell has no `cost` or `avg_cost_per_call`, never
-  the sum of the other trials. A `cost` with `objective: true` is that sum: an
-  objective cannot be empty. In a ranking, a cell with no `cost` cannot break a
+  the sum of the other trials. With `objective: true`, the model is left out of the
+  Pareto frontier. In a ranking, a cell with no `cost` cannot break a
   cost budget, and `cost` carries no weight while one cell lacks it. A finished
   cell keeps the figures it was run with
   (`--no-cache` runs it again). A resumed or rescored cell does not price an

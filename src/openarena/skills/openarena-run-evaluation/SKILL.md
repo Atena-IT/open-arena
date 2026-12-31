@@ -71,7 +71,10 @@ Each cell is named `<dataset>.<agent server>` (a leaderboard lists that name).
 `generator.instructions` is sent before the question (chat rows with a system
 prompt of their own go without it, as for a model alone); `prompt_template`,
 `prompt_variables`, `examples` and every other kind block are refused; model
-`params` are not sent. The platform does not run these, so `openarena push`
+`params` are not sent. A row that only another model answered fails, naming both:
+when it is the same model under a gateway's name, set `model` to the name the
+replies give and map the gateway's under `models:`. `timeout_sec` is 14400 at
+most. The platform does not run these, so `openarena push`
 leaves such an evaluation in the folder. Guide:
 https://atena-it.github.io/open-arena/guides/agent-servers/.
 
@@ -84,7 +87,7 @@ does not error: throttled calls exhaust their retries, the rows score 0, and
 you see `All retries failed for ...` warnings and a too-low reward.
 
 **`metrics`**: a bare name or `{class, alias, direction, objective, unit, range, ...}`.
-`unit` (text, `turns`) and `range` (`[0, 100]`, lowest then highest) say what
+`unit` (24 characters at most, `turns`) and `range` (`[0, 100]`, lowest then highest) say what
 the number is, in its rows of `result.json`; they convert and cut nothing.
 `direction` is optional: unset, it is `min` for a cost, tokens or latency
 measurement (`cost`, `reward_cost`, `embedding_cost`,
@@ -187,9 +190,9 @@ tasks' `tests/` alone changed, when their `task.toml` has
 `--no-cache` wipes the saved cells of **every** dataset of the evaluation, so
 everything runs, and is paid for, again. To redo part of a sweep, write a
 smaller evaluation. Changing only `batch_size`, `description`, `tags` or a
-metric's `unit` or `range` runs nothing again, and needs no `--no-cache` (a
-metric listed by its bare name does run again once written as a mapping). Two
-evaluations never share saved state.
+metric's `unit` or `range` runs nothing again, and needs no `--no-cache`
+(`- cost` can become `{class: cost, unit: USD}`). Two evaluations never share
+saved state.
 
 ## Cost and time
 

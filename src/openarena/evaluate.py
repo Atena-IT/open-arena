@@ -132,6 +132,17 @@ def _scalars(metrics: dict, where: str) -> dict[str, float]:
     return out
 
 
+class _ProgressBar(synalinks.callbacks.ProgbarLogger):
+    """The framework's progress bar, which divides each metric: one with no value (an unknown cost) is `nan`. Left out, it
+    would keep the last value it had."""
+
+    def on_test_batch_end(self, batch, logs=None):
+        super().on_test_batch_end(batch, {k: float("nan") if v is None else v for k, v in (logs or {}).items()})
+
+    def on_test_end(self, logs=None):
+        super().on_test_end({k: float("nan") if v is None else v for k, v in (logs or {}).items()})
+
+
 class _ProgressCallback(synalinks.callbacks.Callback):
     """Forward `program.evaluate` batch events to `on_event` for one cell; not `per_batch`, only its end (a Harbor
     cell is one batch, and tells each row as it ends: `_trial_events`)."""
@@ -524,8 +535,8 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
         elif key == "sandbox_cost":
             # The engine's own metric, which synalinks does not know: what a Harbor cell's sandboxes cost, named as aliased.
             instance = SandboxCost(**{**entry.kwargs, "name": entry.alias or entry.kwargs.get("name") or key})
-        elif key in COST_METRICS and not entry.objective:
-            # No value once a Harbor trial's cost is unknown. An objective is added up with the others and cannot be empty.
+        elif key in COST_METRICS:
+            # No value once a Harbor trial's cost, or an agent server run's, is unknown.
             instance = COST_METRICS[key](**{**entry.kwargs, "name": entry.alias or entry.kwargs.get("name") or key})
         elif entry.kwargs:
             # A model with params (`{model, ...params}`) is built here; the framework would read it as a saved config.
@@ -567,14 +578,14 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
     return out
 
 
-def _latency_names(*entry_lists) -> set[str]:
-    """The names a dataset's latency metrics report under, aliases included; a name's first entry wins, as in `_first_by_alias`."""
+def _names_of(kinds, *entry_lists) -> set[str]:
+    """The names a dataset's metrics of `kinds` (`LATENCY`, `COST_METRICS`) report under, aliases included; a name's first entry wins, as in `_first_by_alias`."""
     named: dict[str, str] = {}
     for entries in entry_lists:
         for entry in entries:
             key = to_snake_case(entry.class_name)
             named.setdefault(entry.alias or entry.kwargs.get("name") or key, key)
-    return {name for name, key in named.items() if key in LATENCY}
+    return {name for name, key in named.items() if key in kinds}
 
 
 async def _release(resources) -> None:
@@ -1032,12 +1043,26 @@ _RESCORED = {
 }
 
 
-def _scored_metrics(metrics):
-    """A `metrics:` list, as written, less what no score depends on (`_NOT_SCORED_BY_METRIC`)."""
-    return [{k: v for k, v in m.items() if k not in _NOT_SCORED_BY_METRIC} if isinstance(m, dict) else m for m in metrics] if metrics else metrics
+def _scored_metrics(metrics, bare=None):
+    """A `metrics:` list less what no score depends on (`_NOT_SCORED_BY_METRIC`); a `{class: X}` with nothing else left is read as the `X` it means,
+    or only where `bare(metric)` says so."""
+
+    def one(metric):
+        if not isinstance(metric, dict):
+            return metric
+        scored = {k: v for k, v in metric.items() if k not in _NOT_SCORED_BY_METRIC}
+        return scored["class"] if scored.keys() == {"class"} and (bare is None or bare(metric)) else scored
+
+    return [one(m) for m in metrics] if metrics else metrics
 
 
-def _scoring(entry, *, dataset: bool = False):
+# How 1.4.0 may have hashed the metrics: `{class: X}` as written, not as `X`; the same, but `X` where a unit or a range was added since.
+# shortcut: other respellings of such a list run its cells again, though no score changes (`[X, {class: Y}]` with a unit added to both, `{class: X}`
+# written as `X`); a run before the edit stores today's hash, which has one spelling. Try each spelling if that is not enough.
+_BARE_IN_1_4 = (lambda metric: False, lambda metric: len(metric) > 1)
+
+
+def _scoring(entry, *, dataset: bool = False, bare=None):
     """A registry entry less what no score depends on (`_NOT_SCORED`); `dataset`: a dataset's, with its `config` less `_NOT_SCORED_BY_DATASET` and its `_scored_metrics`."""
     if not isinstance(entry, dict):
         return entry
@@ -1045,7 +1070,7 @@ def _scoring(entry, *, dataset: bool = False):
     if dataset and isinstance(entry.get("config"), dict):
         entry["config"] = {k: v for k, v in entry["config"].items() if k not in _NOT_SCORED_BY_DATASET}
     if dataset and "metrics" in entry:
-        entry["metrics"] = _scored_metrics(entry["metrics"])
+        entry["metrics"] = _scored_metrics(entry["metrics"], bare)
     return entry
 
 
@@ -1124,7 +1149,7 @@ def _written(config_path: str) -> dict:
 
 
 def _fingerprints(
-    raw: dict, ds_name: str, model_ids: list[str], files: dict | None = None, agent_server: str | None = None
+    raw: dict, ds_name: str, model_ids: list[str], files: dict | None = None, agent_server: str | None = None, bare=None
 ) -> dict[str, dict]:
     """Per model of the axis, a hash of each part its cell on `ds_name` is scored from: its `model`, the `dataset`, the `reward`,
     and `files`, the content of the local files the dataset reads, when it reads any (`Dataset.files_parts`: task folders
@@ -1134,7 +1159,7 @@ def _fingerprints(
 
     The model's entry, the dataset's entry with the metrics every dataset gets, the reward's entry with the default models it falls back to,
     each with the registry entries they name, all less what no score depends on (`_NOT_SCORED`). An evaluation's default model is
-    in the reward's hash only when the reward, or a metric, takes a model it does not name.
+    in the reward's hash only when the reward, or a metric, takes a model it does not name. `bare` is `_scored_metrics`'.
     """
     evaluation = raw.get("evaluation") or {}
     dataset = (raw.get("datasets") or {}).get(ds_name)
@@ -1143,7 +1168,7 @@ def _fingerprints(
     used = set()
     for name, kwargs in [*([(reward.get("type"), reward.get("config") or {})] if isinstance(reward, dict) else []), *map(_metric_spec, metrics)]:
         used |= _defaults_used(name, kwargs if isinstance(kwargs, dict) else {})
-    dataset_part = [_scoring(dataset, dataset=True), _scored_metrics(evaluation.get("metrics"))]
+    dataset_part = [_scoring(dataset, dataset=True, bare=bare), _scored_metrics(evaluation.get("metrics"), bare)]
     # A judge under `metrics:` is told its scale as a reward is (`_instantiate_metrics` builds it through `get`).
     metric_changes = [part for name, kwargs in map(_metric_spec, metrics) if isinstance(name, str)
                      for part in (*_scale_part({"type": to_snake_case(name), "config": kwargs}), *_rescored_part(name))]
@@ -1211,7 +1236,8 @@ def _rescoring(stored: dict, now: dict, parts: list[str], tasks: Path | None) ->
 
 
 def _follow_config(
-    tuner, fingerprints: dict[str, dict], state_dir: Path, ds_name: str, tasks: Path | None = None
+    tuner, fingerprints: dict[str, dict], state_dir: Path, ds_name: str, tasks: Path | None = None,
+    same_dataset: set[str] = frozenset(),
 ) -> tuple[dict[str, list[str]], set[str], dict[str, str], set[str]]:
     """Make a dataset's cached cells follow their config: a cell whose stored hash differs is taken back to run again.
 
@@ -1219,6 +1245,7 @@ def _follow_config(
     its task folders (in `tasks`) when `task` is too: it keeps its Harbor trials, so running it again reads them back and
     scores them, and no agent runs (ABC-433). The trials of a task whose tests changed are marked for them (`_unscore_harbor_trials`).
     So is a finished cell that still has trials so marked: its new tests gave them no score (a sandbox that would not start).
+    `same_dataset`: the other hashes of today's `dataset` part, as 1.4.0 stored it (`_BARE_IN_1_4`); a cell with one is kept, and takes today's.
 
     Returns `({model: parts that changed}, the models that keep their trials, {model: what else to say of why}, the models
     whose cell was scored by tests nobody recorded)`. A cell with no stored hash (state from before this existed, or a file of
@@ -1234,7 +1261,8 @@ def _follow_config(
     if not isinstance(stored, dict):
         stored = {}
     # A part the stored cell has none of is taken as it is today, as a cell with no hash at all is.
-    changed = {m: [k for k, v in found.items() if stored[m].get(k, v) != v] for m, found in fingerprints.items() if isinstance(stored.get(m), dict)}
+    was = lambda m, k, v: v if k == "dataset" and stored[m].get(k) in same_dataset else stored[m].get(k, v)  # noqa: E731
+    changed = {m: [k for k, v in found.items() if was(m, k, v) != v] for m, found in fingerprints.items() if isinstance(stored.get(m), dict)}
     # A telling part alone is no change: only the way it is computed differs.
     changed = {m: parts for m, parts in changed.items() if set(parts) - {*_TELLING}}
     found = {m: _rescoring(stored[m], fingerprints[m], parts, tasks) for m, parts in changed.items()}
@@ -1612,12 +1640,14 @@ async def run_sweep(
 
             objectives = [synalinks.tuners.Objective("reward", direction=reward_direction)]
             objective_axes = [("reward", reward_direction)]
+            costs = _names_of(COST_METRICS, cfg.dataset_metrics(ds_name), cfg.metrics)
             for alias, _, direction, is_obj, _ in ds_metrics:
                 if is_obj:
-                    objectives.append(
-                        synalinks.tuners.Objective(alias, direction=direction)
-                    )
                     objective_axes.append((alias, direction))
+                    # The tuner adds its objectives up, and an unknown cost is no number. A grid runs every model whatever
+                    # they say, so a cost is only an axis of the frontier, which leaves out a model without one.
+                    if alias not in costs:
+                        objectives.append(synalinks.tuners.Objective(alias, direction=direction))
 
             tuner = synalinks.tuners.GridSearch(
                 hypermodel,
@@ -1644,7 +1674,8 @@ async def run_sweep(
                     hashed[ds_name] = {}  # `_follow_config` keeps what each cell was stored with
                     warnings.warn(f"{ds_name}: {e}, so a change to its files is not noticed by this run")
             fingerprints = _fingerprints(written, ds_name, model_ids, hashed[ds_name], server)
-            changed, kept, notes, unrecorded = _follow_config(tuner, fingerprints, Path(state_dir), name, getattr(ds, "path", None))
+            same = {_fingerprints(written, ds_name, model_ids[:1], bare=bare)[model_ids[0]]["dataset"] for bare in _BARE_IN_1_4}
+            changed, kept, notes, unrecorded = _follow_config(tuner, fingerprints, Path(state_dir), name, getattr(ds, "path", None), same)
             for model, parts in changed.items():
                 since = f"its {' and '.join(parts)} changed since it last ran"
                 if model in kept:
@@ -1813,7 +1844,7 @@ async def run_sweep(
                 }
             )
 
-            results.latency[name] = _latency_names(cfg.dataset_metrics(ds_name), cfg.metrics)
+            results.latency[name] = _names_of(LATENCY, cfg.dataset_metrics(ds_name), cfg.metrics)
             results.scales[name] = {alias: scale for alias, *_, scale in ds_metrics}
             prepared.append(
                 {
@@ -1871,6 +1902,8 @@ async def run_sweep(
             total = _num_batches(rows if harbor else view)
             # The trace destinations' hook, on the program and its judges: idle outside `use_tracing`.
             callbacks = [OtelCallback(), _ProgressCallback(emit, item["name"], model_id, view, per_batch=not harbor, latency=results.latency[item["name"]])]
+            if verbose:
+                callbacks.append(_ProgressBar())
             monitor = None
             try:
                 # Built as the cell starts, not with the grid: a program and what it opens live for one cell.

@@ -889,6 +889,7 @@ def _add(
     ):
         attr = f"inference_cumulated_{suffix}"
         setattr(ledger, attr, getattr(ledger, attr, 0) + value)
+    ledger.cumulated_cost = getattr(ledger, "cumulated_cost", 0.0) + (cost or 0.0)  # of every phase: what `program_cost` reads
 
 
 def _usage(result) -> dict[str, Any]:
@@ -1569,18 +1570,18 @@ class SandboxCost(synalinks.metrics.ProgramOperationalMetric):
 
 
 class _OnlyWhenPriced:
-    """A cost metric with no value once one of its program's Harbor trials has an unknown cost, the agent's or a task
-    reward's (`_ledger`, `_unpriced`): the sum of the others would read as the whole. A program with no Harbor task keeps
-    its value."""
+    """A cost metric with no value once a Harbor trial of its program, or a run on an agent server, has an unknown cost,
+    the agent's or a task reward's (`_ledger`, `_unpriced`): the sum of the others would read as the whole. Only the
+    ledger of such a program counts one (`_add`): any other keeps its value."""
 
     _ledger, _unpriced = "language_model", "unpriced"
 
     def bind_program(self, program):
-        self._tasks = harbor_tasks(program)
+        self._ledgers = [ledger for m in program._flatten_modules() if (ledger := getattr(m, self._ledger, None)) is not None]
         super().bind_program(program)
 
     def result(self):
-        if any(getattr(getattr(task, self._ledger), self._unpriced, 0) for task in getattr(self, "_tasks", [])):
+        if any(getattr(ledger, self._unpriced, 0) for ledger in getattr(self, "_ledgers", [])):
             return None
         return super().result()
 
@@ -1597,6 +1598,14 @@ class AvgCostPerCall(_OnlyWhenPriced, synalinks.metrics.AvgCostPerCall):
         return super().result()
 
 
+class ProgramCost(_OnlyWhenPriced, synalinks.metrics.ProgramCost):
+    pass
+
+
+class ProgramAvgCostPerInvocation(_OnlyWhenPriced, synalinks.metrics.ProgramAvgCostPerInvocation):
+    pass
+
+
 class RewardCost(_OnlyWhenPriced, synalinks.metrics.RewardCost):
     _unpriced = "reward_unpriced"
 
@@ -1605,7 +1614,10 @@ class RewardEmbeddingCost(_OnlyWhenPriced, synalinks.metrics.RewardEmbeddingCost
     _ledger, _unpriced = "embedding_model", "reward_unpriced"
 
 
-COST_METRICS = {"cost": Cost, "avg_cost_per_call": AvgCostPerCall, "reward_cost": RewardCost, "reward_embedding_cost": RewardEmbeddingCost}
+COST_METRICS = {
+    "cost": Cost, "avg_cost_per_call": AvgCostPerCall, "reward_cost": RewardCost, "reward_embedding_cost": RewardEmbeddingCost,
+    "program_cost": ProgramCost, "program_avg_cost_per_invocation": ProgramAvgCostPerInvocation,
+}
 
 
 def no_answer_guard(program) -> NoAnswerGuard | None:

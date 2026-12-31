@@ -19,6 +19,7 @@ Only those values and that part of a URL change: a path, an id or a name around
 them is left as it is.
 """
 
+import base64
 import json
 import os
 import re
@@ -72,16 +73,48 @@ def trial_secrets(spec: Mapping[str, Any]) -> list[str]:
     return secrets_of(spec.get("agent_env"), (spec.get("environment_entry") or {}).get("env"))
 
 
+def _spellings(secret: str) -> list[str]:
+    """`secret`, and as JSON spells it, once or nested (a message's JSON content inside a span's JSON attribute), when it has
+    a quote, a backslash or a control character in it; the most escaped first, which contains the others."""
+    spellings = [secret]
+    while len(spellings) < _JSON_DEPTH and (escaped := json.dumps(spellings[-1])[1:-1]) != spellings[-1]:
+        spellings.append(escaped)
+    return spellings[::-1]
+
+
 def mask(text: str, secrets: Iterable[str] = ()) -> str:
     """`text` with each of `secrets` (`secrets_of`) and every URL's userinfo password replaced by `MASK`."""
     for secret in secrets:
         # A short URL password (`:password@`) keeps the URL's colon and `@` around its mask.
         shown = f":{MASK}@" if len(secret) < _SECRET_MIN + 2 and secret[:1] == ":" and secret[-1:] == "@" else MASK
-        # As JSON spells it too, once or nested (a message's JSON content inside a span's JSON attribute), for a secret
-        # with a quote, a backslash or a control character in it; the most escaped first, which contains the others.
-        spellings = [secret]
-        while len(spellings) < _JSON_DEPTH and (escaped := json.dumps(spellings[-1])[1:-1]) != spellings[-1]:
-            spellings.append(escaped)
-        for spelling in reversed(spellings):
+        for spelling in _spellings(secret):
             text = text.replace(spelling, shown)
     return _URL_PASSWORD.sub(lambda m: m.group(1) + MASK, text)
+
+
+# What an issued key looks like, whatever variable holds it: only shapes nothing else has. It may follow an escaped line feed.
+_KEY_SHAPE = re.compile(
+    rb"(?:(?<![\w-])|(?<=\\[nrt]))(?:sk-(?=[\w-]*\d)[\w-]{20,}|hf_[A-Za-z0-9]{30,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{22,}"
+    rb"|AKIA[0-9A-Z]{16}|AIza[\w-]{35}|xox[a-z]-[\w-]{10,}|e2b_[0-9a-f]{20,}|arena_[0-9a-f]{12}_[\w-]{20,})"
+)
+# A private key: its header and the start of what follows, not a header alone, which a script may look for.
+_PRIVATE_KEY = re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:\\[nr]|\s)+(?!-----END)[\w+/:=. -]{10}")
+# "-----BEGIN " in base64 and what follows: a certificate, or a key as a kubeconfig holds it.
+_BASE64_PEM = re.compile(rb"LS0tLS1CRUdJTi[A-Za-z0-9+/]{40,}")
+
+
+def leaked(data: bytes, secrets: Mapping[str, str]) -> str | None:
+    """What secret the content of a file holds, in words that never show it; None for none. For a file that leaves as it is,
+    where masking would change it: one of `secrets` (`{value: the variable that holds it}`), or the shape of an issued key."""
+    # UTF-16, which Windows tools write, is plain text with a NUL in each character.
+    # shortcut: a secret with a character outside ASCII is not found in it, decode it when one matters.
+    for text in (data, data.replace(b"\0", b"")) if b"\0" in data else (data,):
+        for secret, name in secrets.items():
+            if any(spelling.encode("utf-8", "surrogateescape") in text for spelling in _spellings(secret)):
+                return f"the value of {name}"
+        encoded = (m[0][: len(m[0]) // 4 * 4] for m in _BASE64_PEM.finditer(text))
+        if _PRIVATE_KEY.search(text) or any(b"PRIVATE KEY" in base64.b64decode(e) for e in encoded):
+            return "a private key"
+        if _KEY_SHAPE.search(text):
+            return "what looks like an API key"
+    return None

@@ -248,3 +248,6 @@ not retried: it scores 0 (a cell where no trial answered fails).
    editing a task, run the same command again: the finished cells that ran
    it notice the change and run again (or are only scored again: "tests/test.sh"
    above says when).
+5. For a platform, `openarena push` sends the task folders with the dataset.
+   It stops on a `.env` file, a key, or a link that leaves the folder: keep
+   none of them in a task.
