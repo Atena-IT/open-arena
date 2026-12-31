@@ -1169,6 +1169,8 @@ def _reward_version(raw: dict, ds_name: str, model_id: str) -> str:
 
 # The hashes that only tell how a cell changed: `dataset` covers all that `answers` does, `files` all that `task` and `tests` do.
 _TELLING = ("answers", "task", "tests")
+# Beside a cell's hashes: the tests that scored it were not recorded, so its rows say no `verifier_version`.
+_UNRECORDED = "tests unrecorded"
 
 
 def _rescoring(stored: dict, now: dict, parts: list[str], tasks: Path | None) -> tuple[set[str] | None, str | None]:
@@ -1202,15 +1204,16 @@ def _rescoring(stored: dict, now: dict, parts: list[str], tasks: Path | None) ->
 
 def _follow_config(
     tuner, fingerprints: dict[str, dict], state_dir: Path, ds_name: str, tasks: Path | None = None
-) -> tuple[dict[str, list[str]], set[str], dict[str, str]]:
+) -> tuple[dict[str, list[str]], set[str], dict[str, str], set[str]]:
     """Make a dataset's cached cells follow their config: a cell whose stored hash differs is taken back to run again.
 
     A Harbor cell whose `answers` hash is stored and unchanged differs in its reward or metrics alone, or in the tests of
     its task folders (in `tasks`) when `task` is too: it keeps its Harbor trials, so running it again reads them back and
     scores them, and no agent runs (ABC-433). The trials of a task whose tests changed are marked for them (`_unscore_harbor_trials`).
+    So is a finished cell that still has trials so marked: its new tests gave them no score (a sandbox that would not start).
 
-    Returns `({model: parts that changed}, the models that keep their trials, {model: why its changed tests cannot score its
-    trials})`. A cell with no stored hash (state from before this existed, or a file of
+    Returns `({model: parts that changed}, the models that keep their trials, {model: what else to say of why}, the models
+    whose cell was scored by tests nobody recorded)`. A cell with no stored hash (state from before this existed, or a file of
     another `CELLS_VERSION`) is kept as it is and takes today's. The order is what a crash can survive: the trial is wiped and saved, its Harbor trials set aside,
     and only then is the new hash stored; at any point before that the next run finds the old hash and does it again.
     """
@@ -1230,8 +1233,13 @@ def _follow_config(
     kept, cannot = {m for m, (tests, _) in found.items() if tests is not None}, {m: why for m, (_, why) in found.items() if why}
     # Said as `tests` when no other file of the tasks changed.
     changed = {m: ["tests" if k == "files" and "tests" in parts and "task" not in parts else k for k in parts if k not in _TELLING] for m, parts in changed.items()}
+    unscored = _unscored_harbor_cells(state_dir, ds_name)
     for trial in tuner.oracle.trials.values():
-        if (model := trial.hyperparameters.values.get("language_model")) in changed:
+        model = trial.hyperparameters.values.get("language_model")
+        if model in unscored and model in fingerprints and model not in changed and trial.status == trial_module.TrialStatus.COMPLETED:
+            changed[model], cannot[model] = ["tests"], "its changed tests have not scored all its trials"
+            kept.add(model)
+        if model in changed:
             # The score it holds is not this config's: no metrics to average into, so the rerun is a first run.
             trial.metrics, trial.score, trial.best_step = metrics_tracking.MetricsTracker(), None, 0
             trial.status, trial.message = trial_module.TrialStatus.INVALID, f"its {' and '.join(changed[model])} changed since it last ran"
@@ -1240,17 +1248,32 @@ def _follow_config(
     for model in rerun:
         _set_aside_harbor_trials(state_dir, ds_name, model)
     for model in kept:
-        if tests := found[model][0]:
+        if tests := found.get(model, (None, None))[0]:
             _unscore_harbor_trials(state_dir, ds_name, model, tests)
     # `files` this run could not read stays as stored, so that the next run still compares it; a cell that runs again drops it.
-    held = {m: {k: p[k] for k in ("files", "task", "tests") if k in p} for m, p in stored.items() if m not in rerun and isinstance(p, dict)}
+    held = {m: {k: p[k] for k in ("files", "task", "tests", _UNRECORDED) if k in p} for m, p in stored.items() if m not in rerun and isinstance(p, dict)}
+    # State from before files were hashed takes today's, but does not say which tests scored it.
+    for trial in tuner.oracle.trials.values():
+        model = trial.hyperparameters.values.get("language_model")
+        if model in fingerprints and model not in rerun and "tests" in fingerprints[model] and "files" not in (stored.get(model) or {}):
+            held.setdefault(model, {})[_UNRECORDED] = True
     stamped = {m: {**held.get(m, {}), **parts} for m, parts in fingerprints.items()}
     if {**stored, **stamped} != stored:
         # Written whole and put in place, so a crash leaves the file as it was or as it is now, never half.
         new = cells.with_suffix(".json.new")
         new.write_text(json.dumps({"version": CELLS_VERSION, "cells": {**stored, **stamped}}, indent=1))
         new.replace(cells)
-    return changed, kept, cannot
+    return changed, kept, cannot, {m for m, parts in stamped.items() if _UNRECORDED in parts}
+
+
+def _unscored_harbor_cells(state_dir: Path, ds_name: str) -> set[str]:
+    """The models with a trial on `ds_name` that its task's changed tests have not scored (`UNSCORED`), as the log last says."""
+    log, last = Path(state_dir) / "harbor" / TRIALS_LOG, {}
+    for text in log.read_bytes().splitlines() if log.is_file() else []:
+        with contextlib.suppress(ValueError):  # a line a crash cut short
+            if isinstance(line := json.loads(text), dict) and line.get("dataset") == ds_name and line.get("row"):
+                last[line.get("trial")] = line
+    return {line.get("model") for line in last.values() if line.get("status") == UNSCORED}
 
 
 def _unscore_harbor_trials(state_dir: Path, ds_name: str, model: str, tasks: set[str]) -> None:
@@ -1613,13 +1636,15 @@ async def run_sweep(
                     hashed[ds_name] = {}  # `_follow_config` keeps what each cell was stored with
                     warnings.warn(f"{ds_name}: {e}, so a change to its files is not noticed by this run")
             fingerprints = _fingerprints(written, ds_name, model_ids, hashed[ds_name], server)
-            changed, kept, cannot = _follow_config(tuner, fingerprints, Path(state_dir), name, getattr(ds, "path", None))
+            changed, kept, notes, unrecorded = _follow_config(tuner, fingerprints, Path(state_dir), name, getattr(ds, "path", None))
             for model, parts in changed.items():
+                since = f"its {' and '.join(parts)} changed since it last ran"
                 if model in kept:
+                    since = notes.get(model, since)
                     then = "it is scored again from its Harbor trials, with no agent run (a row with no answer there runs)"
                 else:
-                    then = "it runs again (not served from the cache)" + (f": {cannot[model]}" if model in cannot else "")
-                why = f"{name} · {model}: its {' and '.join(parts)} changed since it last ran, so {then}"
+                    then = "it runs again (not served from the cache)" + (f": {notes[model]}" if model in notes else "")
+                why = f"{name} · {model}: {since}, so {then}"
                 warnings.warn(why)
                 emit({"event": "cell_stale", "dataset": name, "model": model, "changed": parts, "why": why})
             scored, retrying = _resume_grid(tuner.oracle, model_ids)
@@ -1792,7 +1817,7 @@ async def run_sweep(
                     "ds_metrics": ds_metrics,
                     "reward_direction": reward_direction,
                     "reward_version": _reward_version(written, ds_name, model_ids[0]),
-                    "verifier_version": content_hash(sorted(tests.items())) if (tests := hashed[ds_name].get("tests")) else None,
+                    "verifier_versions": {m: content_hash(sorted(tests.items())) for m in model_ids if m not in unrecorded} if (tests := hashed[ds_name].get("tests")) else {},
                     "objectives": objective_axes,
                     "programs": programs,
                     "broken": broken,
@@ -1945,7 +1970,7 @@ async def run_sweep(
             item["reward_direction"],
             item["objectives"],
             item["reward_version"],
-            item["verifier_version"],
+            item["verifier_versions"],
         )
         emit(
             {

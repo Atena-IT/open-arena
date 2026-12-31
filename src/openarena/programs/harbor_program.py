@@ -1068,6 +1068,30 @@ class CannotRescore(Exception):
     """What a finished trial left is not enough for its task's tests to score it again (Harbor's `RegradeError`), and why."""
 
 
+def own_folder(line: dict[str, Any]) -> Path:
+    """The folder a line's trial ran in, beside the copy its last scoring left (the line's `dir`); that copy when it is gone."""
+    own = Path(line["dir"]).with_name(line["trial"])
+    return own if own.is_dir() else Path(line["dir"])
+
+
+def _drop_uncollected(task: Path, source: Path) -> None:
+    """Take out of `task`, a trial's copy, the artifacts the trial in `source` tried to collect and could not: its agent never
+    wrote them. The first tests ran without them, and so do the new ones, where Harbor would refuse."""
+    from harbor.models.task.config import TaskConfig
+    from harbor.trial.regrade import RegradeError, read_artifact_manifest
+
+    try:
+        last = {(e.service or "main", e.source.rstrip("/")): e.status for e in read_artifact_manifest(source)}
+    except RegradeError:
+        return  # Harbor refuses it next, and says why
+    toml = task / "task.toml"
+    config = TaskConfig.model_validate_toml(toml.read_text(encoding="utf-8"))
+    kept = [a for a in config.artifacts if last.get(("main", a.rstrip("/")) if isinstance(a, str) else (a.service or "main", a.source.rstrip("/"))) != "failed"]
+    if len(kept) < len(config.artifacts):
+        config.artifacts = kept
+        toml.write_text(config.model_dump_toml(), encoding="utf-8", newline="\n")
+
+
 class HarborTask(Module):
     """Ask each row of an agent the model drives in a sandbox; what the agent did is the output.
 
@@ -1208,6 +1232,9 @@ class HarborTask(Module):
             elapsed_s=line.get("agent_seconds") or 0.0,
         )
         self.sandbox_cost += (line.get("sandbox") or {}).get("usd") or 0.0
+        self._book_line_rewards(line)
+
+    def _book_line_rewards(self, line: dict[str, Any]) -> None:
         if "reward_usage" in line:
             self._book_rewards(line["reward_usage"])
         elif line.get("rewards"):  # written before lines kept it: what a model reward of its task spent is unknown
@@ -1243,39 +1270,65 @@ class HarborTask(Module):
         """
         space = work_root(Path(self.work_dir), spec_sandbox(self.spec))
         secrets = masking.trial_secrets(self.spec)
+        before, source = Path(line["dir"]), own_folder(line)
+        folder = copy = space / "trials" / f"{line['trial']}__{uuid.uuid4().hex[:8]}"
         # Harbor scores a trial again only under the task name it ran as: this folder's, for a task that names none itself.
-        task, before = space / "tasks" / line["trial"], Path(line["dir"])
-        folder = space / "trials" / f"{line['trial']}__{uuid.uuid4().hex[:8]}"
+        task = space / "tasks" / copy.name / line["trial"]
+        scored: dict[str, Any] = {}
         try:
-            copy_task(Path(str(row.get("path") or "")), task)
-            result = await run_trial(
-                task, folder.parent, folder.name, line["agent"], self.model, provider=spec_sandbox(self.spec), run=self.slots, source=before.resolve(),
-            )
-            if getattr(result.exception_info, "exception_type", None) == "RegradeError":
-                raise CannotRescore(failure(result, secrets))
-            if result.verifier_result is None:
-                raise ValueError(failure(result, secrets) or "they wrote no reward")
-            predicted = prediction(folder, result, verified=True, secrets=secrets)
-            line = {k: v for k, v in line.items() if k not in ("rewards", "error", "reward_usage")}
-            await self._own_rewards(row, predicted, line, secrets)
-        except (CannotRescore, Stopped):
+            try:
+                find_trajectory(source / "agent")
+            except (OSError, ValueError) as e:
+                raise CannotRescore(f"its trajectory cannot be read: {e}") from None
+            result = trial_result(source)
+            if result is not None and result.verifier is None and result.exception_info is not None and not result.exception_info.policy.should_grade:
+                folder = source  # Harbor ran no tests on it, for how its agent failed: nor do the new ones
+            else:
+                copy_task(Path(str(row.get("path") or "")), task)
+                _drop_uncollected(task, source)
+                result = await run_trial(
+                    task, copy.parent, copy.name, line["agent"], self.model, provider=spec_sandbox(self.spec), run=self.slots, source=source.resolve(),
+                )
+                if getattr(result.exception_info, "exception_type", None) == "RegradeError":
+                    raise CannotRescore(failure(result, secrets))
+                if result.verifier_result is None:
+                    raise ValueError(failure(result, secrets) or "they wrote no reward")
+            predicted = prediction(folder, result, self.spec.get("answer_file"), verified=True, secrets=secrets)
+            await self._own_rewards(row, predicted, scored, secrets)
+        except (CannotRescore, Stopped, asyncio.CancelledError, KeyboardInterrupt):
+            shutil.rmtree(copy, ignore_errors=True)
+            if scored.get("reward_usage"):  # a line of its own: the trial's next scoring says only what its own judge spends
+                cell = {k: line.get(k) for k in ("dataset", "model", "agent", "question", "task", "row", "started_at")}
+                self._append({**cell, "trial": copy.name, "dir": str(source), "status": "failed", "error": CUT, "cut": True, **scored})
             raise
         except Exception as e:  # noqa: BLE001 - a row its new tests cannot score scores 0; the cell goes on
             said = f"the task's changed tests gave no score: {masking.mask(reason(e), secrets)}"
             log.warning("Harbor trial %s: %s", line["trial"], said)
-            self._append({**line, "status": UNSCORED, "error": said})
+            if source.name == line["trial"] and copy.is_dir():
+                line["dir"] = str(copy)  # what the tests printed; the next scoring reads the trial's own folder
+                self._drop_scoring(before, line)
+            else:
+                shutil.rmtree(copy, ignore_errors=True)
+            line.update(status=UNSCORED, error=said)
+            self._append(line)
             return None, said
         finally:
-            shutil.rmtree(task, ignore_errors=True)
-        said = "; ".join(filter(None, [failure(result, secrets), run_error(predicted, folder / "agent", secrets)]))
+            shutil.rmtree(task.parent, ignore_errors=True)
+        said = "; ".join(filter(None, [scored.get("error"), failure(result, secrets), run_error(predicted, folder / "agent", secrets)]))
         self._append({
-            **line, "status": "answered", "dir": str(folder), "answer": predicted["answer"][:MAX_QUESTION],
+            **{k: v for k, v in line.items() if k not in ("rewards", "error", "reward_usage")}, **scored,
+            "status": "answered", "dir": str(folder), "answer": predicted["answer"][:MAX_QUESTION],
             **({"rewards": predicted["rewards"]} if predicted.get("rewards") else {}), **({"error": said} if said else {}),
         })
         self.rows_answered += 1
-        if before.parent == folder.parent and before.name.startswith(f"{line['trial']}__"):
-            shutil.rmtree(before, ignore_errors=True)  # an earlier scoring's copy; the trial's own folder stays
+        self._drop_scoring(before, line)
         return JsonDataModel(json=predicted, schema=OUTPUT_SCHEMA, name=self.name), None
+
+    @staticmethod
+    def _drop_scoring(folder: Path, line: dict[str, Any]) -> None:
+        """Delete the copy an earlier scoring of the trial left; the trial's own folder stays."""
+        if folder.name.startswith(f"{line['trial']}__"):
+            shutil.rmtree(folder, ignore_errors=True)
 
     async def _own_rewards(self, row: dict[str, Any], predicted: dict[str, Any], line: dict[str, Any], secrets: Iterable[str]) -> None:
         """For a task scored by the arena's reward system: its tests collected the answer, its rewards score it here, on `predicted`."""
@@ -1300,37 +1353,40 @@ class HarborTask(Module):
         key = row_key(row, bool(self.spec.get("tasks")))
         while self._kept.get(key):
             line = self._kept[key].pop(0)
-            unscored = line.get("status") == UNSCORED
+            # An answered trial whose last scoring's copy is gone is scored again too, from the folder of its own.
+            unscored = line.get("status") == UNSCORED or (not Path(line["dir"]).is_dir() and own_folder(line).is_dir())
+            kept = None if unscored else self._reuse(line)
+            if kept is None and not unscored:
+                continue
+            others = self._kept.pop(key)
+            for spare in others:
+                if not spare.get("row"):
+                    self._book_line(spare)  # the row answered again by a resume before ABC-258: its spend counts, not its answer
+            # The other answers of a `repeat`'s identical rows share this key: each is kept for its own row.
+            if kept_rows := [x for x in others if x.get("row")]:
+                self._kept[key] = kept_rows
+            if kept is not None:
+                self.rows_answered += 1
+                self._report(kept)
+                return kept
             # Scored again, a trial is billed what its new scoring's judge calls spend, not what the old one's did.
-            if (kept := self._reuse({**line, "reward_usage": {}} if unscored else line)) is not None:
-                others = self._kept.pop(key)
-                for spare in others:
-                    if not spare.get("row"):
-                        self._book_line(spare)  # the row answered again by a resume before ABC-258: its spend counts, not its answer
-                # The other answers of a `repeat`'s identical rows share this key: each is kept for its own row.
-                if kept_rows := [x for x in others if x.get("row")]:
-                    self._kept[key] = kept_rows
-                if not unscored:
-                    self.rows_answered += 1
-                    self._report(kept)
-                    return kept
-                try:
-                    async with self.slots.hold() if self.slots is not None else contextlib.nullcontext():
-                        kept, error = await self._rescore(line, row)
-                        self._ended(kept, error)
-                        return kept
-                except CannotRescore as e:
-                    log.warning("Harbor trial %s cannot be scored again (%s); its row runs again.", line["trial"], e)
-                    self._append({**line, "status": "failed", "error": f"its task's tests changed and it cannot be scored again: {e}"})
-                except Stopped:
-                    await self.slots.drained()
-                    raise
-        # A trial the provider rate-limited halves the run's slots and runs once more, at the back of the queue.
+            self._book_line({**line, "reward_usage": {}})
+            try:
+                return await self._in_slot(lambda: self._rescore(line, row))
+            except CannotRescore as e:
+                log.warning("Harbor trial %s cannot be scored again (%s); its row runs again.", line["trial"], e)
+                self._book_line_rewards(line)
+                self._append({**line, "status": "failed", "error": f"its task's tests changed and it cannot be scored again: {e}"})
+        return await self._in_slot(lambda: self._trial(row, key))
+
+    async def _in_slot(self, attempt) -> JsonDataModel | None:
+        """The row's outcome from `attempt`, a trial or its new scoring, in one of the run's slots. One the provider
+        rate-limited halves the slots and runs once more, at the back of the queue."""
         for retry in (False, True):
             try:
                 async with self.slots.hold() if self.slots is not None else contextlib.nullcontext():
                     began = time.monotonic()
-                    output, error = await self._trial(row, key)
+                    output, error = await attempt()
                     if output is not None or retry or not rate_limited(error):
                         self._ended(output, error)  # in its slot: a drain the report starts lets no other trial take it first
                         return output

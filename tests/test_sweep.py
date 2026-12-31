@@ -12,6 +12,7 @@ a tuner's trials, the metric merge, the grid hand-out.
 """
 
 import asyncio
+import contextlib
 import copy
 import errno
 import json
@@ -1565,6 +1566,8 @@ def test_tests_that_give_no_score_fail_the_cell_and_the_next_edit_scores_it_with
     with pytest.warns(UserWarning, match="its tests changed"):
         half = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))  # `b`'s are still broken: its row scores 0
     assert half["m", "reward"][:2] == (0.25, "COMPLETED")
+    with pytest.warns(UserWarning, match="its changed tests have not scored all its trials, so it is scored again"):
+        assert _cells(asyncio.run(run_sweep(str(path), state_dir=state))) == half  # tried again, and still broken
     _tests(tmp_path, "b", reward=1.0)
     with pytest.warns(UserWarning, match="its tests changed"):
         fixed = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))
@@ -1653,3 +1656,176 @@ def test_each_row_says_which_version_of_the_tests_scored_it(tmp_path, monkeypatc
     _tests(tmp_path, "a", reward=1.0)
     with pytest.warns(UserWarning):
         assert versions() == (reward, tests)  # the tests of before, by their content
+
+
+def _folder(state, task):
+    """The folder the task's trial ran in."""
+    [folder] = [p for p in (state / "harbor" / "trials").glob(f"{task}__*") if p.name.count("__") == 2]
+    return folder
+
+
+def _lines(state):
+    return [json.loads(line) for line in (state / "harbor" / "trials.jsonl").read_text().splitlines()]
+
+
+def test_a_file_the_agent_never_wrote_is_missing_for_the_new_tests_too_and_runs_no_agent(tmp_path, monkeypatch):
+    """Else the rows that fail would get another attempt after each change of the tests, and those that pass would not."""
+    runs, tested = [], []
+    toml = SEPARATE.replace('"/app/hello.txt"', '"/app/hello.txt", {source = "/app/report.json"}')
+    path, state = _rescored(tmp_path, monkeypatch, runs, tested, toml=toml)
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    for task in ("a", "b"):
+        manifest = _folder(state, task) / "artifacts" / "manifest.json"
+        lost = {"source": "/app/report.json", "destination": "artifacts/app/report.json", "type": "file", "status": "failed"}
+        manifest.write_text(json.dumps([*json.loads(manifest.read_text()), lost]))
+    _tests(tmp_path, "a", reward=0.5)
+    with pytest.warns(UserWarning, match="its tests changed"):
+        again = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))
+    assert (len(runs), tested, again["m", "reward"][0]) == (2, ["a"], 0.75)
+
+
+def test_a_sandbox_that_fails_once_under_the_new_tests_costs_a_plain_rerun_and_no_score(tmp_path, monkeypatch):
+    from harbor.trial.trial import Trial
+
+    runs, tested, tries = [], [], []
+    path, state = _rescored(tmp_path, monkeypatch, runs, tested)
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    verify = Trial._run_separate_verifier
+
+    def failing(said, times):
+        async def flaky(self, **kwargs):
+            if self.config.trial_name.startswith("a__"):
+                tries.append(said)
+                if len(tries) <= times:
+                    raise RuntimeError(said)
+            return await verify(self, **kwargs)
+
+        return flaky
+
+    for task in ("a", "b"):
+        _tests(tmp_path, task, reward=0.5)
+    with monkeypatch.context() as m, pytest.warns(UserWarning, match="its tests changed"):
+        m.setattr(Trial, "_run_separate_verifier", failing("Docker is down", 1))
+        assert _cells(asyncio.run(run_sweep(str(path), state_dir=state)))["m", "reward"][:2] == (0.25, "COMPLETED")
+    [waiting] = [line for line in _lines(state) if line["status"] == "unscored" and "Docker is down" in line.get("error", "")]
+    assert pathlib.Path(waiting["dir"]).is_dir() and waiting["dir"] != str(_folder(state, "a"))  # what the tests left, to debug them
+    with pytest.warns(UserWarning, match="its changed tests have not scored all its trials"):
+        assert _cells(asyncio.run(run_sweep(str(path), state_dir=state)))["m", "reward"][0] == 0.5
+    assert not pathlib.Path(waiting["dir"]).exists() and tested == ["b", "a"]
+    tries.clear()
+    _tests(tmp_path, "a", reward=1.0)
+    with monkeypatch.context() as m, pytest.warns(UserWarning, match="its tests changed"):
+        m.setattr(Trial, "_run_separate_verifier", failing("429 Too Many Requests", 1))
+        assert _cells(asyncio.run(run_sweep(str(path), state_dir=state)))["m", "reward"][0] == 0.75
+    assert (len(tries), len(runs)) == (2, 2)  # tried again within the run
+    # The trial's own folder and one scoring's copy, for each.
+    assert len(list((state / "harbor" / "trials").iterdir())) == 4
+
+
+def test_a_trial_harbor_ran_no_tests_on_gets_no_score_from_the_new_ones(tmp_path, monkeypatch):
+    runs, tested = [], []
+    path, state = _rescored(tmp_path, monkeypatch, runs, tested)
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    result = _folder(state, "a") / "result.json"
+    refused = {"exception_type": "AuthenticationError", "exception_message": "no key", "exception_traceback": "", "occurred_at": "2026-12-31T10:00:00Z"}
+    result.write_text(json.dumps({**json.loads(result.read_text()), "exception_info": refused}))
+    _tests(tmp_path, "a", reward=1.0, more=1.0)
+    with pytest.warns(UserWarning, match="its tests changed"):
+        again = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))
+    last = _lines(state)[-1]
+    assert (len(runs), tested, again["m", "reward"][0]) == (2, [], 0.5)
+    assert last["status"] == "answered" and "rewards" not in last and "AuthenticationError" in last["error"]
+
+
+def test_a_change_outside_the_tests_beside_one_in_them_runs_every_agent(tmp_path, monkeypatch):
+    runs, tested = [], []
+    path, state = _rescored(tmp_path, monkeypatch, runs, tested)
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    (tmp_path / "tasks" / "a" / "instruction.md").write_text("Say bye.\n")
+    _tests(tmp_path, "a", reward=0.5)
+    with pytest.warns(UserWarning, match="its files changed since it last ran, so it runs again"):
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    assert (sorted(runs), tested) == (["a", "a", "b", "b"], [])
+
+
+def test_a_lost_scoring_is_done_again_from_the_trials_own_folder(tmp_path, monkeypatch):
+    runs, tested = [], []
+    path, state = _rescored(tmp_path, monkeypatch, runs, tested)
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    _tests(tmp_path, "a", reward=0.5)
+    with pytest.warns(UserWarning):
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    shutil.rmtree(_lines(state)[-1]["dir"])
+    _tests(tmp_path, "b", reward=0.5)
+    with pytest.warns(UserWarning, match="its tests changed"):
+        again = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))
+    assert (len(runs), sorted(tested), again["m", "reward"][0]) == (2, ["a", "a", "b"], 0.5)
+
+
+def test_two_runs_at_once_on_one_state_do_not_take_each_others_task(tmp_path, monkeypatch):
+    from harbor.trial.trial import Trial
+
+    runs, tested = [], []
+    path, state = _rescored(tmp_path, monkeypatch, runs, tested)
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    _tests(tmp_path, "a", reward=0.5)
+    folders, verify = [], Trial._run_separate_verifier
+
+    async def seen(self, **kwargs):
+        folders.append(self.task.task_dir)
+        shutil.rmtree(state / "harbor" / "tasks" / _folder(state, "a").name, ignore_errors=True)  # what the other run deletes as it ends
+        return await verify(self, **kwargs)
+
+    monkeypatch.setattr(Trial, "_run_separate_verifier", seen)
+    with pytest.warns(UserWarning):
+        assert _cells(asyncio.run(run_sweep(str(path), state_dir=state)))["m", "reward"][0] == 0.75
+    assert folders[0].name == _folder(state, "a").name and folders[0].parent.name.startswith(f"{folders[0].name}__")
+
+
+@pytest.mark.parametrize("how", ["stopped in the judge's call", "its files are gone"])
+def test_what_a_judge_spent_on_a_scoring_that_did_not_last_is_still_counted(tmp_path, monkeypatch, how):
+    from openarena.programs import harbor_program
+
+    runs, tested = [], []
+    path, state = _rescored(tmp_path, monkeypatch, runs, tested)
+    _edited(path, lambda c: c["evaluation"]["metrics"].append({"class": "reward_cost"}))
+    own = tmp_path / "tasks" / "a" / "tests"
+    own.mkdir(exist_ok=True)
+    (own / "rewards.yaml").write_text(yaml.safe_dump({"rewards": {"right": {"type": "exact_match"}}}))
+    stop = []
+
+    async def judge(scoring, answer, spent):
+        spent["llm"] = {"calls": 1, "cost": 0.25}
+        if stop:
+            stop.clear()
+            raise asyncio.CancelledError
+        return {"reward": 1.0}
+
+    monkeypatch.setattr(harbor_program, "score_answer", judge)
+    assert _cells(asyncio.run(run_sweep(str(path), state_dir=state)))["m", "reward_cost"][0] == 0.25
+    _tests(tmp_path, "a", reward=0.5)
+    if how == "its files are gone":
+        (_folder(state, "a") / "artifacts" / "app" / "hello.txt").unlink()
+    else:
+        stop.append(True)
+        with pytest.warns(UserWarning), pytest.raises(BaseException):
+            asyncio.run(run_sweep(str(path), state_dir=state))
+    with pytest.warns(UserWarning) if how == "its files are gone" else contextlib.nullcontext():
+        again = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))
+    # The run that did not last and the one that did: 0.25 each.
+    assert again["m", "reward_cost"][0] == 0.5 and len(runs) == (3 if how == "its files are gone" else 2)
+
+
+def test_a_cell_from_before_files_were_hashed_does_not_say_which_tests_scored_it(tmp_path, monkeypatch):
+    path, state = _rescored(tmp_path, monkeypatch, [], [])
+    first = asyncio.run(run_sweep(str(path), state_dir=state))["rows"]
+    assert all("verifier_version" in row for row in first)
+    cells = state / "games" / "cells.json"
+    stored = json.loads(cells.read_text())
+    stored["cells"]["m"] = {part: stored["cells"]["m"][part] for part in ("model", "dataset", "reward")}
+    cells.write_text(json.dumps(stored))
+    for _ in range(2):  # nor once it took today's hashes
+        assert not any("verifier_version" in row for row in asyncio.run(run_sweep(str(path), state_dir=state))["rows"])
+    (tmp_path / "tasks" / "a" / "instruction.md").write_text("Say bye.\n")
+    with pytest.warns(UserWarning, match="so it runs again"):
+        assert all("verifier_version" in row for row in asyncio.run(run_sweep(str(path), state_dir=state))["rows"])

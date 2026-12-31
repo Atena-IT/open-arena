@@ -304,10 +304,13 @@ under test is not called.
 - Only the tasks whose `tests/` changed are scored again.
 - Tokens, cost, latency and `sandbox_cost` stay those of the first run. The
   time of the new tests' sandbox is not added.
-- A trial the new tests give no score counts 0, and its line in
-  `harbor/trials.jsonl` stays `unscored` and says why. When no row of the cell
-  gets a score, the cell fails. A failed cell is scored again by the next run, a
-  finished one by the next change to those tests.
+- A trial the new tests give no score counts 0 (broken tests, a sandbox that
+  would not start), and its line in `harbor/trials.jsonl` stays `unscored` and
+  says why. When no row of the cell gets a score, the cell fails. Either way the
+  next run tries those trials again, with no agent run.
+- A file of `artifacts` that the agent never wrote is missing for the new tests
+  too: write them to score its absence. A trial that Harbor ran no tests on, for
+  how its agent failed, still gets no score.
 - A change to any other file of a task runs the agents again, `task.toml`
   included. So does adding the lines above to a task that already ran, once.
 - When one of the changed tests runs in the agent's sandbox, or the state was
