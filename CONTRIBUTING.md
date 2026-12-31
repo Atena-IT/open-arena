@@ -162,7 +162,7 @@ Two checks run on every pull request, and both must be green to merge:
 
 | check | workflow | what it runs |
 | --- | --- | --- |
-| **Ruff and pytest** | `.github/workflows/tests.yml` | `uv sync --frozen`, `uvx ruff@0.15.18 check .`, then `uv run --frozen pytest -q`, on Ubuntu |
+| **Ruff and pytest** | `.github/workflows/tests.yml` | `uv sync --frozen`, `uvx ruff@0.15.18 check .`, then, even when Ruff fails, `pytest -q` in parallel (pytest-xdist, one process per core, each file whole in one process), on Ubuntu |
 | **Docs, build** | `.github/workflows/docs.yml` | `uv sync --frozen --group docs`, `zensical build --clean --strict`, and a check that every page of the site was written |
 
 On `main` the docs workflow also publishes the site to GitHub Pages. A release
