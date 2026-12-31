@@ -14,6 +14,9 @@ dependencies = [
     "keras-tuner>=1.4.8",
     # keras-tuner imports six and does not declare it; uv.lock only has it through python-dateutil.
     "six>=1.16",
+    # An agent's reply against its dataset's schema (programs/a2a_program.py). atena-synalinks brings both.
+    "jsonschema>=4.26",
+    "referencing>=0.37",
     "a2a-sdk>=1.2.1",
     "datasets>=5.0",
     "pydantic>=2.13",

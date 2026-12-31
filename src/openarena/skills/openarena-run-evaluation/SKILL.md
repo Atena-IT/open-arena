@@ -71,7 +71,12 @@ Each cell is named `<dataset>.<agent server>` (a leaderboard lists that name).
 `generator.instructions` is sent before the question (chat rows with a system
 prompt of their own go without it, as for a model alone); `prompt_template`,
 `prompt_variables`, `examples` and every other kind block are refused; model
-`params` are not sent. A row that only another model answered fails, naming both:
+`params` are not sent. The agent never sees the `output_schema`: say the format in
+`generator.instructions`. A field missing or of another kind is warned about and
+scored as it is, but a number for a text needs no quotes. `langgraph dev`, in an
+agent's folder, serves it on `http://localhost:2024`, its `assistant_id` a name
+under `graphs` in `langgraph.json`.
+A row that only another model answered fails, naming both:
 when it is the same model under a gateway's name, set `model` to the name the
 replies give and map the gateway's under `models:`. `timeout_sec` is 14400 at
 most. The platform does not run these, so `openarena push`

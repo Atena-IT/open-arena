@@ -63,6 +63,18 @@ agent_servers:
 | `description` | no | | for you and `openarena agent-servers list` |
 | `tags` | no | `[]` | labels for browsing |
 
+### A server on your computer
+
+To serve an agent you have the code of, in the folder of its `langgraph.json`:
+
+```bash
+pip install -U "langgraph-cli[inmem]"
+langgraph dev --no-browser             # until you stop it, on http://localhost:2024
+```
+
+That address is the `url`, and a name under `graphs` in `langgraph.json` the
+`assistant_id`. The models' provider keys go in that server's environment.
+
 ## The evaluation
 
 List the agent servers beside the models:
@@ -122,6 +134,22 @@ one user message, after `instructions` when there are any.
 The answer is the run's `structured_response`, else the text of its last AI
 message after the last human one, so that a turn of the row's own history is not
 taken for it. With an `output_schema` it is read as JSON, fenced or not.
+
+The agent never sees your `output_schema`. Say the format in the `generator:`
+block's `instructions`, which are sent before every row:
+
+```yaml
+generator:
+  instructions: 'Reply with a JSON object with one string field, answer, and nothing else: {"answer": "..."}'
+```
+
+A reply that does not follow the schema is scored as it is. A warning names each
+field that is missing or holds another kind of value, once per cell. A number,
+`true` or `false` where the schema asks for text needs no quotes: it matches the
+same number in your expected answer, so `{"answer": 391}` is right for `"391"`.
+`7` is wrong for a code such as `"007"`. Where a list leaves it in doubt which text
+a number stands for, it stays a number, with a warning; one that matches no text is
+wrong, with none.
 
 A row the agent does not answer (an HTTP error, a run error, an interrupt, a
 stream that ends early, no answer, the timeout, a reply that is too large), or
@@ -217,6 +245,8 @@ something openarena can see: run with `--no-cache` after one.
 A cell keeps the figures it finished with. One finished on openarena 1.4.0 or
 earlier may show a `cost` of 0, or of a part, where the cost was not known, and a
 score that another model earned: run with `--no-cache` before you compare its cost.
+One finished on 1.5.0 or earlier may score 0 for a right number without quotes
+where the schema asks for text: `--no-cache` scores it again.
 
 ## Leaderboards
 
