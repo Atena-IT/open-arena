@@ -60,6 +60,9 @@ scores are good: still read the statuses and values.
 - One row per model × dataset × metric. `reward` is the mean of the dataset's
   reward over its rows, usually 0 to 1. Its `direction` is the reward's own.
   A `harbor_verifier` metric is on the task's own scale, so it can be above 1.
+- A metric's rows also have `unit` (`"turns"`) and `range` (`[0, 100]`, lowest
+  then highest) when its `metrics:` entry says them: report the value with
+  them. The value is as measured, neither converted nor cut.
 - `metrics` is `reward` plus only the aliases listed under a dataset's or
   the evaluation's `metrics:`. Cost, tokens and latency appear only when they
   are listed there; written bare they are better lower (`direction: min`),
@@ -117,7 +120,8 @@ rerun without the cache (`--no-cache`, a fresh run) to redo one where only
 some rows failed. A Harbor cell whose reward or `metrics` alone changed is
 scored again from its trials on a plain rerun, with no agent run. So is one whose
 tasks' `tests/` alone changed, when their `task.toml` has
-`[verifier] environment_mode = "separate"`.
+`[verifier] environment_mode = "separate"`; a trial those tests gave no score
+(`unscored`) counts 0 and is tried again by the next plain rerun.
 
 | symptom | likely cause | fix |
 |---|---|---|

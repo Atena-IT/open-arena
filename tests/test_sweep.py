@@ -564,6 +564,8 @@ _NOT_SCORED_EDITS = {
     "dataset description": lambda c: c["datasets"]["qa"].update(description="a note"),
     "dataset tags": lambda c: c["datasets"]["qa"].update(tags=["math"]),
     "dataset config.batch_size": lambda c: c["datasets"]["qa"]["config"].update(batch_size=4),
+    "metric unit": lambda c: c["datasets"]["qa"]["metrics"][0].update(unit="points"),
+    "metric range": lambda c: c["datasets"]["qa"]["metrics"][0].update(range=[0, 1]),
 }
 
 
@@ -584,6 +586,15 @@ def test_each_key_no_score_depends_on_is_out_of_the_hash(tmp_path, name):
     before = evaluate._fingerprints(raw, "qa", ["right", "wrong"])
     _NOT_SCORED_EDITS[name](raw)
     assert evaluate._fingerprints(raw, "qa", ["right", "wrong"]) == before
+
+
+def test_a_unit_is_out_of_the_hash_whatever_else_its_metric_says_and_wherever_it_is_listed(tmp_path):
+    raw = yaml.safe_load(_config(tmp_path, metrics=[{"class": "cost"}, "total_tokens"]).read_text())
+    raw["evaluation"]["metrics"] = [{"class": "avg_latency"}]
+    before = evaluate._fingerprints(raw, "qa", ["right"])
+    raw["datasets"]["qa"]["metrics"][0]["unit"] = "USD"
+    raw["evaluation"]["metrics"][0]["unit"] = "s"
+    assert evaluate._fingerprints(raw, "qa", ["right"]) == before
 
 
 def test_a_key_the_hash_has_no_exclusion_for_is_in_it(tmp_path):
@@ -882,6 +893,28 @@ def test_the_frontier_keeps_the_models_no_other_dominates_and_leaves_out_the_uns
     alone = SweepResults(["bad"], ["d"])
     alone.read("d", _oracle(bad=("COMPLETED", {"reward": 0.4, "cost": 2.0}, None)), [("cost", "min")], "max", [("reward", "max")])
     assert alone.frontier("d") == []  # one objective: no frontier to speak of
+
+
+def test_a_metrics_unit_and_range_are_its_datasets_own(tmp_path, monkeypatch):
+    """Two datasets may give one alias two scales, and the evaluation's is for the ones that give none."""
+    _fake_model(monkeypatch, [])
+    path = _config(tmp_path, metrics=[{"class": "answer_accuracy", "alias": "acc", "unit": "points", "range": [0, 1]}])
+
+    def two_more(config):
+        qa = config["datasets"]["qa"]
+        config["datasets"]["other"] = {**qa, "metrics": [{"class": "answer_accuracy", "alias": "acc", "unit": "marks"}]}
+        config["datasets"]["bare"] = {k: v for k, v in qa.items() if k != "metrics"}
+        config["evaluation"].update(datasets=["qa", "other", "bare"], metrics=[{"class": "answer_accuracy", "alias": "acc", "range": [0, 10]}])
+
+    _edited(path, two_more)
+    result = asyncio.run(run_sweep(str(path), state_dir=tmp_path / "state"))
+    said = {(r["dataset"], r["metric"]): {k: r[k] for k in ("unit", "range") if k in r} for r in result["rows"]}
+    assert said == {
+        ("qa", "reward"): {}, ("qa", "acc"): {"unit": "points", "range": [0, 1]},
+        ("other", "reward"): {}, ("other", "acc"): {"unit": "marks"},
+        ("bare", "reward"): {}, ("bare", "acc"): {"range": [0, 10]},
+    }
+    assert json.loads(json.dumps(result["rows"])) == result["rows"]
 
 
 def test_metric_lists_merge_by_alias_first_wins():

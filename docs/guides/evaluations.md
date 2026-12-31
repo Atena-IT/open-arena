@@ -176,6 +176,8 @@ Each entry is a bare name, or a mapping:
 | `alias` | the class's name | the column's name; never `reward`, which is taken |
 | `direction` | `min` for a cost, tokens or latency measurement, else `max` | `max` if higher is better, `min` if lower is better |
 | `objective` | `false` | `true` puts the column on the dataset's Pareto frontier, beside `reward` |
+| `unit` | not said | what the value counts, as text: `unit: turns` |
+| `range` | not said | the lowest and the highest value it can take, as two numbers: `range: [0, 100]` for a score out of 100 |
 | anything else | | the class's own settings, e.g. a judge's `language_model` (a `models` key, called with its `params`) |
 
 The measurements of a run are columns like any other. Only the columns you
@@ -209,6 +211,10 @@ list are kept in `result.json`, so only those can be ranked on a leaderboard:
     `total_tokens` and `avg_latency` rank the cheaper, faster model first.
     Anything else is `max`, rates such as `cache_hit_rate` included. Write
     `direction:` only to override it.
+
+`unit` and `range` tell whoever reads the results what the number is. They go
+with the metric's rows in `result.json` ([Reading results](results.md#rows)) and
+change nothing else: no value is converted to the unit, or cut to the range.
 
 `objective: true` asks the run for trade-offs. On a dataset with more than one
 objective, `result.json` lists the models no other model beats on every
@@ -389,7 +395,9 @@ So after a crash or a `Ctrl-C`, run the same command and only what is
 missing runs. The same goes for a missing key or a model server that was
 down: no row of those cells got an answer, so they failed rather than scoring
 0, and a plain rerun runs them once the cause is fixed. Only a cell where some
-rows answered is kept with 0 for the others; rerun it with `--no-cache`.
+rows answered is kept with 0 for the others; rerun it with `--no-cache`. A
+Harbor trial that [a task's changed tests](harbor-tasks.md#tests-that-score-finished-trials-again)
+gave no score is the exception: a plain rerun tries it again.
 
 Each finished cell is saved with a hash of the config it was computed from,
 beside its state (`<state-dir>/NAME/<dataset>/cells.json`): its model's entry,
@@ -401,8 +409,10 @@ reads images or audio, every file of the folder), the task folders a
 `harbor_tasks` dataset runs. Content alone counts, not a file's path, time or
 line endings, so switching git branches and back, or copying the workspace,
 runs nothing again. A key counts unless it is known not to change a
-score: `description` and `tags` of an entry, and a dataset's `batch_size`, do
-not, and editing them runs nothing again. One exception: with a `pass_at_k`,
+score: `description` and `tags` of an entry, a metric's `unit` and `range`, and
+a dataset's `batch_size`, do not, and editing them runs nothing again (a metric
+listed by its bare name does run again once it is written as a mapping).
+One exception: with a `pass_at_k`,
 `pass_hat_k` or `gap_k` metric, which gives one value per batch, changing
 `batch_size` changes the score, so use `--no-cache`. The evaluation's
 `default_language_model` and `default_embedding_model` count only for a reward
@@ -444,10 +454,10 @@ dataset, or rows that change behind a platform's or the Hub's name, so use
 |---|---|---|
 | nothing; the run stopped or a cell failed | still right | run again |
 | `--batch-size` or `batch_size` | still right | run again |
-| `description`, `tags` | still right | run again |
+| `description`, `tags`, a metric's `unit` or `range` | still right | run again |
 | the `language_models` list | those still listed are right; a new model runs | run again |
 | a dataset's `config` (templates, `limit`, `repeat`, ...), a model's `params` or `model` id | stale: they run again, and say why | run again |
-| a reward, any `metrics` | stale: they run again, and say why. A Harbor cell is scored from its trials, with no agent run | run again |
+| a reward, anything else in `metrics` | stale: they run again, and say why. A Harbor cell is scored from its trials, with no agent run | run again |
 | the local files a dataset reads: rows, records, images, Harbor task folders | stale: they run again, and say why. Harbor `tests/` with [a sandbox of their own](harbor-tasks.md#tests-that-score-finished-trials-again) score the trials again, with no agent run | run again |
 | an environment's build folder, a `huggingface` dataset's `data_files`, or rows behind a platform's or the Hub's name | stale, and not noticed | `--no-cache` |
 | rate limits made rows score 0 | finished, but scored too low | `--no-cache` |

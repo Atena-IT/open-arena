@@ -312,7 +312,8 @@ under test is not called.
   too: write them to score its absence. A trial that Harbor ran no tests on, for
   how its agent failed, still gets no score.
 - A change to any other file of a task runs the agents again, `task.toml`
-  included. So does adding the lines above to a task that already ran, once.
+  included. So does adding the lines above to a task that already ran, once,
+  and any change to a multi-step task (`steps/<name>/tests/`).
 - When one of the changed tests runs in the agent's sandbox, or the state was
   saved by openarena 1.4.0 or earlier and not run since, the whole cell runs
   again, and the run says which. A trial whose collected files are gone runs
@@ -427,8 +428,17 @@ wrote, so a score out of 100 stays 64 and a count of turns stays 37. The cell
 is the mean over the trials that wrote a number for the key. A trial that wrote
 none is left out, and a cell where no trial wrote one has no value (with
 `objective: true`, such a trial counts as 0). A count where less is better
-needs `direction: min`, as in
-`{class: harbor_verifier, alias: turns_to_win, key: turns_to_win, direction: min}`.
+needs `direction: min`. Say what the number is with `unit` or `range`, so that
+nobody reads 64 out of 100 as 64 turns:
+
+```yaml
+datasets:
+  my-tasks:
+    # ...
+    metrics:
+      - {class: harbor_verifier, alias: game_score, key: score, range: [0, 100]}
+      - {class: harbor_verifier, alias: turns_to_win, key: turns_to_win, direction: min, unit: turns}
+```
 
 !!! warning "Not for task folders"
     `harbor.environment` is refused: each task brings its own sandbox.
@@ -619,7 +629,7 @@ the task, the model and a short id. One line per trial goes to
 | `dataset`, `task`, `model`, `agent` | what ran |
 | `question` | the instruction |
 | `status` | `started` as the trial begins, then `answered` or `failed`: read each trial's last line. `unscored` is an answered trial whose task's `tests/` changed: [the new tests score it](#tests-that-score-finished-trials-again) before the cell uses it, and one that stays so says why in `error` |
-| `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial. Its usage is Harbor's count when Harbor stopped it; for a trial the backend was killed under, the calls of an agent that runs in the arena (Terminus 2: every call, written down as it returns), else its trajectory so far. An agent in a cloud sandbox leaves no usage then, its logs never downloaded: its cost is unknown, and its `sandbox` runs only to the last write in its folder |
+| `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial. A new scoring stopped after its judge was called leaves such a line too, with that `reward_usage` alone: no agent runs for it. Its usage is Harbor's count when Harbor stopped it; for a trial the backend was killed under, the calls of an agent that runs in the arena (Terminus 2: every call, written down as it returns), else its trajectory so far. An agent in a cloud sandbox leaves no usage then, its logs never downloaded: its cost is unknown, and its `sandbox` runs only to the last write in its folder |
 | `answer`, `steps`, `rewards` | for an answered trial |
 | `error` | why it failed, or why an answered trial stopped early |
 | `seconds`, `input_tokens`, `cached_tokens`, `output_tokens` | time and tokens; `input_tokens` includes the cached ones |

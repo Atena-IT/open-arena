@@ -40,6 +40,7 @@ class SweepResults:
         self.objectives: dict[str, list[tuple[str, str]]] = {}  # per dataset: `(alias, direction)` of its tuner's objectives
         self.errors: dict[str, dict[str, str]] = {}  # per dataset: why each cell that did not complete failed
         self.latency: dict[str, set[str]] = {}  # per dataset: the names its latency metrics report under, aliases included
+        self.scales: dict[str, dict[str, dict[str, Any]]] = {}  # per dataset, per alias: the `unit` and `range` its entry declares
 
     @property
     def metrics(self) -> list[str]:
@@ -110,6 +111,7 @@ class SweepResults:
                             "value": self.value(model, dataset, metric),
                             "status": self.status(model, dataset),
                             "direction": self.reward_directions.get(dataset, "max") if metric == "reward" else self.metric_directions.get(metric, "max"),
+                            **self.scales.get(dataset, {}).get(metric, {}),
                             "on_frontier": model in frontier,
                             **({"reward_version": version} if version else {}),
                             **({"verifier_version": tests} if tests else {}),

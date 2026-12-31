@@ -596,7 +596,7 @@ def _not_held(built: list, reward, program) -> list:
 
 
 async def _metric_layout(entries: list[MetricEntry], **kwargs):
-    """`_instantiate_metrics`' aliases, directions and objective flags, without the instances.
+    """`_instantiate_metrics`' aliases, directions and objective flags, without the instances, and each entry's `scale`.
 
     Reading them builds each metric, and a judge named as a metric opens what
     it holds (an agent judge's sandbox): the instances are closed at once, and
@@ -608,7 +608,7 @@ async def _metric_layout(entries: list[MetricEntry], **kwargs):
     finally:
         # Closed whatever happens: an entry that fails leaves those built before it open otherwise.
         await _release(built)
-    return [(alias, None, direction, is_objective) for alias, _, direction, is_objective in layout]
+    return [(alias, None, direction, is_objective, entry.scale) for entry, (alias, _, direction, is_objective) in zip(entries, layout)]
 
 
 def _first_by_alias(*lists):
@@ -1019,11 +1019,12 @@ CELLS_VERSION = 1
 _NOT_SCORED = ("description", "tags")  # how an entry is browsed; the engine never reads them (`entries.py`)
 # A dataset's `config.batch_size`: how many rows run at once, the knob `evaluation.batch_size` and `--batch-size` already are, and those are not hashed.
 _NOT_SCORED_BY_DATASET = ("batch_size",)
+_NOT_SCORED_BY_METRIC = ("unit", "range")  # how a metric's value is read, once it is measured
 
 # The constructor kwargs through which a reward or a metric is given a language model, and an embedding model; one left unset falls back to the evaluation's default.
 _LANGUAGE_KWARGS = ("language_model", "panel_language_models", "smart_language_model", "sub_language_model")
 _EMBEDDING_KWARGS = ("embedding_model",)
-_METRIC_KEYS = ("class", "class_name", "alias", "direction", "objective")
+_METRIC_KEYS = ("class", "class_name", "alias", "direction", "objective", *_NOT_SCORED_BY_METRIC)
 # Metrics the framework scores differently since a release, by class: a cell scored before it holds the older number. Never drop one.
 _RESCORED = {
     synalinks.metrics.Accuracy: "atena-synalinks 0.11.7.post2: the mean of the rows",
@@ -1031,13 +1032,20 @@ _RESCORED = {
 }
 
 
+def _scored_metrics(metrics):
+    """A `metrics:` list, as written, less what no score depends on (`_NOT_SCORED_BY_METRIC`)."""
+    return [{k: v for k, v in m.items() if k not in _NOT_SCORED_BY_METRIC} if isinstance(m, dict) else m for m in metrics] if metrics else metrics
+
+
 def _scoring(entry, *, dataset: bool = False):
-    """A registry entry less what no score depends on (`_NOT_SCORED`); `dataset`: a dataset's, with its `config` less `_NOT_SCORED_BY_DATASET`."""
+    """A registry entry less what no score depends on (`_NOT_SCORED`); `dataset`: a dataset's, with its `config` less `_NOT_SCORED_BY_DATASET` and its `_scored_metrics`."""
     if not isinstance(entry, dict):
         return entry
     entry = {k: v for k, v in entry.items() if k not in _NOT_SCORED}
     if dataset and isinstance(entry.get("config"), dict):
         entry["config"] = {k: v for k, v in entry["config"].items() if k not in _NOT_SCORED_BY_DATASET}
+    if dataset and "metrics" in entry:
+        entry["metrics"] = _scored_metrics(entry["metrics"])
     return entry
 
 
@@ -1135,7 +1143,7 @@ def _fingerprints(
     used = set()
     for name, kwargs in [*([(reward.get("type"), reward.get("config") or {})] if isinstance(reward, dict) else []), *map(_metric_spec, metrics)]:
         used |= _defaults_used(name, kwargs if isinstance(kwargs, dict) else {})
-    dataset_part = [_scoring(dataset, dataset=True), evaluation.get("metrics")]
+    dataset_part = [_scoring(dataset, dataset=True), _scored_metrics(evaluation.get("metrics"))]
     # A judge under `metrics:` is told its scale as a reward is (`_instantiate_metrics` builds it through `get`).
     metric_changes = [part for name, kwargs in map(_metric_spec, metrics) if isinstance(name, str)
                      for part in (*_scale_part({"type": to_snake_case(name), "config": kwargs}), *_rescored_part(name))]
@@ -1604,7 +1612,7 @@ async def run_sweep(
 
             objectives = [synalinks.tuners.Objective("reward", direction=reward_direction)]
             objective_axes = [("reward", reward_direction)]
-            for alias, _, direction, is_obj in ds_metrics:
+            for alias, _, direction, is_obj, _ in ds_metrics:
                 if is_obj:
                     objectives.append(
                         synalinks.tuners.Objective(alias, direction=direction)
@@ -1806,6 +1814,7 @@ async def run_sweep(
             )
 
             results.latency[name] = _latency_names(cfg.dataset_metrics(ds_name), cfg.metrics)
+            results.scales[name] = {alias: scale for alias, *_, scale in ds_metrics}
             prepared.append(
                 {
                     "name": name,
@@ -1966,7 +1975,7 @@ async def run_sweep(
         results.read(
             ds_name,
             item["tuner"].oracle,
-            [(alias, direction) for alias, _, direction, _ in item["ds_metrics"]],
+            [(alias, direction) for alias, _, direction, _, _ in item["ds_metrics"]],
             item["reward_direction"],
             item["objectives"],
             item["reward_version"],

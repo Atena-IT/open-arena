@@ -83,7 +83,9 @@ low-tier key or an `agent` dataset, and at 1 for Harbor on a laptop. Too high
 does not error: throttled calls exhaust their retries, the rows score 0, and
 you see `All retries failed for ...` warnings and a too-low reward.
 
-**`metrics`**: a bare name or `{class, alias, direction, objective, ...}`.
+**`metrics`**: a bare name or `{class, alias, direction, objective, unit, range, ...}`.
+`unit` (text, `turns`) and `range` (`[0, 100]`, lowest then highest) say what
+the number is, in its rows of `result.json`; they convert and cut nothing.
 `direction` is optional: unset, it is `min` for a cost, tokens or latency
 measurement (`cost`, `reward_cost`, `embedding_cost`,
 `reward_embedding_cost`, `input_tokens`,
@@ -184,8 +186,10 @@ tasks' `tests/` alone changed, when their `task.toml` has
 
 `--no-cache` wipes the saved cells of **every** dataset of the evaluation, so
 everything runs, and is paid for, again. To redo part of a sweep, write a
-smaller evaluation. Changing only `batch_size`, `description` or `tags` needs
-no `--no-cache`. Two evaluations never share saved state.
+smaller evaluation. Changing only `batch_size`, `description`, `tags` or a
+metric's `unit` or `range` runs nothing again, and needs no `--no-cache` (a
+metric listed by its bare name does run again once written as a mapping). Two
+evaluations never share saved state.
 
 ## Cost and time
 
