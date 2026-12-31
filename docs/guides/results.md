@@ -125,7 +125,7 @@ needs to be read alone.
 | key | meaning |
 |---|---|
 | `model`, `dataset`, `metric` | the cell and the column |
-| `value` | the number, or `null` when the cell did not finish or that dataset does not measure that metric |
+| `value` | the number, or `null` when the cell did not finish, that dataset does not measure that metric, or its cost is not known |
 | `status` | the cell's outcome, the same on all of its rows |
 | `direction` | `max` or `min`: which way is better |
 | `unit`, `range` | only on a metric whose entry says them for this dataset: what the value counts (`"turns"`), and the lowest and the highest it can be (`[0, 100]`) |
@@ -270,6 +270,10 @@ the cell has no `cost` rather than a part of it
 the agent's run time divided by its model calls, so the commands it ran
 between calls are included. That is the wait a task costs, not the model's
 speed.
+
+A cell an [agent server](agent-servers.md#what-gets-recorded-and-scored) answered
+has no `cost` either when the agent did not report all its tokens, a run was cut
+or the model has no known price.
 
 ### The Pareto frontier
 

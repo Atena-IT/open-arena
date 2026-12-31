@@ -803,7 +803,7 @@ class AgentServerSpec(BaseModel):
         default_factory=dict,
         description="The agent's name for a `models` entry, by the entry's name, where it differs from the entry's `model`.",
     )
-    timeout_sec: float = Field(default=300, gt=0, description="How long one row may take, from sending it to the agent's last word.")
+    timeout_sec: float = Field(default=300, gt=0, le=14400, description="How long one row may take, from sending it to the agent's last word: 4 hours at most.")
 
     @field_validator("url")
     @classmethod

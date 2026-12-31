@@ -71,7 +71,10 @@ Each cell is named `<dataset>.<agent server>` (a leaderboard lists that name).
 `generator.instructions` is sent before the question (chat rows with a system
 prompt of their own go without it, as for a model alone); `prompt_template`,
 `prompt_variables`, `examples` and every other kind block are refused; model
-`params` are not sent. The platform does not run these, so `openarena push`
+`params` are not sent. A row that only another model answered fails, naming both:
+when it is the same model under a gateway's name, set `model` to the name the
+replies give and map the gateway's under `models:`. `timeout_sec` is 14400 at
+most. The platform does not run these, so `openarena push`
 leaves such an evaluation in the folder. Guide:
 https://atena-it.github.io/open-arena/guides/agent-servers/.
 
