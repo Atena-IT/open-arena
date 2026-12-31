@@ -1,36 +1,18 @@
 # License Apache 2.0: (c) 2026 Atena-Reply
 
-import ast
-import base64
 import errno
 import hashlib
 import itertools
 import json as _json
-import mimetypes
 import os
 import re
-import stat
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
-import jinja2
-import jinja2.sandbox
 import synalinks
 from synalinks.src.datasets.dataset import TOOLS_FIELD  # noqa: F401 — the request's `tools` field, re-exported for the tools program
 
-# Where a relative image or audio path in a row is read from: the folder of a dataset that has one (`FolderDataset`).
-MEDIA_DIR = "__media_dir__"
-# Set in a render that only checks a row's media files, none of which is read (`Dataset.check_media`): the paths a walk
-# of the dataset's folder has already listed as files inside it.
-CHECK_MEDIA = "__check_media__"
-# The first bytes of the image formats providers take, for an image that comes without a file name.
-_IMAGE_MAGIC = ((b"\x89PNG", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
-_URL = re.compile(r"(https?|data):")
-# The most a local image or audio file may weigh. It goes into the message as base64 (a third larger), for every row of
-# a batch: 20 MB is what OpenAI takes for an image and Gemini for a whole inline request; Anthropic's image limit is lower,
-# and its provider says so. A URL is not read here, and the framework downloads one whole, with no limit.
-MAX_MEDIA_BYTES = 20 * 1024 * 1024
+from openarena.rendering import JINJA, MEDIA_DIR, MediaError, RenderError, RowTemplate, next_batch  # noqa: F401 — `JINJA` for who parses a template
+
 # What tools, file browsers and runs leave in a folder: none of it is a dataset's own.
 _LEFT_BEHIND = {".git", ".open-arena", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".DS_Store", "Thumbs.db", "desktop.ini"}
 
@@ -83,125 +65,6 @@ def file_digest(path) -> str:
             chunk = file.read(1 << 20)
         digest.update(held)
     return digest.hexdigest()
-
-
-class MediaError(ValueError):
-    """A row's image or audio that cannot be read into its message."""
-
-
-def _media(context, value) -> tuple[bytes | None, str]:
-    """An image or audio value as `(bytes, file name)` when it holds the file, Hugging Face's undecoded
-    `{bytes, path}`, or a local file of the dataset's folder, read here; else `(None, the URL)`.
-    A row can come from someone else's dataset: a local path, or a `file:` URL, is read only from inside that folder.
-    It is read here, and not left to synalinks (`allow_media_root`): that allowance is process-wide, so one dataset's
-    folder would stay readable to every other dataset's rows, through a whole `image_url` part that skips this check."""
-    if isinstance(value, dict):
-        if isinstance(value.get("bytes"), (bytes, bytearray)) and value["bytes"]:
-            return bytes(value["bytes"]), value.get("path") or ""
-        value = value.get("path") or value.get("src")
-    if not isinstance(value, str) or not value:
-        raise MediaError(f"no image or audio in {value!r}")
-    if _URL.match(value):
-        return None, value
-    folder = context.get(MEDIA_DIR)
-    if not folder:
-        raise MediaError(f"{value!r} is a local file, and only a `folder` dataset has a folder to read one from; use a URL")
-    if value.startswith("file:"):
-        value = urllib.request.url2pathname(urllib.parse.urlparse(value).path)
-    if "\0" in value:
-        raise MediaError(f"{value!r} holds a NUL byte, so it names no file")
-    path = os.path.abspath(os.path.join(folder, value))
-    checking = context.get(CHECK_MEDIA)
-    # Listed already, so a file and inside the folder: its size is all a check still asks, without resolving it again.
-    if checking is not None and path in checking and os.stat(path).st_size <= MAX_MEDIA_BYTES:
-        return b"", path
-    # Resolved once: the path that is checked is the path that is read, so a link repointed in between changes nothing.
-    real = os.path.realpath(path)
-    if not Path(real).is_relative_to(os.path.realpath(folder)):
-        raise MediaError(f"{value!r} is outside the dataset's folder {folder}; an image or audio file is read only from inside it")
-    # shortcut: O_NOFOLLOW (refuse a link at the last part of the path) is not on Windows, where only the single resolution guards.
-    # O_NONBLOCK: opening a named pipe waits for a writer otherwise, before it can be refused as no file.
-    fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise MediaError(f"{value!r} ({path}) is not a file")
-    except BaseException:
-        os.close(fd)
-        raise
-    with os.fdopen(fd, "rb") as file:
-        size = info.st_size
-        raw = file.read(MAX_MEDIA_BYTES + 1) if size <= MAX_MEDIA_BYTES and checking is None else b""
-    if size > MAX_MEDIA_BYTES or len(raw) > MAX_MEDIA_BYTES:
-        raise MediaError(f"{value!r} ({path}) is {max(size, len(raw)):,} bytes, over the {MAX_MEDIA_BYTES:,}-byte limit for an image or audio file read into a message; use a smaller file")
-    return raw, path
-
-
-@jinja2.pass_context
-def as_image(context, value) -> dict:
-    """An image column's value as a chat message's `image_url` part: the file's bytes inlined, a URL left for
-    synalinks to read, one batch at a time."""
-    raw, where = _media(context, value)
-    if raw is not None:
-        mime = mimetypes.guess_type(where)[0] or next((m for magic, m in _IMAGE_MAGIC if raw.startswith(magic)), "image/png")
-        where = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
-    return {"type": "image_url", "image_url": {"url": where}}
-
-
-def _audio_format(raw: bytes) -> str:
-    """The format of audio bytes from their header: `flac`, `mp3`, `ogg`, else `wav`."""
-    if raw.startswith(b"fLaC"):
-        return "flac"
-    if raw.startswith(b"ID3") or raw[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
-        return "mp3"
-    if raw.startswith(b"OggS"):
-        return "ogg"
-    return "wav"
-
-
-@jinja2.pass_context
-def as_audio(context, value) -> dict:
-    """An audio column's value as an `input_audio` part in its file's `format` (`wav`, `mp3`, `flac`): the
-    file's bytes inlined, a URL left for synalinks to read, one batch at a time."""
-    raw, where = _media(context, value)
-    format = os.path.splitext(where.split("?")[0])[1].lstrip(".").lower() or (_audio_format(raw) if raw else "wav")
-    if raw is not None:
-        return {"type": "input_audio", "input_audio": {"data": base64.b64encode(raw).decode("ascii"), "format": format}}
-    return {"type": "input_audio", "input_audio": {"url": where, "format": format}}
-
-
-# The templates' Jinja environment: an unknown variable is an error, as in synalinks. `fromjson` reads a column
-# that holds JSON as text, the way many tool-calling datasets ship their tools and calls; `fromliteral` one
-# written as Python writes a list (`"['$6', '$7']"`); `as_image` and `as_audio` make a column a message's part.
-# Sandboxed: a template is a member's text, and a plain environment lets one reach Python itself
-# (`cycler.__init__.__globals__.os`), so a dataset preview could run a command. The sandbox refuses
-# underscored attributes; reading, looping, filtering and `.append` work as before.
-JINJA = jinja2.sandbox.SandboxedEnvironment(undefined=jinja2.StrictUndefined)
-JINJA.filters["fromjson"] = _json.loads
-JINJA.filters["fromliteral"] = ast.literal_eval
-JINJA.filters["as_image"] = as_image
-JINJA.filters["as_audio"] = as_audio
-
-
-class RowTemplate:
-    """A template that also sees the whole row as `row`: `row["Question Text"]` reads a column no identifier can name.
-
-    A column called `row` keeps its own value.
-    """
-
-    def __init__(self, source: str):
-        self.template = JINJA.from_string(source)
-
-    def render(self, **row) -> str:
-        return self._render(row, checking=None)
-
-    def check_media(self, row: dict, listed: frozenset = frozenset()) -> None:
-        """Render `row` to check the files its media filters name, reading none of them; `listed` as `CHECK_MEDIA` says."""
-        self._render(row, checking=listed)
-
-    def _render(self, row: dict, checking: frozenset | None) -> str:
-        # The media folder is the dataset's, never a column's: a row must not be able to move or switch off the check.
-        return self.template.render({"row": row, **row, MEDIA_DIR: self.template.globals.get(MEDIA_DIR), CHECK_MEDIA: checking})
 
 
 class ToolsTemplate(RowTemplate):
@@ -300,9 +163,9 @@ class Dataset(synalinks.datasets.Dataset):
     ):
         # Compiled first, so a template that does not parse fails before the source is opened (a Hub dataset downloaded).
         compiled = (
-            None if input_template is None else RowTemplate(input_template),
-            None if output_template is None else RowTemplate(output_template),
-            None if tools_template is None else ToolsTemplate(tools_template),
+            None if input_template is None else RowTemplate(input_template, "input_template"),
+            None if output_template is None else RowTemplate(output_template, "output_template"),
+            None if tools_template is None else ToolsTemplate(tools_template, "tools_template"),
         )
         # synalinks compiles the templates in a Jinja environment of its own, which has no `fromjson`: it is handed
         # stand-ins, present where the templates are, and the engine's own replace them.
@@ -321,6 +184,11 @@ class Dataset(synalinks.datasets.Dataset):
         )
         self.input_template, self.output_template, self.tools_template = input_template, output_template, tools_template
         self._input_tmpl, self._output_tmpl, self._tools_tmpl = compiled
+
+    def __iter__(self):
+        batches = super().__iter__()
+        while (batch := next_batch(batches)) is not None:
+            yield batch
 
     def _read_files(self, skip) -> dict[str, Path] | None:
         """The local files this dataset reads, by their name inside its source; None for one that reads none."""
@@ -378,6 +246,8 @@ class Dataset(synalinks.datasets.Dataset):
                         why = f"{e.filename} cannot be read: {e.strerror}" if isinstance(e, OSError) else str(e)
                         name = row.get("_path")
                         raise MediaError(f"row {number}{f' ({name})' if name else ''}: {why}") from None
+                    except RenderError:
+                        return  # the run says so, and rendering the rows left could take as long for each
                     except Exception:  # noqa: BLE001 - a row no template can render fails in the run, which says why
                         pass
         except MediaError:

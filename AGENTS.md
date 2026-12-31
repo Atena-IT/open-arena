@@ -22,6 +22,8 @@ dataset out, ranked on leaderboards. A uv project, Python 3.12+.
 - `src/openarena/datasets/` are the dataset providers (`platform.py` is what
   the ones reading a platform share), `rewards/` the reward catalog and the
   engine's own rewards, `leaderboard.py` gathers and ranks.
+- `src/openarena/rendering.py` renders a dataset's templates within limits, in a process of its own: it
+  imports nothing of the framework, which that process would take seconds to load.
 - `src/openarena/executors.py` is where an evaluation runs: an `Executor` takes a name and gives the
   result, `LocalExecutor` is the sweep in this process, which `openarena evaluations run` calls.
 - `src/openarena/remote.py` is `RemoteExecutor`, the `Executor` behind `openarena evaluations run --remote`: it asks

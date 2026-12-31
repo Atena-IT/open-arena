@@ -139,6 +139,12 @@ empty string. That catches a misspelled column on the first row instead of
 scoring a whole run against blanks. When a column really is optional, say so
 with `| default(...)`.
 
+A template's rendering is bounded. One row may use 1 GB of memory and 30
+seconds of computing, and render to 200 MB; the rows of one batch, to 512 MB
+together. Past a limit the dataset's cell fails, naming the template and the
+limit, and the other cells go on. An ordinary template is far below all of
+them. (On Windows, run openarena inside WSL: the limits need it.)
+
 Look at real rows before writing a template. For a Hugging Face dataset:
 
 ```shell
