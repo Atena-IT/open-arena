@@ -945,15 +945,17 @@ def test_a_second_push_of_a_new_workspace_finds_no_change(platform, tmp_path):
         entries.clear()
     init(tmp_path)
     push(tmp_path)
+    assert platform.entries("datasets")["hello-tasks"]["harbor"] == {"agent": "terminus-2"}
     before = len(platform.writes())
     assert "Nothing to push" in push(tmp_path)
     assert len(platform.writes()) == before
 
 
-def test_pull_writes_a_block_without_what_it_leaves_at_its_default(platform, pulled):
-    platform.entries("datasets")["hello-tasks"]["harbor"] = {"agent": "codex"}
+@pytest.mark.parametrize("agent", ["codex", "terminus-2"])
+def test_pull_writes_a_block_without_its_defaults_and_names_the_agent(platform, pulled, agent):
+    platform.entries("datasets")["hello-tasks"]["harbor"] = {"agent": agent}
     assert invoke("pull", str(pulled), "--force").exit_code == 0
-    assert registries(pulled)["datasets"]["hello-tasks"]["harbor"] == {"agent": "codex"}
+    assert registries(pulled)["datasets"]["hello-tasks"]["harbor"] == {"agent": agent}
     assert "Up to date" in invoke("pull", str(pulled)).output
     assert "Nothing to push" in push(pulled.parent)
 
@@ -1023,8 +1025,16 @@ def test_what_the_platform_fills_in_or_tidies_is_no_change(section, file, there)
 )
 def test_a_real_change_in_a_block_is_found(file, there):
     (field,) = file
-    plan = sync.plan("datasets", {"e": {**ROWS, **file}}, {"e": {**ROWS, **there}})
+    base = {"type": "harbor_tasks"} if field == "harbor" else ROWS
+    plan = sync.plan("datasets", {"e": {**base, **file}}, {"e": {**base, **there}})
     assert list(plan.change["e"]) == [field]
+
+
+def test_an_infinite_number_in_a_config_is_not_a_missing_one():
+    entry, unset = ({"type": "exact_match", "config": {"max_value": v}} for v in (float("inf"), None))
+    assert sync.plan("rewards", {"e": entry}, {}).add == {"e": entry}
+    assert sync.plan("rewards", {"e": entry}, {"e": entry}).same == ["e"]
+    assert sync.plan("rewards", {"e": entry}, {"e": unset}).change == {"e": {"config": entry["config"]}}
 
 
 # -- push: refusals -----------------------------------------------------------------------------------------------------

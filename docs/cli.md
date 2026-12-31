@@ -834,9 +834,9 @@ platform it came from, never to a file or the screen. To set or rotate a key, us
 An entry the platform serves is the engine's entry under its `name`, plus what the platform computes. `pull` keeps the
 engine's fields and drops the rest, and `push` compares in the same form, so an entry you did not edit since a `pull` or a
 `push` is *unchanged* however the platform words its defaults: an empty `tags`, a `None`, a field at its default are left
-out of both, inside a block such as `harbor:` or `healthcheck:` too (a pulled `harbor: {}` is the default agent). Values are
-compared as the engine reads them, a tag in lower case and a Dockerfile without the blank lines around it, and what is under
-`config:` as it is written.
+out of both, inside a block such as `harbor:` or `healthcheck:` too. Only the `agent` of a `harbor:` block is always named,
+default or not, so the file says what is measured. Values are compared as the engine reads them, a tag in lower case and a
+Dockerfile without the blank lines around it, and what is under `config:` as it is written.
 
 | registry (file) | endpoint | write permission | left out of the file (the platform's own) |
 |---|---|---|---|

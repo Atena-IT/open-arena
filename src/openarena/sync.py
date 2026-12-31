@@ -4,7 +4,8 @@
 
 A platform serves each entry as the engine's own entry (`config.entries`, the YAML of `configs/<registry>.yaml`) under its
 `name`, plus what the platform adds on read: prices, checks, a position, counts. `canonical` is the entry as the engine
-reads it: the fields of its model, no `None`, no value that is the field's default, in the entry and in each block of it.
+reads it: the fields of its model, no `None`, no value that is the field's default, in the entry and in each block of it
+(but the `agent` of a `harbor:` block, always named).
 Pulled and pushed entries are compared in that form, so an entry that was not edited since a pull or a push is unchanged
 however the platform words its defaults.
 
@@ -33,9 +34,9 @@ from typing import Any, get_args
 
 import yaml
 from pydantic import BaseModel
-from pydantic_core import PydanticUndefined
+from pydantic_core import PydanticUndefined, to_jsonable_python
 
-from openarena.config.entries import ENTRIES, NAME_PATTERN
+from openarena.config.entries import ENTRIES, NAME_PATTERN, HarborBlock
 from openarena.config.files import expand, references
 from openarena.folders import (
     EMPTY_DIGEST,
@@ -107,14 +108,18 @@ def _settings(model: type[BaseModel], entry: dict) -> dict:
 
 def canonical(section: str, entry: dict) -> dict:
     """`entry` as the engine reads it: what it sets of its model's fields (`_settings`), each value as the model keeps it (a tag
-    in lower case, a Dockerfile without the blanks around it), which is how the platform answers it."""
+    in lower case, a Dockerfile without the blanks around it), which is how the platform answers it. A `harbor:` block always
+    names its agent: it is what is measured, and a file must still say which when a later version has another default."""
     model = ENTRIES[section]
     said = _settings(model, {k: v for k, v in entry.items() if k in model.model_fields})
     try:
-        read = model.model_validate(said)
-        return read.model_dump(mode="json", exclude_defaults=True, exclude_computed_fields=True)
+        read = model.model_validate(said).model_dump(exclude_defaults=True, exclude_computed_fields=True)
+        said = to_jsonable_python(read)  # not `mode="json"`, which makes an infinite number in a `config` None
     except ValueError:  # what `check` refuses, or only the platform takes: as written
-        return said
+        pass
+    if isinstance(said.get("harbor"), dict):
+        said["harbor"] = {"agent": HarborBlock.model_fields["agent"].default, **said["harbor"]}
+    return said
 
 
 def _variable(*parts: str) -> str:
