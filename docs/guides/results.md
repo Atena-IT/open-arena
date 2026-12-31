@@ -143,7 +143,7 @@ needs to be read alone.
 | `on_frontier` | whether the model is on the dataset's Pareto frontier |
 | `reward_version` | a hash of the dataset's reward entry, with the models it names: rows with the same one were scored by the same reward. The code of a Harbor task's own verifier is not part of it: see `verifier_version` |
 | `verifier_version` | only on a dataset of [Harbor task folders](harbor-tasks.md): a hash of its tasks' `tests/`. Rows with the same one were scored by the same tests. Absent for a cell saved by openarena 1.2 or earlier, which did not record them |
-| `dataset_revision` | only on a [`huggingface`](datasets.md#providers) dataset: the commit of its repository the cell's rows were read at, also when the entry's `revision` is a branch, a tag or not set. A finished cell keeps its own when the dataset changes on the Hub. Absent for a cell saved by openarena 1.4 or earlier, and when the loader does not say the commit |
+| `dataset_revision` | only on a [`huggingface`](datasets.md#providers) dataset: the commit of its repository the cell's rows were read at, also when the entry's `revision` is a branch, a tag or not set. A finished cell keeps its own when the dataset changes on the Hub. Absent for a cell saved by openarena 1.4 or earlier, when `data_files` names a URL or an absolute path, and when the loader does not say the commit |
 | `source_dataset`, `agent_server`, `answered_by` | only on a dataset an [agent server](agent-servers.md) answered: the dataset it came from, who answered it, and the model names the agent's replies gave |
 
 `status` tells "did not run" apart from "ran and scored 0":

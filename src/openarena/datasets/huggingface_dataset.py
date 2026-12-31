@@ -1,7 +1,9 @@
 # License Apache 2.0: (c) 2026 Atena-Reply
 
+import os
 import re
 from pathlib import Path
+from urllib.parse import urlparse
 
 import synalinks
 
@@ -75,10 +77,20 @@ class HuggingFaceDataset(Dataset, synalinks.datasets.HuggingFaceDataset):
             streaming=streaming,
             **kwargs,
         )
-        self.commit = _commit(self._dataset)
+        self.commit = _commit(self._dataset) if _in_repository(kwargs.get("data_files")) else None
         # Images and audio come as their files' bytes, which `as_image` and `as_audio` hand on: decoding them would
         # need Pillow or torchcodec, and the model wants the file anyway.
         self._dataset = undecoded(self._dataset)
+
+
+def _in_repository(data_files) -> bool:
+    """Whether an entry's `data_files` (one, a list, or either per split) are all the repository's own: `load_dataset` reads
+    a relative path at the commit, and an absolute path or a URL where it is, whatever the commit."""
+    if isinstance(data_files, dict):
+        data_files = list(data_files.values())
+    if isinstance(data_files, list):
+        return all(map(_in_repository, data_files))
+    return data_files is None or not (os.path.isabs(data_files) or urlparse(data_files).scheme)
 
 
 def _commit(dataset) -> str | None:

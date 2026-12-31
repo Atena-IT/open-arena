@@ -664,6 +664,24 @@ def test_a_hub_dataset_says_the_commit_its_rows_were_read_at(hub, split, streami
         assert HuggingFaceDataset("org/bench", split=split, streaming=streaming, **TEMPLATES).commit is None
 
 
+@pytest.mark.parametrize("streaming", [True, False], ids=["streamed", "downloaded"])
+def test_a_hub_dataset_says_no_commit_for_data_files_outside_its_repository(hub, tmp_path, streaming):
+    """`load_dataset` reads an absolute path or a URL where it is, though its builder still has the repository's commit."""
+    (hub.folder / "mine.jsonl").write_text(json.dumps(ROWS[0]) + "\n")
+    (tmp_path / "theirs.jsonl").write_text(json.dumps(ROWS[1]) + "\n")
+    inside, outside = "mine.jsonl", str(tmp_path / "theirs.jsonl")
+
+    def read(data_files):
+        ds = HuggingFaceDataset("org/bench", streaming=streaming, data_files=data_files, **TEMPLATES)
+        return ds.commit, list(ds._iter_rows())
+
+    for files in (inside, [inside], {"test": inside}, {"test": [inside]}, [{"split": "test", "path": inside}]):
+        assert read(files) == ("a" * 40, ROWS[:1])
+    for files in (outside, f"file://{outside}", [outside], {"test": outside}, {"test": [outside]}, [{"split": "test", "path": [outside]}]):
+        assert read(files) == (None, ROWS[1:2])
+    assert read([inside, outside]) == (None, ROWS[:2])  # one of them is enough
+
+
 # -- Harbor task folders ---------------------------------------------------------
 
 
