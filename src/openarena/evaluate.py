@@ -1241,7 +1241,7 @@ def _follow_config(
     kept, cannot = {m for m, (tests, _) in found.items() if tests is not None}, {m: why for m, (_, why) in found.items() if why}
     # Said as `tests` when no other file of the tasks changed.
     changed = {m: ["tests" if k == "files" and "tests" in parts and "task" not in parts else k for k in parts if k not in _TELLING] for m, parts in changed.items()}
-    unscored = _unscored_harbor_cells(state_dir, ds_name)
+    unscored = _unscored_harbor_cells(state_dir, ds_name) if any("tests" in parts for parts in fingerprints.values()) else set()
     for trial in tuner.oracle.trials.values():
         model = trial.hyperparameters.values.get("language_model")
         if model in unscored and model in fingerprints and model not in changed and trial.status == trial_module.TrialStatus.COMPLETED:
@@ -1649,7 +1649,7 @@ async def run_sweep(
                 since = f"its {' and '.join(parts)} changed since it last ran"
                 if model in kept:
                     since = notes.get(model, since)
-                    then = "it is scored again from its Harbor trials, with no agent run (a row with no answer there runs)"
+                    then = "it is scored again from its Harbor trials, with no agent run" + ("" if model in notes else " (a row with no answer there runs)")
                 else:
                     then = "it runs again (not served from the cache)" + (f": {notes[model]}" if model in notes else "")
                 why = f"{name} · {model}: {since}, so {then}"
@@ -1826,6 +1826,7 @@ async def run_sweep(
                     "ds_metrics": ds_metrics,
                     "reward_direction": reward_direction,
                     "reward_version": _reward_version(written, ds_name, model_ids[0]),
+                    "only_kept": kept & {*notes},  # finished cells, taken back for their unscored trials alone
                     "verifier_versions": {m: content_hash(sorted(tests.items())) for m in model_ids if m not in unrecorded} if (tests := hashed[ds_name].get("tests")) else {},
                     "objectives": objective_axes,
                     "programs": programs,
@@ -1884,6 +1885,7 @@ async def run_sweep(
                     callbacks.insert(0, no_answer_guard(program) or _NoAnswerGuard(program))
                     for task in harbor_tasks(program):
                         task.slots, task.on_trial = slots, _trial_events(task, emit, item["name"], model_id, total, slots)
+                        task.only_kept = model_id in item["only_kept"]
                 # The billed calls of the cell's model and of its judges, for what each paid per token.
                 if (watch := prices.callback(model_id, item["kind"])) is not None:
                     callbacks.append(watch)

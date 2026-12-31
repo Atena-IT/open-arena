@@ -307,7 +307,8 @@ under test is not called.
 - A trial the new tests give no score counts 0 (broken tests, a sandbox that
   would not start), and its line in `harbor/trials.jsonl` stays `unscored` and
   says why. When no row of the cell gets a score, the cell fails. Either way the
-  next run tries those trials again, with no agent run.
+  next run tries those trials again. In a finished cell it runs no agent, not
+  even for a row whose agent gave no answer.
 - A file of `artifacts` that the agent never wrote is missing for the new tests
   too: write them to score its absence. A trial that Harbor ran no tests on, for
   how its agent failed, still gets no score.
@@ -702,10 +703,10 @@ cell's `reward_cost` (`reward_embedding_cost` for `cosine_similarity`), not its
 `cost`: list the metric to see it. A call billed nothing is priced at the
 arena's price; with no price, the metric has no value. A resumed or rescored
 cell books what its trial lines say and calls no judge again, unless the task's
-`tests/` changed: a trial they score again calls the judge, and only that new
-call counts. An older
-engine's lines do not say what their judge spent, so there too the metric has no
-value.
+`tests/` changed: a trial they score again calls the judge, and that new call
+counts in place of the old one. A judge call that a stopped run cut short counts
+too, in every later scoring. An older engine's lines do not say what their judge
+spent, so there too the metric has no value.
 
 ## Timeouts and attempts
 

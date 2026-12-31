@@ -168,6 +168,8 @@ CALLS = "calls.jsonl"
 UNSCORED = "unscored"
 # What a trial stopped before its end says on its line.
 CUT = "cut short: the sweep stopped while the trial ran (a restart of the backend, or a cancel); its row runs again on resume"
+# What the line of a stopped scoring's judge calls says (`_rescore`).
+CUT_SCORING = "cut short: the sweep stopped while the task's changed tests scored a finished trial; they score it again on resume, and no agent runs"
 
 log = logging.getLogger("uvicorn.error")
 
@@ -1138,6 +1140,8 @@ class HarborTask(Module):
         self.slots = None
         # Told each row's outcome (its answer's json, or None) as the row ends, set by the sweep.
         self.on_trial = None
+        # Set by the sweep for a finished cell run only to score its unscored trials: a row with no kept trial keeps its 0.
+        self.only_kept = False
         # The agent calls the model itself, not through the framework, so the cell's token and cost metrics would read
         # nothing. This model is never called: each trial's usage is added to its counters (`_book`), which those
         # metrics sum like any program's.
@@ -1299,7 +1303,7 @@ class HarborTask(Module):
             shutil.rmtree(copy, ignore_errors=True)
             if scored.get("reward_usage"):  # a line of its own: the trial's next scoring says only what its own judge spends
                 cell = {k: line.get(k) for k in ("dataset", "model", "agent", "question", "task", "row", "started_at")}
-                self._append({**cell, "trial": copy.name, "dir": str(source), "status": "failed", "error": CUT, "cut": True, **scored})
+                self._append({**cell, "trial": copy.name, "dir": str(source), "status": "failed", "cut": True, **scored, "error": CUT_SCORING})
             raise
         except Exception as e:  # noqa: BLE001 - a row its new tests cannot score scores 0; the cell goes on
             said = f"the task's changed tests gave no score: {masking.mask(reason(e), secrets)}"
@@ -1351,6 +1355,9 @@ class HarborTask(Module):
         row = inputs.get_json()
         self._take_over()
         key = row_key(row, bool(self.spec.get("tasks")))
+        if self.only_kept and not self._kept.get(key):
+            self._ended(None, "its agent gave no answer when the cell ran")
+            return None
         while self._kept.get(key):
             line = self._kept[key].pop(0)
             # An answered trial whose last scoring's copy is gone is scored again too, from the folder of its own.

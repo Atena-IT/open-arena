@@ -154,7 +154,8 @@ Each row's trial appends one line to `harbor/trials.jsonl`:
 `question`, `status` (`started` as it begins, then `answered` or `failed`;
 read each trial's last line; `unscored` is an answered trial that the task's
 changed tests have not given a score, `error` saying why when they tried), `cut`
-(stopped before its end, its row run again on resume), `answer`, `steps`, `rewards`,
+(stopped before its end, its row run again on resume; or, with only a
+`reward_usage`, a stopped scoring by changed tests: no agent runs), `answer`, `steps`, `rewards`,
 `error`, `seconds`, `input_tokens` (cached ones included), `cached_tokens`,
 `output_tokens`, `cost_usd`, `reward_usage` (what a task's own judge or
 embedding calls counted: the cell's `reward_cost` and `reward_embedding_cost`,

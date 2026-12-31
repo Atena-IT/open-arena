@@ -1862,3 +1862,34 @@ def test_a_cell_from_before_files_were_hashed_does_not_say_which_tests_scored_it
     (tmp_path / "tasks" / "a" / "instruction.md").write_text("Say bye.\n")
     with pytest.warns(UserWarning, match="so it runs again"):
         assert all("verifier_version" in row for row in asyncio.run(run_sweep(str(path), state_dir=state))["rows"])
+
+
+def test_a_plain_rerun_for_an_unscored_trial_starts_no_agent_for_a_row_that_had_no_answer(tmp_path, monkeypatch):
+    from harbor.trial.trial import Trial
+
+    runs, tested, down = [], [], [True]
+    path, state = _rescored(tmp_path, monkeypatch, runs, tested)
+    shutil.copytree(tmp_path / "tasks" / "a", tmp_path / "tasks" / "c")
+    fails = {"b"}
+    _trials(monkeypatch, runs, fails)
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    verify = Trial._run_separate_verifier
+
+    async def flaky(self, **kwargs):
+        if down and self.config.trial_name.startswith("a__"):
+            raise RuntimeError("Docker is down")
+        return await verify(self, **kwargs)
+
+    monkeypatch.setattr(Trial, "_run_separate_verifier", flaky)
+    _tests(tmp_path, "a", reward=0.5)
+    with pytest.warns(UserWarning, match="its tests changed"):
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    assert sorted(runs) == ["a", "b", "b", "c"]  # after an edit, a row with no answer runs
+    for _ in range(2):
+        with pytest.warns(UserWarning, match="have not scored all its trials"):
+            cells = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))
+        assert len(runs) == 4 and cells["m", "reward"][:2] == (pytest.approx(1 / 3), "COMPLETED")
+    down.clear()
+    with pytest.warns(UserWarning, match="have not scored all its trials"):
+        cells = _cells(asyncio.run(run_sweep(str(path), state_dir=state)))
+    assert (len(runs), tested) == (4, ["a"]) and cells["m", "reward"][:2] == (0.5, "COMPLETED")
