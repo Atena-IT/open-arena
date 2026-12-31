@@ -132,6 +132,16 @@ def _scalars(metrics: dict, where: str) -> dict[str, float]:
     return out
 
 
+class _ProgressBar(synalinks.callbacks.ProgbarLogger):
+    """The framework's progress bar, without the metrics that have no value (an unknown cost): it divides each."""
+
+    def on_test_batch_end(self, batch, logs=None):
+        super().on_test_batch_end(batch, {k: v for k, v in (logs or {}).items() if v is not None})
+
+    def on_test_end(self, logs=None):
+        super().on_test_end({k: v for k, v in (logs or {}).items() if v is not None})
+
+
 class _ProgressCallback(synalinks.callbacks.Callback):
     """Forward `program.evaluate` batch events to `on_event` for one cell; not `per_batch`, only its end (a Harbor
     cell is one batch, and tells each row as it ends: `_trial_events`)."""
@@ -524,8 +534,8 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
         elif key == "sandbox_cost":
             # The engine's own metric, which synalinks does not know: what a Harbor cell's sandboxes cost, named as aliased.
             instance = SandboxCost(**{**entry.kwargs, "name": entry.alias or entry.kwargs.get("name") or key})
-        elif key in COST_METRICS and not entry.objective:
-            # No value once a Harbor trial's cost is unknown. An objective is added up with the others and cannot be empty.
+        elif key in COST_METRICS:
+            # No value once a Harbor trial's cost, or an agent server run's, is unknown.
             instance = COST_METRICS[key](**{**entry.kwargs, "name": entry.alias or entry.kwargs.get("name") or key})
         elif entry.kwargs:
             # A model with params (`{model, ...params}`) is built here; the framework would read it as a saved config.
@@ -567,14 +577,14 @@ def _instantiate_metrics(entries: list[MetricEntry], *, context: str, target=Non
     return out
 
 
-def _latency_names(*entry_lists) -> set[str]:
-    """The names a dataset's latency metrics report under, aliases included; a name's first entry wins, as in `_first_by_alias`."""
+def _names_of(kinds, *entry_lists) -> set[str]:
+    """The names a dataset's metrics of `kinds` (`LATENCY`, `COST_METRICS`) report under, aliases included; a name's first entry wins, as in `_first_by_alias`."""
     named: dict[str, str] = {}
     for entries in entry_lists:
         for entry in entries:
             key = to_snake_case(entry.class_name)
             named.setdefault(entry.alias or entry.kwargs.get("name") or key, key)
-    return {name for name, key in named.items() if key in LATENCY}
+    return {name for name, key in named.items() if key in kinds}
 
 
 async def _release(resources) -> None:
@@ -1521,12 +1531,14 @@ async def run_sweep(
 
             objectives = [synalinks.tuners.Objective("reward", direction=reward_direction)]
             objective_axes = [("reward", reward_direction)]
+            costs = _names_of(COST_METRICS, cfg.dataset_metrics(ds_name), cfg.metrics)
             for alias, _, direction, is_obj in ds_metrics:
                 if is_obj:
-                    objectives.append(
-                        synalinks.tuners.Objective(alias, direction=direction)
-                    )
                     objective_axes.append((alias, direction))
+                    # The tuner adds its objectives up, and an unknown cost is no number. A grid runs every model whatever
+                    # they say, so a cost is only an axis of the frontier, which leaves out a model without one.
+                    if alias not in costs:
+                        objectives.append(synalinks.tuners.Objective(alias, direction=direction))
 
             tuner = synalinks.tuners.GridSearch(
                 hypermodel,
@@ -1717,7 +1729,7 @@ async def run_sweep(
                 }
             )
 
-            results.latency[name] = _latency_names(cfg.dataset_metrics(ds_name), cfg.metrics)
+            results.latency[name] = _names_of(LATENCY, cfg.dataset_metrics(ds_name), cfg.metrics)
             prepared.append(
                 {
                     "name": name,
@@ -1772,6 +1784,8 @@ async def run_sweep(
             total = _num_batches(rows if harbor else view)
             # The trace destinations' hook, on the program and its judges: idle outside `use_tracing`.
             callbacks = [OtelCallback(), _ProgressCallback(emit, item["name"], model_id, view, per_batch=not harbor, latency=results.latency[item["name"]])]
+            if verbose:
+                callbacks.append(_ProgressBar())
             monitor = None
             try:
                 # Built as the cell starts, not with the grid: a program and what it opens live for one cell.

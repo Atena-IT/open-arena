@@ -126,6 +126,8 @@ def test_a_variant_name_over_128_characters_is_refused():
         ({**AGENT, "url": "agent.example"}, "agent_servers.helpdesk.url"),
         ({"url": "http://agent.example"}, "agent_servers.helpdesk.assistant_id"),
         ({**AGENT, "graph": "x"}, "agent_servers.helpdesk.graph"),
+        ({**AGENT, "timeout_sec": 14401}, "agent_servers.helpdesk.timeout_sec"),
+        ({**AGENT, "timeout_sec": float("inf")}, "agent_servers.helpdesk.timeout_sec"),
     ],
 )
 def test_check_reads_an_agent_server_entry_strictly(entry, where):

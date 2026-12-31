@@ -12,6 +12,7 @@ import yaml
 
 import openarena.programs.agent_server_program as module
 from openarena.executors import LocalExecutor
+from openarena.leaderboard import board, rank
 
 UUID = "fe096781-5601-53d2-b2f6-0d3403f7e9ca"
 ANSWERS = {"What is 17*23?": "391", "Capital of Italy?": "Rome"}
@@ -38,6 +39,8 @@ class Servers:
         self.asked: list[str] = []  # every path requested
         self.refuse: dict[str, str] = {}  # host -> the text of its run's `error` event
         self.plain = False  # the answer as free text, not as JSON
+        self.silent: set[str] = set()  # the models whose tokens are not reported
+        self.answering: str | None = None  # the model every reply names, whichever was asked for
 
     def __call__(self, request):
         self.asked.append(request.url.path)
@@ -55,7 +58,7 @@ class Servers:
         usage = {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110}
         content = ANSWERS[question] if self.plain else json.dumps({"answer": ANSWERS[question]})
         answer = {"type": "ai", "id": f"a-{len(self.runs)}", "content": content,
-                  "usage_metadata": usage, "response_metadata": {"model_name": model.split("/")[-1]}}
+                  "usage_metadata": None if model in self.silent else usage, "response_metadata": {"model_name": self.answering or model.split("/")[-1]}}
         human = {"type": "human", "id": "h", "content": sent}
         return self._stream(("values", {"messages": [human, answer]}), ("end", {"status": "success"}))
 
@@ -124,6 +127,37 @@ def test_each_model_answers_each_dataset_through_each_agent_server(servers, tmp_
     )
     told = [e for e in events if e.get("dataset") == "questions.other"]
     assert told and all(e["source_dataset"] == "questions" and e["agent_server"] == "other" for e in told)
+
+
+@pytest.mark.parametrize("cost", ["cost", {"class": "cost", "alias": "usd", "objective": True, "direction": "min"}])
+def test_an_unknown_cost_is_no_cost_wherever_a_cell_is_read(servers, tmp_path, cost):
+    servers.silent = {"openai/gpt-5-nano"}
+    configs = _write(tmp_path, evaluation={
+        "datasets": ["questions"], "language_models": ["mini", "nano"], "agent_servers": ["helpdesk"], "metrics": [cost],
+    })
+    events, name = [], "cost" if cost == "cost" else "usd"
+    result = LocalExecutor(configs, tmp_path / "state", verbose=1).run("e", on_event=events.append)  # the progress bar shows it too
+
+    costs = _cells(result, name)
+    assert {r["status"] for r in result["rows"]} == {"COMPLETED"}
+    assert costs["questions.helpdesk", "mini"]["value"] > 0 and costs["questions.helpdesk", "nano"]["value"] is None
+    told = [e for e in events if e.get("model") == "nano" and e["event"] in ("batch", "cell_end")]
+    assert told and not [e for e in told if name in {**e.get("usage", {}), **e.get("metrics", {})}]
+    # As good as `mini` on the reward and free, it would share the frontier; without a cost it is not on it.
+    assert result["meta"]["frontier_by_ds"]["questions.helpdesk"] == ([] if cost == "cost" else ["mini"])
+    data = board([{"id": "r", "result": result}], eol=False)
+    assert {e["model"]: name in e["scores"]["questions.helpdesk"]["metrics"] for e in data["entries"]} == {"mini": True, "nano": False}
+    assert name not in rank(data)["shares"]
+    assert LocalExecutor(configs, tmp_path / "state").run("e")["rows"] == result["rows"]  # from the cache
+
+
+def test_a_cell_another_model_answered_fails_naming_both(servers, tmp_path):
+    servers.answering = "gpt-5-mini-2025-08-07"
+    with pytest.warns(UserWarning, match="only gpt-5-mini-2025-08-07 answered"):
+        result, events = _run(tmp_path)
+    assert {(r["model"], r["status"]) for r in result["rows"]} == {("mini", "COMPLETED"), ("nano", "FAILED")}
+    said = next(e["errors"]["nano"] for e in events if e["event"] == "dataset_end")
+    assert "asked for openai/gpt-5-nano, and only gpt-5-mini-2025-08-07 answered" in said
 
 
 def test_a_resume_asks_nothing_and_keeps_what_each_cell_recorded(servers, tmp_path):

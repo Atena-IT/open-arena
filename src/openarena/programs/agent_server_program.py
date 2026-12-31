@@ -7,10 +7,12 @@ The agent stays as it is and the sweep's axis names models. Each row is one stat
 message; a row of chat messages, as those messages, the way a model alone gets them. The answer is the run's
 `structured_response`, else the text of its last AI message after the last human one, read as JSON when the dataset has
 an output schema, and the run's messages are kept beside it, as an `agent:` dataset keeps them. A row it does not answer (an HTTP or run error,
-an interrupt, a stream that ends before the run does, the timeout) is warned about and predicts nothing.
+an interrupt, a stream that ends before the run does, the timeout, a reply past `MAX_EVENT` or `MAX_REPLY`), or that only
+other models than the one asked for answered, is warned about and predicts nothing.
 
 Tokens are counted per model call, by message id: the usage a `values` event holds, else the sum of the call's
-`messages` chunks, which are all that a call made inside a tool leaves. They are priced at the model entry's price.
+`messages` chunks, which are all that a call made inside a tool leaves. They are priced at the model entry's price. A run
+that does not say all its tokens, or a model with no price, has an unknown cost, and its cell none.
 """
 
 from __future__ import annotations
@@ -31,17 +33,26 @@ from synalinks.src.backend.pydantic.media import resolve_content_media
 from synalinks.src.modules.module import Module
 
 from openarena import masking
-from openarena.harbor_agents import token_cost
+from openarena.harbor_agents import _count
 from openarena.redaction import clean_error
 from openarena.traced_media import without_files
 from openarena.programs.a2a_program import CHAT_MESSAGE_SCHEMA, A2aAgent, http_client
-from openarena.programs.harbor_program import _add
+from openarena.programs.harbor_program import _add, _costed
 from openarena.programs.utils import answer_layout, safe_name
 
 # LangChain's message types, as the framework's chat roles.
 _ROLES = {"human": "user", "ai": "assistant", "system": "system", "tool": "tool", "function": "function"}
-# A dated version of a model name: `-2025-11-13`, `-20251001`, `-1106`, `@20251001`.
-_VERSION = re.compile(r"[-@](\d{8}|\d{4}(-\d{2}-\d{2})?)$")
+# The version at the end of a model name: `-2025-11-13`, `-20251001`, `-1106`, `@20251001`, `-001`, `-latest`.
+_VERSION = re.compile(r"[-@](\d{8}|\d{4}(-\d{2}-\d{2})?|00\d|latest)$")
+# How much of a server's reply is read, in bytes, and how long the first check waits: far past what an agent sends, so
+# that a reply with no end is left. A row's own time is the entry's `timeout_sec`.
+MAX_EVENT = 64_000_000  # one event holds the run's whole state, its images too: twice what Anthropic takes in a request
+MAX_REPLY = 1_000_000_000  # one run: its state again at each step, and every streamed token
+MAX_BODY = 10_000_000  # a reply that is no stream: an assistant's schemas, an error
+CHECK_SEC = 60
+MAX_SAID = 2000  # characters kept of what a failed row said
+# Asked of every reply: a compressed one has no size that can be told before it is unpacked.
+_PLAIN = {"accept-encoding": "identity"}
 
 
 class AgentServerUnavailable(RuntimeError):
@@ -49,19 +60,19 @@ class AgentServerUnavailable(RuntimeError):
 
 
 def same_model(sent: str, reported: str) -> bool:
-    """Whether the model a reply names is the one asked for, past the provider's prefix and a version's date."""
+    """Whether the model a reply names is the one asked for, past the provider's prefix, a version and a tag it leaves out."""
 
     def bare(name: str) -> str:
         return _VERSION.sub("", name.strip().lower().rsplit("/", 1)[-1])
 
     # The name sent may start with a provider (`openai:`) or end with a tag (`qwen:7b`), which read alike.
-    return bare(reported) in (bare(sent), bare(re.sub(r"^[a-z_]+:", "", sent)))
+    names = (sent, re.sub(r"^[a-z_]+:", "", sent))
+    return bare(reported) in {bare(n) for name in names for n in (name, re.sub(r":[^:/]+$", "", name))}
 
 
 def _once(name: str) -> str:
     """A name its streamed chunks joined to itself (`gpt-5gpt-5`), written once."""
-    repeated = re.fullmatch(r"(.{3,}?)\1+", name)
-    return repeated.group(1) if repeated else name
+    return name[: (name + name).find(name, min(3, len(name)))]  # where the name meets itself again: its end, for most
 
 
 def _allowed(field: dict, defs: dict) -> set | None:
@@ -113,27 +124,48 @@ def _messages_in(node):
             yield from _messages_in(value)
 
 
+async def _chunks(response: httpx.Response, limit: int):
+    """A reply's bytes as they come; raises past `limit`."""
+    packed = response.headers.get("content-encoding", "identity")
+    if packed.lower() != "identity":
+        raise ValueError(f"the reply is compressed ({packed[:50]}), which was not asked for")
+    size = 0
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > limit:
+            raise ValueError(f"the reply (HTTP {response.status_code}) is over {limit / 1e6:g} MB")
+        yield chunk
+
+
+async def _body(response: httpx.Response) -> bytes:
+    """A whole reply that is no stream of events."""
+    return b"".join([chunk async for chunk in _chunks(response, MAX_BODY)])
+
+
 async def _events(response: httpx.Response):
     """The stream's `(event, data)` pairs.
 
     Lines end at newlines only: `httpx`'s `aiter_lines` also splits at U+2028, which a JSON string may hold.
     """
-    buffer, event, data = bytearray(), "", []
-    async for chunk in response.aiter_bytes():
+    buffer, event, data, size = bytearray(), "", [], 0  # `size`: the event's bytes in the lines already read
+    async for chunk in _chunks(response, MAX_REPLY):
         buffer += chunk
-        if b"\n" not in chunk:
-            continue
-        *lines, buffer = buffer.split(b"\n")
+        lines = []
+        if b"\n" in chunk:
+            *lines, buffer = buffer.split(b"\n")
         for line in lines:
+            size += len(line) + 1
             line = line.rstrip(b"\r")
             if not line:
                 if event:
                     yield event, json.loads(b"\n".join(data) or b"null")
-                event, data = "", []
+                event, data, size = "", [], 0
             elif line.startswith(b"event:"):
                 event = line[6:].strip().decode()
             elif line.startswith(b"data:"):
                 data.append(bytes(line[5:]))
+        if size + len(buffer) > MAX_EVENT:
+            raise ValueError(f"one event of the stream is over {MAX_EVENT / 1e6:g} MB")
 
 
 def answer_schema(dataset, generator: dict) -> dict | None:
@@ -152,6 +184,7 @@ class _Run:
         self.state: dict = {}
         self.error: dict | None = None
         self.interrupt = None
+        self.refused = False  # the server ran nothing: out of reach, or an HTTP error
         self.ended, self.status = False, None
         self.snapshots: dict[str, tuple[int, int]] = {}  # a call's tokens as a state holds them
         self.chunks: dict[str, tuple[int, int]] = {}  # and as its streamed chunks add up
@@ -183,9 +216,9 @@ class _Run:
         key = message.get("id") or json.dumps(message, sort_keys=True)
         self.calls.add(key)
         if name:
-            self.names[key] = _once(name)
+            self.names[key] = _once(name)[:200]
         if usage:
-            spent = (usage.get("input_tokens") or 0, usage.get("output_tokens") or 0)
+            spent = (_count(usage.get("input_tokens")) or 0, _count(usage.get("output_tokens")) or 0)
             if message.get("type") == "AIMessageChunk" and tokens is self.chunks:  # a part, not the whole message
                 before = tokens.get(key, (0, 0))
                 spent = (before[0] + spent[0], before[1] + spent[1])
@@ -194,6 +227,14 @@ class _Run:
     def tokens(self) -> tuple[int, int]:
         merged = {**self.chunks, **self.snapshots}.values()
         return sum(t[0] for t in merged), sum(t[1] for t in merged)
+
+    def untold(self) -> str | None:
+        """Why the run may have spent more than its `tokens`; None when it said them all."""
+        if not (self.ended or self.error) or self.status == "timeout":
+            return "a run was cut before its end"
+        # Counted, not matched by id: a call's name and its usage may come in chunks with ids of their own.
+        told = sum(any(spent) for spent in {**self.chunks, **self.snapshots}.values())
+        return "the agent does not report the tokens of every model call" if told < max(1, len(self.names)) else None
 
     def answer(self, mask) -> tuple[Any, list[dict]]:
         """The `structured_response`, else the last AI message's text, and the messages; raises for a run with no answer."""
@@ -301,14 +342,19 @@ class AgentServerAgent(Module):
 
     async def check_schema(self) -> None:
         """Before the first row: the assistant's context has to take the model. Raises `AgentServerUnavailable` when it cannot."""
+        allowed, limit = None, min(self.timeout_sec, CHECK_SEC)
         try:
-            async with http_client(self.connection) as http:
+            async with asyncio.timeout(limit), http_client(self.connection) as http:
                 schema = await self._context_schema(http)
             fields = (schema or {}).get("properties")
+            if fields and self.model_field in fields:
+                allowed = _allowed(fields[self.model_field], schema.get("$defs") or {})
+        except TimeoutError:
+            raise AgentServerUnavailable(self._mask(f"Agent server {self.url}: no answer within {limit:g}s to the first check")) from None
         except (httpx.HTTPError, httpx.InvalidURL) as e:
             why = self._mask(f"Agent server {self.url}: cannot reach it: {str(e) or type(e).__name__}")
             raise AgentServerUnavailable(why) from None
-        except (ValueError, LookupError, TypeError, AttributeError) as e:  # a `url` that is something else's
+        except (ValueError, LookupError, TypeError, AttributeError, RecursionError) as e:  # a `url` that is something else's
             why = f"the reply is not an Agent Server's, check the entry's `url` ({type(e).__name__}: {e})"
             raise AgentServerUnavailable(self._mask(f"Agent server {self.url}: {why}")[:600]) from None
         if not fields:
@@ -321,7 +367,6 @@ class AgentServerAgent(Module):
                 f"{where} has no field `{self.model_field}` in its context (it has: {', '.join(sorted(fields))}). "
                 "Set the entry's `model_field` to the one that takes the model."
             )
-        allowed = _allowed(fields[self.model_field], schema.get("$defs") or {})
         if allowed is not None and self.model not in allowed:
             raise AgentServerUnavailable(
                 f"{where} does not accept {self.model}; it accepts: {', '.join(sorted(map(str, allowed)))}. "
@@ -333,21 +378,23 @@ class AgentServerAgent(Module):
         try:
             uuid.UUID(assistant)
         except ValueError:  # a graph's name: the schemas are asked for by assistant id
-            found = self._reply(await http.post(f"{self.url}/assistants/search", json={"graph_id": assistant, "limit": 1}))
+            found = await self._reply(http, "POST", "/assistants/search", json={"graph_id": assistant, "limit": 1})
             if not found:
                 return None
             assistant = found[0]["assistant_id"]
-        return (self._reply(await http.get(f"{self.url}/assistants/{assistant}/schemas")) or {}).get("context_schema")
+        return (await self._reply(http, "GET", f"/assistants/{assistant}/schemas") or {}).get("context_schema")
 
-    def _reply(self, response: httpx.Response):
+    async def _reply(self, http, method: str, path: str, **sent):
         """The JSON of a reply; None from a server without that endpoint, or without that assistant."""
+        async with http.stream(method, self.url + path, headers=_PLAIN, **sent) as response:
+            body = await _body(response)
+        text = self._mask(body.decode(errors="replace")) if response.is_error else ""  # masked before a cut: a key at it is not left half shown
         if response.status_code in (404, 405, 422):
-            self._refusal = f" (HTTP {response.status_code}: {self._mask(response.text)[:200]})"
+            self._refusal = f" (HTTP {response.status_code}: {text[:200]})"
             return None
         if response.is_error:
-            said = self._mask(response.text)[:500]  # masked before the cut: a key at it is not left half shown
-            raise AgentServerUnavailable(self._mask(f"Agent server {self.url}: HTTP {response.status_code}: {said}"))
-        return response.json()
+            raise AgentServerUnavailable(self._mask(f"Agent server {self.url}: HTTP {response.status_code}: {text[:500]}"))
+        return json.loads(body)
 
     async def _sent(self, row: dict, chat: bool) -> list[dict]:
         """What the agent is sent for `row`: the row as JSON in one user message, or with `chat` its own messages, as a
@@ -365,7 +412,7 @@ class AgentServerAgent(Module):
     async def ask(self, row: dict, chat: bool = False) -> tuple[Any, list[dict]]:
         """One run over `row` (`chat`: a row of chat messages): the agent's answer and the run's messages.
 
-        Raises for a row it did not answer. What the run spent is counted either way.
+        Raises for a row it did not answer, or that another model did. What the run spent is counted either way.
         """
         body = {
             "assistant_id": self.assistant_id,
@@ -381,30 +428,48 @@ class AgentServerAgent(Module):
         try:
             # A deadline of its own: the server's heartbeats keep a per-read timeout from ever firing.
             async with asyncio.timeout(self.timeout_sec):
-                async with self._http.stream("POST", f"{self.url}/runs/stream", json=body) as response:
+                async with self._http.stream("POST", f"{self.url}/runs/stream", json=body, headers=_PLAIN) as response:
                     if response.is_error:
-                        await response.aread()
-                        raise ValueError(f"HTTP {response.status_code}: {self._mask(response.text)[:500]}")
+                        run.refused = True
+                        said = (await _body(response)).decode(errors="replace")
+                        raise ValueError(f"HTTP {response.status_code}: {self._mask(said)[:500]}")
                     async for event, data in _events(response):
                         run.read(event, data)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            run.refused = True
+            raise
         finally:
             self._book(run, time.monotonic() - started)
-        return run.answer(self._mask)
+        answer = run.answer(self._mask)
+        self._check_model(set(run.names.values()))
+        return answer
 
     def _book(self, run: _Run, elapsed: float) -> None:
         prompt, completion = run.tokens()
-        cost = token_cost(self.model_id, prompt, completion)
+        untold = run.untold()
+        cost = 0.0
+        if not run.refused:
+            cost = _costed({} if untold else {"input_tokens": prompt, "output_tokens": completion}, self.model_id)["cost_usd"]
         _add(
-            self.language_model, prompt_tokens=prompt, completion_tokens=completion, cost=cost or 0.0,
+            self.language_model, prompt_tokens=prompt, completion_tokens=completion, cost=cost,
             calls=len(run.calls), elapsed_s=elapsed if run.calls else 0.0,
         )
-        if cost is None and run.ended and run.status in (None, "success"):
-            why = f"no price for {self.model_id}" if prompt or completion else "the agent reports no token usage"
-            self._warn_once("cost", f"{why}, so its cost reads 0")
-        names = set(run.names.values())
-        self.answered_by |= names
-        if not all(same_model(self.model, name) for name in names):
-            self._warn_once("model", f"asked for {self.model}, the replies name {', '.join(sorted(names))}")
+        if cost is None:
+            self._warn_once("cost", f"{untold or f'no price for {self.model_id}'}, so the cell has no cost")
+        self.answered_by |= set(run.names.values())
+
+    def _check_model(self, names: set[str]) -> None:
+        """Raises when the replies name models and none is the one asked for: by the name sent, or by the entry's `model`,
+        which a name of the agent's own (`models`) stands for. A helper model beside it is only said."""
+        others = sorted(n for n in names if not (same_model(self.model, n) or same_model(self.model_id, n)))
+        listed = ", ".join(others)[:300]
+        if others and len(others) == len(names):
+            raise ValueError(
+                f"asked for {self.model}, and only {listed} answered. If that is the same model, make the name in the "
+                "replies the `model` of its `models.yaml` entry, and the agent's name for it the entry's `models`"
+            )
+        if others:
+            self._warn_once("model", f"asked for {self.model}, and {listed} answered too")
 
     async def call(self, inputs, training=False):
         if inputs is None:
@@ -422,8 +487,8 @@ class AgentServerAgent(Module):
             return JsonDataModel(json={**out, "messages": messages}, schema=self.output_schema, name=self.name)
         except Exception as e:  # noqa: BLE001 - said, then scored as no answer, as a model's failed call is
             why = f"no answer within {self.timeout_sec:g}s" if isinstance(e, TimeoutError) else str(e) or type(e).__name__
-            self.last_failure = self._mask(why)
-            self._warn(why)
+            self.last_failure = self._mask(why)[:MAX_SAID]
+            self._warn(self.last_failure)
             return None
 
     async def close(self) -> None:
@@ -487,7 +552,7 @@ async def build_agent_server(
     if return_inputs:  # refuses an input field named as one of the answer's
         answer_layout(dataset, "agent", {"schema": module.schema, "return_inputs": True})
     await module.check_schema()
-    await asyncio.to_thread(token_cost, model_id, 1, 1)  # a price is read, and kept, before the first row and off the loop
+    await asyncio.to_thread(_costed, {}, model_id)  # a price is read, and kept, before the first row and off the loop
     outputs = await module(inputs)
     if return_inputs:
         outputs = await synalinks.ops.concat(inputs, outputs, name="inputs_and_answer")

@@ -3,12 +3,15 @@
 """The agent server program: a remote agent answers each row through the Agent Server API, the server faked.
 
 The request it sends, what it reads off the stream (the answer, the steps, each model call's tokens once), when a row
-counts as unanswered, the check of the assistant's context schema before the first row, and that no header is shown.
+counts as unanswered or its cost as unknown, how much of a reply is read and for how long, the check of the assistant's
+context schema before the first row, and that no header is shown.
 The event shapes are the ones `langgraph-api` 0.20.7 sends.
 """
 
 import asyncio
+import gzip
 import json
+import time
 import warnings
 from types import SimpleNamespace
 
@@ -19,8 +22,10 @@ import synalinks
 from synalinks.src.backend import JsonDataModel
 
 import openarena.programs.agent_server_program as module
+from openarena import harbor_agents
 from openarena.evaluate import _NoAnswerGuard, keras_tuner
 from openarena.programs.agent_server_program import AgentServerAgent, AgentServerUnavailable, build_agent_server, same_model
+from openarena.programs.harbor_program import COST_METRICS
 from openarena.rewards import get
 from synalinks.src.backend.pydantic import media
 
@@ -86,8 +91,13 @@ class _Server:
 
 @pytest.fixture(autouse=True)
 def _prices(monkeypatch):
-    """Token prices without a price table: only `openai/gpt-5-mini` has one."""
-    monkeypatch.setattr(module, "token_cost", lambda model, i, o: i * 1e-6 + o * 2e-6 if model == "openai/gpt-5-mini" and (i or o) else None)
+    """Token prices without a price table: `openai/gpt-5-mini` has one, a local model is free, any other has none."""
+    rates = {"openai/gpt-5-mini": (1e-6, 2e-6), "ollama/qwen3": (0.0, 0.0)}
+
+    def token_cost(model, i, o, cached=None):
+        return i * rates[model][0] + o * rates[model][1] if model in rates and (i or o) else None
+
+    monkeypatch.setattr(harbor_agents, "token_cost", token_cost)
 
 
 def _serve(monkeypatch, server):
@@ -256,15 +266,43 @@ def test_no_header_value_is_shown(monkeypatch):
     assert "401" in str(refused.value) and "tok-abcdef" not in str(refused.value)
 
 
-def test_a_model_other_than_the_one_asked_is_warned_about_once(monkeypatch):
+def test_a_row_another_model_answered_fails_naming_both(monkeypatch):
     _serve(monkeypatch, _Server(_values(_human("q"), _ai("a1", '{"answer": "4"}', name="gpt-4o")), _end()))
+    agent = _agent()
+    with pytest.warns(UserWarning, match="gpt-4o"):
+        assert _answer(agent) is None
+    assert "asked for openai:gpt-5-mini, and only gpt-4o answered" in agent.last_failure
+    assert agent.answered_by == {"gpt-4o"}
+    assert _spent(agent, "cost") == pytest.approx(20e-6)  # it was paid for all the same
+
+
+@pytest.mark.parametrize(
+    "sent, model_id, reported",
+    [
+        ("openai:gpt-5-mini", "openai/gpt-5-mini", "gpt-5-mini-2025-08-07"),  # dated
+        ("openrouter:openai/gpt-5-mini", "openrouter/openai/gpt-5-mini", "openai/gpt-5-mini"),  # behind a provider's prefix
+        ("fast", "openai/gpt-5-mini", "gpt-5-mini-2025-08-07"),  # mapped: the reply gives the entry's `model`
+        ("openai:gpt-5-mini-eu", "openai/gpt-5-mini", "gpt-5-mini-eu"),  # mapped: the reply gives the agent's name
+        ("openai:gpt-5-mini", "openai/gpt-5-mini", None),  # no name at all
+    ],
+)
+def test_a_row_the_model_asked_for_answered_is_kept_under_any_of_its_names(monkeypatch, sent, model_id, reported):
+    _serve(monkeypatch, _Server(_values(_human("q"), _ai("a1", '{"answer": "4"}', name=reported)), _end()))
+    monkeypatch.setattr(harbor_agents, "token_cost", lambda *a: 1e-6)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert _answer(_agent(model=sent, model_id=model_id)).get_json()["answer"] == "4"
+
+
+def test_a_helper_model_beside_the_one_asked_is_warned_about_once(monkeypatch):
+    helper = _ai("s1", "a title", name="gpt-4o")
+    _serve(monkeypatch, _Server(_values(helper, namespace="|title:1"), _values(_human("q"), _ai("a1", '{"answer": "4"}')), _end()))
     agent = _agent()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         assert _answer(agent) is not None and _answer(agent) is not None
     [warning] = caught
-    assert "asked for openai:gpt-5-mini" in str(warning.message) and "gpt-4o" in str(warning.message)
-    assert agent.answered_by == {"gpt-4o"}
+    assert "asked for openai:gpt-5-mini, and gpt-4o answered too" in str(warning.message)
 
 
 @pytest.mark.parametrize(
@@ -278,6 +316,10 @@ def test_a_model_other_than_the_one_asked_is_warned_about_once(monkeypatch):
         ("openai:gpt-5", "gpt-5-mini", False),
         ("openai:gpt-5.1", "gpt-5", False),
         ("anthropic:claude-opus-4", "claude-opus-4-1", False),
+        ("anthropic:claude-3-5-haiku-latest", "claude-3-5-haiku-20241022", True),
+        ("google_genai:gemini-2.0-flash", "gemini-2.0-flash-001", True),
+        ("openrouter:deepseek/deepseek-r1:nitro", "deepseek/deepseek-r1", True),
+        ("ollama:qwen:7b", "qwen:14b", False),
     ],
 )
 def test_model_names_are_compared_past_the_provider_and_the_date(sent, reported, same):
@@ -286,13 +328,153 @@ def test_model_names_are_compared_past_the_provider_and_the_date(sent, reported,
 
 def test_a_cost_nothing_can_price_is_said_once(monkeypatch):
     _serve(monkeypatch, _Server(*ANSWERED))
-    agent = _agent(model_id="acme/unlisted")
+    agent = _agent(model="acme/unlisted", model_id="acme/unlisted")
+    _serve(monkeypatch, _Server(_values(_human("q"), _ai("a1", '{"answer": "391"}', name="unlisted")), _end()))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         _answer(agent)
         _answer(agent)
     [warning] = caught
-    assert "no price for acme/unlisted" in str(warning.message) and _spent(agent, "cost") == 0 and _spent(agent, "prompt_tokens") == 20
+    assert "no price for acme/unlisted, so the cell has no cost" in str(warning.message)
+    assert _unknown(agent) and _spent(agent, "prompt_tokens") == 20
+
+
+def _unknown(agent, metric="cost"):
+    """Whether the cell's metric has no value for the rows `agent` answered."""
+    cost = COST_METRICS[metric]()
+    cost.bind_program(agent)
+    return cost.result() is None
+
+
+SILENT = _ai("a1", '{"answer": "391"}', usage=None)
+PRICED = ("cost", "avg_cost_per_call", "program_cost", "program_avg_cost_per_invocation")  # what the agent's own calls add up to
+
+
+@pytest.mark.parametrize(
+    "server, model_id, known",
+    [
+        ({"events": ANSWERED}, "openai/gpt-5-mini", True),
+        ({"events": (_values(_human("q"), SILENT), _end())}, "openai/gpt-5-mini", False),  # no usage
+        ({"events": (_values(_human("q"), _ai("a1", '{"answer": "391"}', usage=(0, 0))), _end())}, "openai/gpt-5-mini", False),
+        ({"events": (_values(_human("q"), _ai("a1", '{"answer": "391"}', usage=(-900, 5))), _end())}, "openai/gpt-5-mini", True),
+        ({"events": (_values(_human("q"), _ai("a0"), SILENT), _end())}, "openai/gpt-5-mini", False),  # one call's is a part
+        ({"events": (PARTIAL,)}, "openai/gpt-5-mini", False),  # cut: a call it had not told of may be billed
+        ({"events": (PARTIAL, _end("timeout"))}, "openai/gpt-5-mini", False),
+        ({"events": (PARTIAL, _end("error"))}, "openai/gpt-5-mini", True),  # failed, and said what it spent
+        ({"events": (("error", {"error": "ValueError", "message": "boom"}),)}, "openai/gpt-5-mini", False),
+        ({"status": 503, "body": {"detail": "down"}}, "openai/gpt-5-mini", True),  # it ran nothing
+        ({"events": (_values(_human("q"), {**SILENT, "response_metadata": {}}), _end())}, "ollama/qwen3", True),  # no bill
+    ],
+)
+def test_a_cost_the_server_does_not_say_is_unknown_never_0(monkeypatch, server, model_id, known):
+    server = dict(server)
+    _serve(monkeypatch, _Server(*server.pop("events", ()), **server))
+    agent = _agent(model_id=model_id)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _answer(agent)
+    assert [_unknown(agent, metric) for metric in COST_METRICS] == [name in PRICED and not known for name in COST_METRICS]
+    assert _spent(agent, "cost") >= 0
+
+
+class _Sending(httpx.AsyncByteStream):
+    """A reply that never ends: `first`, then `chunk` for ever, `pause` seconds apart. `sent` counts its bytes."""
+
+    def __init__(self, first=b"", chunk=b"x" * 1000, pause=0.0):
+        self.first, self.chunk, self.pause, self.sent = first, chunk, pause, 0
+
+    async def __aiter__(self):
+        yield self.first
+        while True:
+            self.sent += len(self.chunk)
+            yield self.chunk
+            await asyncio.sleep(self.pause)
+
+
+@pytest.mark.parametrize(
+    "stream, status, limit, why",
+    [
+        (_Sending(b"event: values\ndata: "), 200, 50_000, "one event of the stream is over 0.05 MB"),  # a line with no end
+        (_Sending(b"event: values\n", b"data:\n" * 100), 200, 50_000, "one event of the stream is over 0.05 MB"),
+        (_Sending(chunk=b"event: metadata\ndata: {}\n\n" * 40), 200, 200_000, "the reply (HTTP 200) is over 0.2 MB"),
+        (_Sending(), 500, 20_000, "the reply (HTTP 500) is over 0.02 MB"),
+    ],
+)
+def test_a_reply_past_its_limit_is_left_there(monkeypatch, stream, status, limit, why):
+    monkeypatch.setattr(module, "MAX_EVENT", 50_000)
+    monkeypatch.setattr(module, "MAX_REPLY", 200_000)
+    monkeypatch.setattr(module, "MAX_BODY", 20_000)
+    stream.sent = 0
+    _serve(monkeypatch, lambda request: httpx.Response(status, stream=stream))
+    agent = _agent()
+    with pytest.warns(UserWarning):
+        assert _answer(agent) is None
+    assert why in agent.last_failure and stream.sent <= limit + 2 * len(stream.chunk)
+
+
+def test_a_state_larger_than_a_model_takes_in_one_request_is_read(monkeypatch):
+    picture = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "A" * 33_000_000}}
+    _serve(monkeypatch, _Server(_values({**_human("q"), "content": [picture]}, _ai("a1", '{"answer": "391"}')), _end()))
+    assert _answer(_agent()).get_json()["answer"] == "391"
+
+
+def test_a_compressed_reply_is_refused(monkeypatch):
+    # Its size is not known before it is unpacked.
+    asked = []
+
+    def compressed(request):
+        asked.append(request.headers["accept-encoding"])
+        return httpx.Response(200, headers={"content-encoding": "gzip"}, stream=_Sending(gzip.compress(_sse(*ANSWERED))))
+
+    _serve(monkeypatch, compressed)
+    agent = _agent()
+    with pytest.warns(UserWarning):
+        assert _answer(agent) is None
+    assert asked == ["identity"] and "compressed (gzip)" in agent.last_failure
+
+
+def test_what_a_failed_row_says_is_cut(monkeypatch):
+    _serve(monkeypatch, _Server(("error", {"error": "ValueError", "message": "no " * 100_000}), _end("error")))
+    agent = _agent()
+    with pytest.warns(UserWarning) as caught:
+        _answer(agent)
+    assert agent.last_failure.startswith("ValueError: no no") and len(agent.last_failure) <= 2000
+    assert max(len(str(w.message)) for w in caught) < 2100
+
+
+def test_a_long_name_that_is_no_repetition_takes_no_time(monkeypatch):
+    long = "a" * 200_000 + "b"
+    _serve(monkeypatch, _Server(_values(_human("q"), _ai("a1", '{"answer": "4"}', name=long)), _end()))
+    agent, started = _agent(), time.monotonic()
+    with pytest.warns(UserWarning):
+        assert _answer(agent) is None
+    assert time.monotonic() - started < 2 and max(map(len, agent.answered_by)) <= 200
+
+
+@pytest.mark.parametrize("path", ["/assistants/search", "/schemas"])
+def test_the_first_check_has_a_deadline(monkeypatch, path):
+    monkeypatch.setattr(module, "CHECK_SEC", 0.1)
+    known = _Server(context_schema=_schema(model={"type": "string"}))
+    slow = lambda request: httpx.Response(200, stream=_Sending(chunk=b" ", pause=0.01)) if request.url.path.endswith(path) else known(request)  # noqa: E731
+    _serve(monkeypatch, slow)
+    with pytest.raises(AgentServerUnavailable, match=r"no answer within 0\.1s"):
+        _build()
+
+
+@pytest.mark.parametrize(
+    "schemas",
+    [
+        lambda: httpx.Response(200, stream=_Sending()),  # with no end
+        lambda: httpx.Response(200, content=b"[" * 200_000),  # nested past what can be read
+        lambda: httpx.Response(200, json={"context_schema": {**_schema(model={"$ref": "#/$defs/A"}), "$defs": {"A": {"$ref": "#/$defs/A"}}}}),
+    ],
+)
+def test_a_first_check_that_cannot_be_read_fails_the_cell_not_the_run(monkeypatch, schemas):
+    monkeypatch.setattr(module, "MAX_BODY", 500_000)
+    known = _Server()
+    _serve(monkeypatch, lambda request: schemas() if request.url.path.endswith("/schemas") else known(request))
+    with pytest.raises(AgentServerUnavailable, match="not an Agent Server's"):
+        _build()
 
 
 DATASET = SimpleNamespace(input_schema=Q_SCHEMA, input_data_model=None, output_schema=A_SCHEMA, output_data_model=None)

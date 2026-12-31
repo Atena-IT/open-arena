@@ -161,7 +161,9 @@ missing, or the agent counted more, each figure the larger of the two. `agent`:
 the agent's own count; `cost_usd` is then its figure, else its tokens at the
 arena's price (SWE-agent, Hermes and the CLI adapters work it out themselves,
 without the cache rate). `cost_usd` `null` is unknown, not 0: a cell with one
-such trial has no `cost` and no `avg_cost_per_call`.
+such trial has no `cost` and no `avg_cost_per_call`. The same goes for a cell an
+agent server answered (`<dataset>.<agent server>`) when the agent did not report
+all its tokens, a run was cut or the model has no price.
 
 ```bash
 jq -c 'select(.status != "started") | {model, task, status, rewards, error}' .open-arena/<evaluation>/harbor/trials.jsonl
