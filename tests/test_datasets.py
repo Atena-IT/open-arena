@@ -649,6 +649,21 @@ def test_a_streaming_source_has_a_length_only_under_a_limit(monkeypatch):
     assert len(HuggingFaceDataset("org/bench", split="train", limit=2, batch_size=1, **TEMPLATES)) == 2
 
 
+@pytest.mark.parametrize("streaming", [True, False], ids=["streamed", "downloaded"])
+@pytest.mark.parametrize("split", ["test", None, "train+test"], ids=["one split", "every split", "two splits"])
+def test_a_hub_dataset_says_the_commit_its_rows_were_read_at(hub, split, streaming):
+    """Read off what the real `datasets` library loads: a release of it that keeps the commit elsewhere fails here."""
+    for name in ("train", "test"):
+        (hub.folder / f"{name}.jsonl").write_text("".join(json.dumps(row) + "\n" for row in ROWS))
+    ds = HuggingFaceDataset("org/bench", split=split, revision="v1", streaming=streaming, **TEMPLATES)
+    assert ds.commit == "a" * 40 and hub.asked == [("org/bench", "v1")]  # the loader's own question, and no other
+    assert len(list(ds._iter_rows())) == (3 if split == "test" else 6)
+    # What is not a commit is not said: another loader's hash, or none.
+    for other in ("0123456789abcdef", "f" * 64, None):
+        hub.commit = other
+        assert HuggingFaceDataset("org/bench", split=split, streaming=streaming, **TEMPLATES).commit is None
+
+
 # -- Harbor task folders ---------------------------------------------------------
 
 

@@ -39,6 +39,27 @@ def _wide_console(monkeypatch):
     monkeypatch.setattr(console, "width", 1000)
 
 
+@pytest.fixture
+def hub(monkeypatch, tmp_path):
+    """The Hub, for the real `datasets` library with no network: every repository holds the files of `hub.folder`, and is at `hub.commit`."""
+    import dataclasses
+    from types import SimpleNamespace
+
+    import datasets
+    from datasets import load
+
+    hub = SimpleNamespace(folder=tmp_path / "repository", commit="a" * 40, asked=[])
+    hub.folder.mkdir()
+
+    def answer(path, revision=None, **_kwargs):
+        hub.asked.append((path, revision))
+        return dataclasses.replace(load.LocalDatasetModuleFactory(str(hub.folder)).get_module(), hash=hub.commit)
+
+    monkeypatch.setattr(load, "dataset_module_factory", answer)
+    monkeypatch.setattr(datasets.config, "HF_DATASETS_CACHE", str(tmp_path / "hub-cache"))
+    return hub
+
+
 @pytest.fixture(autouse=True)
 def _mlflow_tracking_uri(monkeypatch):
     """Each test starts from MLflow's tracking URI as the one before found it.

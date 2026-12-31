@@ -451,7 +451,9 @@ once with nothing changed after upgrading, and it is scored again from then on.
 The hash does not see the files
 of an environment's build folder, the local `data_files` of a `huggingface`
 dataset, or rows that change behind a platform's or the Hub's name, so use
-`--no-cache` to start over after those:
+`--no-cache` to start over after those (the `dataset_revision` of a finished
+cell's [rows](results.md#rows) says which commit of a Hub dataset it was scored
+on):
 
 | you changed | finished cells are | do |
 |---|---|---|
