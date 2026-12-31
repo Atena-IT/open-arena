@@ -6,6 +6,100 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
+## [1.5.0] - 2026-12-31
+
+A Harbor task's changed tests score its finished trials again without running the agent, a metric can say what its number
+is, `openarena push` sends the folders its entries run on, and an agent server's reply has limits.
+
+**After upgrading, run each evaluation once with nothing changed, before you edit units or tests.** The upgrade itself
+runs no finished cell again, and that first run saves what later edits are compared with. Without it, some edits that
+need no new answer run the whole cell again: a unit added at once to a metric listed by its bare name and to one written
+as a mapping, a task's changed tests. **A cell an agent server answered keeps the `cost` it has, a wrong 0 included, and
+a score that another model earned**, until you run it again with `--no-cache`: do that before you compare. **Some things
+are stricter**: a row that only another model answered fails, a compressed reply of an agent server is refused, an agent
+server's `timeout_sec` is at most 14400, and a template has limits. See the lines marked **Stricter** under *Changed*.
+
+### Added
+
+- A finished Harbor cell whose tasks' `tests/` alone changed is scored again from its trials: no agent runs, and the
+  model under test is not called. The new tests still run in a sandbox, whose time is not added to `sandbox_cost`, and a
+  judge is called again. The task has to run its tests in a sandbox of their own (`environment_mode = "separate"` under
+  `[verifier]`) and list the files they read in `artifacts`; adding that to a task that already ran runs its agents
+  again, once. For any other task, or a trial whose collected files are gone, the agent runs again, and the run says
+  why. A trial that the new tests give no score (a sandbox that would not start) counts 0, and the next run tries it
+  again ([how](https://atena-it.github.io/open-arena/guides/harbor-tasks/#tests-that-score-finished-trials-again)).
+  ([#295](https://github.com/Atena-IT/open-arena/pull/295))
+- Each result row of a dataset of Harbor task folders says which tests scored it, in `verifier_version`. A cell saved by
+  1.2 or earlier does not. ([#295](https://github.com/Atena-IT/open-arena/pull/295))
+- A metric can say what its value is, with `unit: turns` (one line, 24 characters at most) or `range: [0, 100]`. Its rows
+  in `result.json` carry both, and no value is converted or cut. Adding them to a finished evaluation runs nothing again,
+  on a metric listed by its bare name too
+  ([Metrics](https://atena-it.github.io/open-arena/guides/evaluations/#metrics-the-columns-beside-reward)).
+  ([#297](https://github.com/Atena-IT/open-arena/pull/297), [#300](https://github.com/Atena-IT/open-arena/pull/300))
+- `openarena push` sends the task folders of `harbor_tasks` datasets and the build files of environments, on a platform
+  that takes them. The plan names each task it replaces and each file it removes. Nothing at all is sent when a folder
+  to send holds a `.env`, a private key, the value of a secret or a link that leaves it, or is larger than the platform
+  takes ([how](https://atena-it.github.io/open-arena/cli/#task-folders-and-environment-files)).
+  ([#296](https://github.com/Atena-IT/open-arena/pull/296))
+- `result.json` says when it was written, in `meta.finished_at` (UTC), and which `config.yaml` it came from, in
+  `meta.config_hash`, the SHA-256 of that file. ([#303](https://github.com/Atena-IT/open-arena/pull/303))
+- Each result row of a `huggingface` dataset says which commit its rows were read at, in `dataset_revision`, also when
+  `revision` is a branch, a tag or not set. A finished cell keeps its own, and a new commit on the Hub runs nothing
+  again. A cell saved by 1.4.0 or earlier has none until it runs again, nor has a dataset whose `data_files` name a URL
+  or an absolute path. ([#303](https://github.com/Atena-IT/open-arena/pull/303))
+
+### Changed
+
+- **Stricter:** a row that only another model than the one asked for answered, through an agent server, fails and names
+  both. It was a warning. When a gateway gives the model a name of its own, see
+  [The model that answered](https://atena-it.github.io/open-arena/guides/agent-servers/#the-model-that-answered).
+  ([#299](https://github.com/Atena-IT/open-arena/pull/299))
+- **Stricter:** a compressed reply of an agent server is refused, with an error that says so. Turn compression off on that
+  server, or on the proxy in front of it. ([#299](https://github.com/Atena-IT/open-arena/pull/299))
+- **Stricter:** `timeout_sec` of an agent server is at most 14400 (4 hours), and a larger one stops the run before it
+  starts. Lowering it runs that server's finished cells again. ([#299](https://github.com/Atena-IT/open-arena/pull/299))
+- **Stricter:** a dataset template has limits: 1 GB of memory, 30 seconds of computing and 200 MB of output for a row,
+  512 MB for the rows of a batch together. Past one, the dataset's cell fails, naming the template and the limit, and
+  the sweep goes on. A `prompt_template` has a row's limits and 10 MB of output, and is rendered once, then only when
+  its values change. On native Windows only the limits on output apply.
+  ([#298](https://github.com/Atena-IT/open-arena/pull/298))
+- **Stricter:** a column that a template reads must be one that can be copied to another process. Otherwise the cell
+  fails, naming the template and the column. ([#298](https://github.com/Atena-IT/open-arena/pull/298))
+- Each template gets its own copy of the row, so a change one makes to it (`{% set _ = options.append("none") %}` in
+  `input_template`) no longer reaches the next. What a template renders is otherwise the same.
+  ([#298](https://github.com/Atena-IT/open-arena/pull/298))
+- On a platform that takes task folders, `openarena push` stores a `harbor_tasks` dataset as `path: tasks` with a list of
+  its tasks, so `openarena pull` then says that `datasets.yaml` differs. The push stops when the dataset's `path` has no
+  task, unless the platform's dataset has the same `config`. ([#296](https://github.com/Atena-IT/open-arena/pull/296))
+- On an older platform, or with an API key that may not see tasks, `openarena push` leaves the `path` and `tasks` of a
+  `harbor_tasks` dataset already there as they are, and says so. An older platform still gets a list over the same
+  `path`. ([#296](https://github.com/Atena-IT/open-arena/pull/296))
+- `openarena pull` leaves a block's default values out of the file, as it already did for the rest of an entry. The
+  `agent` of a `harbor:` block is always written. ([#301](https://github.com/Atena-IT/open-arena/pull/301))
+- An error in a `metrics:` list says which metric it is in, `metrics[2].direction`, and its line.
+  ([#300](https://github.com/Atena-IT/open-arena/pull/300))
+
+### Fixed
+
+- A cell answered by an agent server has no `cost`, instead of 0 or a part of it, when the agent does not report all its
+  tokens, a run is cut or the model has no known price. Cells finished before this version keep what they have.
+  ([#299](https://github.com/Atena-IT/open-arena/pull/299))
+- A reply of an agent server that has no end no longer fills the memory: one event is read up to 64 MB, a run up to 10
+  GB and 10,000 model calls, and the first check waits 60 seconds at most.
+  ([#299](https://github.com/Atena-IT/open-arena/pull/299))
+- With `objective: true`, a Harbor cell with a trial of unknown cost has no `cost`. It had the sum of the other trials.
+  A model whose `cost` is not known is left out of the Pareto frontier.
+  ([#299](https://github.com/Atena-IT/open-arena/pull/299))
+- `openarena evaluations run -v` no longer fails a cell whose cost is not known.
+  ([#299](https://github.com/Atena-IT/open-arena/pull/299))
+- `program_cost` is no longer 0 for a cell that an agent server or a Harbor agent answered.
+  ([#299](https://github.com/Atena-IT/open-arena/pull/299))
+- `openarena push` no longer sends the same changes again when nothing was edited, a model with
+  `supports_reasoning: true` included. ([#301](https://github.com/Atena-IT/open-arena/pull/301),
+  [#305](https://github.com/Atena-IT/open-arena/pull/305))
+- `openarena push` sends the rest when an evaluation names `agent_servers`, which stays in the configs folder. It used to
+  stop with an error about a secret. ([#304](https://github.com/Atena-IT/open-arena/pull/304))
+
 ## [1.4.0] - 2026-12-30
 
 What an agent in a sandbox really used and cost, read from its model calls, and a Harbor sweep of several models that no
@@ -573,6 +667,7 @@ The first tagged version.
   ([#19](https://github.com/Atena-IT/open-arena/pull/19)).
 - The `forge_gpt54` verifier reproduction benchmark ([#14](https://github.com/Atena-IT/open-arena/pull/14)).
 
+[1.5.0]: https://github.com/Atena-IT/open-arena/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Atena-IT/open-arena/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Atena-IT/open-arena/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Atena-IT/open-arena/compare/v1.1.2...v1.2.0
