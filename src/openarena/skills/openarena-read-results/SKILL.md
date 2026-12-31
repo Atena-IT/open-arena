@@ -42,12 +42,15 @@ scores are good: still read the statuses and values.
     "directions": {"gsm8k-20": "max"},
     "metric_directions": {},
     "objectives_by_ds": {"gsm8k-20": [["reward", "max"]]},
-    "frontier_by_ds": {"gsm8k-20": []}
+    "frontier_by_ds": {"gsm8k-20": []},
+    "config_hash": "9b2f6c1e5a7d4038b1c96ef20d85a34c7e19f0b26d4583ac71e0952bf6a8d3c4",
+    "finished_at": "2026-10-15T09:42:07Z"
   },
   "rows": [
     {"model": "gpt-4o-mini", "dataset": "gsm8k-20", "metric": "reward",
      "value": 0.85, "status": "COMPLETED", "direction": "max", "on_frontier": false,
-     "reward_version": "5f0c2a91d4b7e310"}
+     "reward_version": "5f0c2a91d4b7e310",
+     "dataset_revision": "740312add88f781978c0658806c59bc2815b9866"}
   ]
 }
 ```
@@ -81,7 +84,16 @@ scores are good: still read the statuses and values.
   marked `objective: true`, which gives the frontier a second axis.
 - `reward_version` is a hash of the dataset's reward entry: rows with different
   ones were not scored by the same reward. `verifier_version`, on a dataset of
-  Harbor task folders, is the same for the tasks' `tests/`.
+  Harbor task folders, is the same for the tasks' `tests/`. `dataset_revision`,
+  on a `huggingface` dataset, is the commit its rows were read at: cells with
+  different ones may not have been asked the same rows, so say so before you
+  compare them. A finished cell keeps its own when the dataset changes on the Hub.
+- `finished_at` is when the results were written, in UTC; a cell from the cache
+  was scored earlier. `config_hash` is the SHA-256 of the `config.yaml` they came
+  from: when `sha256sum config.yaml` gives another, that file is a later launch's
+  that wrote no results, so do not read it to explain these scores.
+- Results from openarena 1.4 or earlier have none of these three, and a cell it
+  finished says no `dataset_revision` later either, until it runs again.
 - `status` is the cell's outcome, and it is the same on all of the cell's rows:
 
 | status | meaning |

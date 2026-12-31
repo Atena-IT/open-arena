@@ -15,12 +15,15 @@ import asyncio
 import contextlib
 import copy
 import errno
+import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import threading
 import warnings
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
@@ -312,6 +315,22 @@ def test_a_second_run_on_the_same_state_reads_the_scores_back_and_no_cache_runs_
     ]
 
 
+def test_a_result_says_when_it_was_written_and_which_config_it_came_from(tmp_path, monkeypatch):
+    _fake_model(monkeypatch, [])
+    path = _config(tmp_path)
+    read = hashlib.sha256(path.read_bytes()).hexdigest()
+    before = datetime.now(timezone.utc).replace(microsecond=0)
+
+    def rewrite(event):
+        if event["event"] == "sweep_end":
+            path.write_text("another: config\n")  # by another launch, while this run was going
+
+    meta = asyncio.run(run_sweep(str(path), state_dir=tmp_path / "state", on_event=rewrite))["meta"]
+    assert meta["config_hash"] == read  # what `sha256sum config.yaml` says of the file the run read
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", meta["finished_at"])
+    assert before <= datetime.fromisoformat(meta["finished_at"]) <= datetime.now(timezone.utc)
+
+
 def test_a_plain_metric_scores_the_answer_alone_when_the_model_thinks_first(tmp_path, monkeypatch):
     """`chain_of_thought` returns `thinking` beside the answer. `accuracy` once scored it too, against no target field:
     a list, which keras-tuner could not store, so the whole cell failed, its reward with it."""
@@ -459,6 +478,75 @@ def test_a_row_edited_in_place_in_a_local_datasets_file_runs_its_cells_again(tmp
         again = asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append))
     assert len(calls) == 12 and [e["changed"] for e in events if e["event"] == "cell_stale"] == [["files"], ["files"]]
     assert _cells(again)[("right", "reward")][0] == pytest.approx(2 / 3)
+
+
+def _hub_config(tmp_path, hub, models=("right", "wrong")):
+    """`_config` with its rows in a repository of the `hub` fixture; run with `_commits`."""
+    path = _config(tmp_path)
+    shutil.copy(tmp_path / "rows.jsonl", hub.folder / "test.jsonl")
+
+    def edit(config):
+        config["datasets"]["qa"]["type"] = "huggingface"
+        config["datasets"]["qa"]["config"].update(path="org/bench", split="test")
+        config["evaluation"]["language_models"] = list(models)
+
+    _edited(path, edit)
+    return path
+
+
+def _commits(path, state, **kwargs):
+    """The run's `dataset_revision` per model: every row of a cell says the same, or none does."""
+    found = {}
+    for row in asyncio.run(run_sweep(str(path), state_dir=state, **kwargs))["rows"]:
+        found.setdefault(row["model"], set()).add(row.get("dataset_revision", "not said"))
+    return {model: commit for model, [commit] in found.items()}
+
+
+def test_each_row_says_which_commit_of_a_hub_dataset_its_cell_was_scored_on(tmp_path, monkeypatch, hub):
+    calls = []
+    _fake_model(monkeypatch, calls)
+    old, new = "a" * 40, "b" * 40
+    path, state = _hub_config(tmp_path, hub, ["right"]), tmp_path / "state"
+    assert _commits(path, state) == {"right": old} and len(calls) == 3
+    hub.commit = new
+    # The Hub moved: the finished cell is not run again, and says the commit it was scored on. A model added now is asked today's rows.
+    _hub_config(tmp_path, hub, ["right", "wrong"])
+    for _ in range(2):
+        assert _commits(path, state) == {"right": old, "wrong": new} and len(calls) == 6
+    _edited(path, lambda c: c["models"]["right"].update(params={"temperature": 0.5}))
+    with pytest.warns(UserWarning, match="qa · right: its model changed"):
+        assert _commits(path, state) == {"right": new, "wrong": new} and len(calls) == 9
+    hub.commit = old
+    assert _commits(path, state, no_cache=True) == {"right": old, "wrong": old} and len(calls) == 15
+
+
+def test_a_cell_saved_before_commits_were_recorded_is_kept_and_says_none(tmp_path, monkeypatch, hub):
+    calls = []
+    _fake_model(monkeypatch, calls)
+    path, state = _hub_config(tmp_path, hub), tmp_path / "state"
+    _commits(path, state)
+    cells = state / "qa" / "cells.json"
+    stored = json.loads(cells.read_text())
+    assert {parts.pop("dataset revision") for parts in stored["cells"].values()} == {hub.commit}
+    assert all(set(parts) == {"model", "dataset", "reward"} for parts in stored["cells"].values())  # what the engine before this wrote
+    cells.write_text(json.dumps(stored))
+    for _ in range(2):  # nor on the next run
+        assert _commits(path, state) == {"right": "not said", "wrong": "not said"} and len(calls) == 6
+
+
+def test_a_hub_that_cannot_say_its_commit_stops_nothing_and_no_older_commit_is_said(tmp_path, monkeypatch, hub):
+    calls = []
+    _fake_model(monkeypatch, calls)
+    path, state = _hub_config(tmp_path, hub), tmp_path / "state"
+
+    def stop(event):
+        if event["event"] == "cell_start" and event["model"] == "wrong":
+            raise SweepCancelled("stop")
+
+    with pytest.raises(SweepCancelled):
+        asyncio.run(run_sweep(str(path), state_dir=state, on_event=stop))
+    hub.commit = None
+    assert _commits(path, state) == {"right": "a" * 40, "wrong": "not said"} and len(calls) == 6
 
 
 def test_a_workspace_copied_or_checked_out_again_runs_nothing_again(tmp_path, monkeypatch):

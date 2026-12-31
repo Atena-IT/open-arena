@@ -44,6 +44,9 @@ default ([`--state-dir`](../cli.md#openarena-evaluations-run)).
 !!! note "`config.yaml` is the record of what ran"
     It is rewritten from `configs/` at every launch. To know what produced a
     number, read this copy, not `configs/`, which may have changed since.
+    A run that stopped before the end leaves the new `config.yaml` beside the
+    older `result.json`: they belong together when `sha256sum config.yaml` is
+    the result's `meta.config_hash`.
 
 !!! warning "`result.json` is replaced, not appended"
     Running the same evaluation again rewrites its `result.json` with every
@@ -86,15 +89,19 @@ bar, `-vv` for a line per batch.
     "directions": {"gsm8k-20": "max"},
     "metric_directions": {"cost": "min", "output_tokens": "min"},
     "objectives_by_ds": {"gsm8k-20": [["reward", "max"], ["cost", "min"]]},
-    "frontier_by_ds": {"gsm8k-20": ["qwen38", "gpt-4o-mini"]}
+    "frontier_by_ds": {"gsm8k-20": ["qwen38", "gpt-4o-mini"]},
+    "config_hash": "9b2f6c1e5a7d4038b1c96ef20d85a34c7e19f0b26d4583ac71e0952bf6a8d3c4",
+    "finished_at": "2026-10-15T09:42:07Z"
   },
   "rows": [
     {"model": "gpt-4o-mini", "dataset": "gsm8k-20", "metric": "reward",
      "value": 0.85, "status": "COMPLETED", "direction": "max", "on_frontier": true,
-     "reward_version": "5f0c2a91d4b7e310"},
+     "reward_version": "5f0c2a91d4b7e310",
+     "dataset_revision": "740312add88f781978c0658806c59bc2815b9866"},
     {"model": "gpt-4o-mini", "dataset": "gsm8k-20", "metric": "cost",
      "value": 0.0021, "status": "COMPLETED", "direction": "min", "on_frontier": true,
-     "reward_version": "5f0c2a91d4b7e310"}
+     "reward_version": "5f0c2a91d4b7e310",
+     "dataset_revision": "740312add88f781978c0658806c59bc2815b9866"}
   ],
   "last_run_prices": {
     "qwen38": {"input": 1.3e-07, "output": 1.69e-07, "kinds": ["structured"], "approx": false},
@@ -116,6 +123,10 @@ bar, `-vv` for a line per batch.
 | `objectives_by_ds` | per dataset, the axes of its Pareto frontier: `reward`, plus every metric marked `objective: true` |
 | `frontier_by_ds` | per dataset, the models no other model beats on every axis; empty when the dataset has one axis |
 | `agent_servers` | only when the evaluation names [agent servers](agent-servers.md): per `<dataset>.<agent server>`, its `source_dataset` and `agent_server` |
+| `config_hash` | the SHA-256 of `config` as the run read it: when the file there now has another, it is not the one these results came from |
+| `finished_at` | when these results were written, in UTC. A cell served from the cache was scored in an earlier run |
+
+A result written by openarena 1.4 or earlier has no `config_hash` and no `finished_at`.
 
 ### rows
 
@@ -132,6 +143,7 @@ needs to be read alone.
 | `on_frontier` | whether the model is on the dataset's Pareto frontier |
 | `reward_version` | a hash of the dataset's reward entry, with the models it names: rows with the same one were scored by the same reward. The code of a Harbor task's own verifier is not part of it: see `verifier_version` |
 | `verifier_version` | only on a dataset of [Harbor task folders](harbor-tasks.md): a hash of its tasks' `tests/`. Rows with the same one were scored by the same tests. Absent for a cell saved by openarena 1.2 or earlier, which did not record them |
+| `dataset_revision` | only on a [`huggingface`](datasets.md#providers) dataset: the commit of its repository the cell's rows were read at, also when the entry's `revision` is a branch, a tag or not set. A finished cell keeps its own when the dataset changes on the Hub. Absent for a cell saved by openarena 1.4 or earlier, when `data_files` names a URL or an absolute path, and when the loader does not say the commit |
 | `source_dataset`, `agent_server`, `answered_by` | only on a dataset an [agent server](agent-servers.md) answered: the dataset it came from, who answered it, and the model names the agent's replies gave |
 
 `status` tells "did not run" apart from "ran and scored 0":
@@ -529,7 +541,9 @@ Tracing never decides whether a cell runs:
 
 A run's scores depend on everything in its `config.yaml`: model ids and params,
 the dataset's rows and templates, the reward and its judge. Compare two runs
-only when you know what changed between them: diff their `config.yaml` first.
+only when you know what changed between them: diff their `config.yaml` first,
+then the `dataset_revision` of their rows, since a Hugging Face dataset can
+change behind the same name.
 
 | you want | do |
 |---|---|

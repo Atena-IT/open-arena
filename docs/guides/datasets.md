@@ -483,6 +483,9 @@ loader. Keys and endpoints go in the workspace's `.env`
       which configuration you mean.
     - Without `revision`, an upstream update changes your score with no
       change to your config. Pin the commit hash for anything you publish.
+      A run records the commit it read in each row's
+      [`dataset_revision`](results.md#rows), so you can pin the one an older
+      score was made on.
     - Unknown settings are passed on, so `check` cannot catch a misspelled
       one here: it fails when the run loads the dataset.
 

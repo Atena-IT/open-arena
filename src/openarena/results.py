@@ -36,6 +36,7 @@ class SweepResults:
         self.reward_directions: dict[str, str] = {}  # per dataset: the primary metric's
         self.reward_versions: dict[str, str] = {}  # per dataset: the hash of the reward that scored it
         self.verifier_versions: dict[str, dict[str, str]] = {}  # per dataset of Harbor task folders and model: the hash of the tests that scored it
+        self.dataset_revisions: dict[str, dict[str, str]] = {}  # per dataset of the Hugging Face Hub and model: the commit its rows were read at
         self.metric_directions: dict[str, str] = {}  # per alias, in the order the aliases were met
         self.objectives: dict[str, list[tuple[str, str]]] = {}  # per dataset: `(alias, direction)` of its tuner's objectives
         self.errors: dict[str, dict[str, str]] = {}  # per dataset: why each cell that did not complete failed
@@ -49,13 +50,14 @@ class SweepResults:
 
     def read(
         self, dataset: str, oracle, metrics: list[tuple[str, str]], reward_direction: str, objectives: list[tuple[str, str]], reward_version: str | None = None,
-        verifier_versions: dict[str, str] | None = None,
+        verifier_versions: dict[str, str] | None = None, dataset_revisions: dict[str, str] | None = None,
     ) -> None:
         """Take a dataset's cells off its tuner: `metrics` is `(alias, direction)` per metric beside the reward."""
         self.reward_directions[dataset] = reward_direction
         if reward_version:
             self.reward_versions[dataset] = reward_version
         self.verifier_versions[dataset] = verifier_versions or {}
+        self.dataset_revisions[dataset] = dataset_revisions or {}
         self.objectives[dataset] = list(objectives)
         for alias, direction in metrics:
             self.metric_directions.setdefault(alias, direction)
@@ -100,6 +102,7 @@ class SweepResults:
             version = self.reward_versions.get(dataset)
             for model in self.models:
                 tests = self.verifier_versions.get(dataset, {}).get(model)
+                commit = self.dataset_revisions.get(dataset, {}).get(model)
                 for metric in self.metrics:
                     said = {**self.origin[dataset], "answered_by": self.answered_by.get((model, dataset), [])} if dataset in self.origin else {}
                     rows.append(
@@ -115,6 +118,7 @@ class SweepResults:
                             "on_frontier": model in frontier,
                             **({"reward_version": version} if version else {}),
                             **({"verifier_version": tests} if tests else {}),
+                            **({"dataset_revision": commit} if commit else {}),
                         }
                     )
         return rows

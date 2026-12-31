@@ -36,6 +36,7 @@ import traceback
 import urllib.parse
 import urllib.request
 import warnings
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Awaitable, Callable
 
@@ -60,6 +61,7 @@ from openarena.config import Config, MetricEntry  # noqa: E402
 from openarena.config.model_types import MODEL_TYPES  # noqa: E402
 from openarena.datasets import load_dataset_from_config  # noqa: E402
 from openarena.datasets.dataset import MediaError, content_hash  # noqa: E402
+from openarena.folders import file_digest  # noqa: E402
 from openarena.harbor import Slots  # noqa: E402
 from openarena.lookups.prices import ensure_priced  # noqa: E402
 from openarena import list_price  # noqa: E402, F401 (a call billed at $0 costs its tokens, ABC-264)
@@ -1021,7 +1023,7 @@ def _resume_grid(oracle, models=None):
 
 
 # What a cell's cached score depends on, kept beside the tuner's state: `<state_dir>/<dataset>/cells.json`,
-# `{"version": CELLS_VERSION, "cells": {model: {part: hash}}}`.
+# `{"version": CELLS_VERSION, "cells": {model: {part: hash}}}`, with what is only recorded beside them (`_UNRECORDED`, `_COMMIT`).
 CELLS_FILE = "cells.json"
 # Changes when a part is hashed another way. A file of another version is read as state with no hash: reused, and taken to
 # today's config. A new part needs no new version: a cell stored without it takes today's (`_follow_config`).
@@ -1206,6 +1208,8 @@ def _reward_version(raw: dict, ds_name: str, model_id: str) -> str:
 _TELLING = ("answers", "task", "tests")
 # Beside a cell's hashes: the tests that scored it were not recorded, so its rows say no `verifier_version`.
 _UNRECORDED = "tests unrecorded"
+# Beside them too, and no hash: the commit of the Hub its rows were read at. A new one there runs nothing again.
+_COMMIT = "dataset revision"
 
 
 def _rescoring(stored: dict, now: dict, parts: list[str], tasks: Path | None) -> tuple[set[str] | None, str | None]:
@@ -1239,8 +1243,8 @@ def _rescoring(stored: dict, now: dict, parts: list[str], tasks: Path | None) ->
 
 def _follow_config(
     tuner, fingerprints: dict[str, dict], state_dir: Path, ds_name: str, tasks: Path | None = None,
-    same_dataset: set[str] = frozenset(),
-) -> tuple[dict[str, list[str]], set[str], dict[str, str], set[str]]:
+    same_dataset: set[str] = frozenset(), commit: str | None = None,
+) -> tuple[dict[str, list[str]], set[str], dict[str, str], set[str], dict[str, str]]:
     """Make a dataset's cached cells follow their config: a cell whose stored hash differs is taken back to run again.
 
     A Harbor cell whose `answers` hash is stored and unchanged differs in its reward or metrics alone, or in the tests of
@@ -1248,9 +1252,10 @@ def _follow_config(
     scores them, and no agent runs (ABC-433). The trials of a task whose tests changed are marked for them (`_unscore_harbor_trials`).
     So is a finished cell that still has trials so marked: its new tests gave them no score (a sandbox that would not start).
     `same_dataset`: the other hashes of today's `dataset` part, as 1.4.0 stored it (`_BARE_IN_1_4`); a cell with one is kept, and takes today's.
+    `commit`: the one this run read the dataset's rows at, when it comes from the Hub: a finished cell keeps its own.
 
     Returns `({model: parts that changed}, the models that keep their trials, {model: what else to say of why}, the models
-    whose cell was scored by tests nobody recorded)`. A cell with no stored hash (state from before this existed, or a file of
+    whose cell was scored by tests nobody recorded, {model: the commit its cell is scored on})`. A cell with no stored hash (state from before this existed, or a file of
     another `CELLS_VERSION`) is kept as it is and takes today's. The order is what a crash can survive: the trial is wiped and saved, its Harbor trials set aside,
     and only then is the new hash stored; at any point before that the next run finds the old hash and does it again.
     """
@@ -1295,13 +1300,17 @@ def _follow_config(
         model = trial.hyperparameters.values.get("language_model")
         if model in fingerprints and model not in rerun and "tests" in fingerprints[model] and "files" not in (stored.get(model) or {}):
             held.setdefault(model, {})[_UNRECORDED] = True
-    stamped = {m: {**held.get(m, {}), **parts} for m, parts in fingerprints.items()}
+    # A cell not finished runs on today's rows, or on rows of a commit nobody knows: never on the one it was stored with.
+    finished = {t.hyperparameters.values.get("language_model") for t in tuner.oracle.trials.values() if t.status == trial_module.TrialStatus.COMPLETED}
+    commits = {m: (stored.get(m) or {}).get(_COMMIT) if m in finished else commit for m in fingerprints}
+    commits = {m: said for m, said in commits.items() if said}
+    stamped = {m: {**held.get(m, {}), **parts, **({_COMMIT: commits[m]} if m in commits else {})} for m, parts in fingerprints.items()}
     if {**stored, **stamped} != stored:
         # Written whole and put in place, so a crash leaves the file as it was or as it is now, never half.
         new = cells.with_suffix(".json.new")
         new.write_text(json.dumps({"version": CELLS_VERSION, "cells": {**stored, **stamped}}, indent=1))
         new.replace(cells)
-    return changed, kept, cannot, {m for m, parts in stamped.items() if _UNRECORDED in parts}
+    return changed, kept, cannot, {m for m, parts in stamped.items() if _UNRECORDED in parts}, commits
 
 
 def _unscored_harbor_cells(state_dir: Path, ds_name: str) -> set[str]:
@@ -1449,6 +1458,7 @@ async def run_sweep(
     """
     cfg = Config.load(config_path)
     written = _written(config_path)
+    config_hash = file_digest(config_path)  # now, as the run reads it: another launch rewrites the file
     # What the sweep scores the models on: each dataset, or each dataset once per agent server that answers it. A
     # variant says where it came from in fields of its own, in every event, sample, row and MLflow run.
     variants = cfg.variants()
@@ -1677,7 +1687,9 @@ async def run_sweep(
                     warnings.warn(f"{ds_name}: {e}, so a change to its files is not noticed by this run")
             fingerprints = _fingerprints(written, ds_name, model_ids, hashed[ds_name], server)
             same = {_fingerprints(written, ds_name, model_ids[:1], bare=bare)[model_ids[0]]["dataset"] for bare in _BARE_IN_1_4}
-            changed, kept, notes, unrecorded = _follow_config(tuner, fingerprints, Path(state_dir), name, getattr(ds, "path", None), same)
+            changed, kept, notes, unrecorded, commits = _follow_config(
+                tuner, fingerprints, Path(state_dir), name, getattr(ds, "path", None), same, getattr(ds, "commit", None)
+            )
             for model, parts in changed.items():
                 since = f"its {' and '.join(parts)} changed since it last ran"
                 if model in kept:
@@ -1868,6 +1880,7 @@ async def run_sweep(
                     "reward_version": _reward_version(written, ds_name, model_ids[0]),
                     "only_kept": kept & {*notes},  # finished cells, taken back for their unscored trials alone
                     "verifier_versions": {m: content_hash(sorted(tests.items())) for m in model_ids if m not in unrecorded} if (tests := hashed[ds_name].get("tests")) else {},
+                    "dataset_revisions": commits,
                     "objectives": objective_axes,
                     "programs": programs,
                     "broken": broken,
@@ -2024,6 +2037,7 @@ async def run_sweep(
             item["objectives"],
             item["reward_version"],
             item["verifier_versions"],
+            item["dataset_revisions"],
         )
         emit(
             {
@@ -2039,7 +2053,9 @@ async def run_sweep(
     # Off the event loop: a host's price ratio may wait on OpenRouter.
     last_run_prices = await asyncio.to_thread(prices.estimates)
     emit({"event": "sweep_end", "last_run_prices": last_run_prices})
-    return {"meta": results.meta(config_path), "rows": results.rows(), "last_run_prices": last_run_prices}
+    finished_at = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
+    meta = {**results.meta(config_path), "config_hash": config_hash, "finished_at": finished_at}
+    return {"meta": meta, "rows": results.rows(), "last_run_prices": last_run_prices}
 
 
 # Wrapped here, after its definition, so the decorator is not a line beside the code that other changes add before it.

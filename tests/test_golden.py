@@ -216,8 +216,10 @@ def _results(providers, state: pathlib.Path) -> dict:
         )
         cell[row["metric"]] = row["value"]
     meta = {
-        k: v for k, v in result["meta"].items() if k != "config"
-    }  # a temporary path
+        k: v
+        for k, v in result["meta"].items()
+        if k not in ("config", "config_hash", "finished_at")
+    }  # a temporary path, its file's hash and a date
     # In the fixture's order, not the one the requests came in: rows of a batch run at once.
     prompts = {
         d: {

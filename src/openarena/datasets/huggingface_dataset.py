@@ -1,5 +1,10 @@
 # License Apache 2.0: (c) 2026 Atena-Reply
 
+import os
+import re
+from pathlib import Path
+from urllib.parse import urlparse
+
 import synalinks
 
 from openarena.datasets.dataset import Dataset
@@ -72,9 +77,40 @@ class HuggingFaceDataset(Dataset, synalinks.datasets.HuggingFaceDataset):
             streaming=streaming,
             **kwargs,
         )
+        self.commit = _commit(self._dataset) if _in_repository(kwargs.get("data_files")) else None
         # Images and audio come as their files' bytes, which `as_image` and `as_audio` hand on: decoding them would
         # need Pillow or torchcodec, and the model wants the file anyway.
         self._dataset = undecoded(self._dataset)
+
+
+def _in_repository(data_files) -> bool:
+    """Whether an entry's `data_files` (one, a list, or either per split) are all the repository's own: `load_dataset` reads
+    a relative path at the commit, and an absolute path or a URL where it is, whatever the commit."""
+    if isinstance(data_files, dict):
+        data_files = list(data_files.values())
+    if isinstance(data_files, (list, tuple)):
+        return all(map(_in_repository, data_files))
+    return data_files is None or not (os.path.isabs(data_files) or urlparse(data_files).scheme)
+
+
+def _commit(dataset) -> str | None:
+    """The commit of the Hub's repository that `load_dataset` read `dataset` at, whatever the entry's `revision` is; None when it does not say.
+
+    `load_dataset` asks the Hub which commit a branch, a tag or nothing stands for, and reads every file at that one: its
+    builder's `hash`, which names the folder downloaded rows are kept in. Read there, not asked again: the answer could
+    have changed, and offline `load_dataset` takes the copy on disk whatever the `revision`.
+    """
+    if hasattr(dataset, "keys"):
+        dataset = next(iter(dataset.values()), None)
+    if files := getattr(dataset, "cache_files", None):
+        found = Path(files[0]["filename"]).parent.name
+    else:
+        source = getattr(dataset, "_ex_iterable", None)  # private: streamed rows say it nowhere else
+        source = next(iter(getattr(source, "ex_iterables", None) or [source]))  # `train+test`: the first split
+        read = getattr(source, "generate_tables_fn", None) or getattr(source, "generate_examples_fn", None)
+        found = getattr(getattr(read, "__self__", None), "hash", None)
+    # Another loader (`json`, a local folder) has a hash of its own there, of another length.
+    return found if isinstance(found, str) and re.fullmatch("[0-9a-f]{40}", found) else None
 
 
 def undecoded(dataset):
