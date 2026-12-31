@@ -41,6 +41,7 @@ A change to the dependencies in `pyproject.toml` commits `uv.lock` too (`uv add`
 | `src/openarena/results.py` | the cells read off the tuners, as the rows a run reports |
 | `src/openarena/programs/` | the program each dataset kind is answered by |
 | `src/openarena/datasets/` | dataset providers; `platform.py` is what the ones reading a platform share |
+| `src/openarena/rendering.py` | a dataset's templates, rendered within limits in a process of its own |
 | `src/openarena/rewards/` | the reward catalog and openarena's own rewards |
 | `src/openarena/leaderboard.py` | `board` gathers results, `rank` scores them |
 | `src/openarena/harbor.py` | Harbor tasks, agents and sandboxes |

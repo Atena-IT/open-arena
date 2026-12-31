@@ -10,6 +10,7 @@ builder reads.
 """
 
 import asyncio
+import contextlib
 import json
 import os
 import threading
@@ -18,6 +19,7 @@ from types import SimpleNamespace
 
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
+import jinja2
 import litellm
 import pytest
 import synalinks
@@ -29,7 +31,7 @@ from openarena.programs.agent_program import McpToolsUnavailable, _reason, build
 from openarena.programs.generator_program import build_program
 from openarena.programs.tools_program import build_tools
 from openarena.programs.utils import answer_layout, language_model, safe_name, template_keys, with_model_effort
-from openarena.rewards import build_models, get
+from openarena.rewards import ANSWER_FIELDS, build_models, get
 
 Q_SCHEMA = _close_objects({"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]})
 A_SCHEMA = _close_objects({"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]})
@@ -627,3 +629,76 @@ def test_a_latency_metric_turns_streaming_on_unless_the_block_turns_it_off(monke
         assert _streaming(kind, {}, [metric]) is True
     with pytest.warns(UserWarning, match="not measured"):
         assert _streaming(kind, {"streaming": False}, [synalinks.metrics.AvgTimeToFirstToken()]) is False
+
+
+# -- prompt templates ------------------------------------------------------------
+
+PROMPT = "{{ instructions }} | {{ tone }}{{ unknown }} | {{ inputs_schema }} | {{ outputs_schema }} | {% for i, o in examples %}{{ i }}>{{ o }}{% endfor %}\n"
+BLOCK = {
+    "prompt_template": PROMPT, "prompt_variables": {"tone": "caffè 😀"}, "instructions": "Do it.",
+    "use_inputs_schema": True, "use_outputs_schema": True, "examples": [[{"question": "1+1"}, {"answer": "2"}]],
+}
+
+
+@pytest.mark.parametrize("kind", ["generator", "chain_of_thought", "agent", "tools"])
+def test_a_prompt_template_renders_what_the_framework_would_and_once(monkeypatch, kind):
+    from openarena import prompts
+
+    _mcp(monkeypatch)
+    block = {key: value for key, value in BLOCK.items() if kind != "agent" or key != "prompt_variables"}
+    dataset = _dataset()
+    if kind == "agent":
+        program = asyncio.run(build_agent("openai/gpt-4o-mini", dataset, {"mcp_servers": SERVERS, **block}, get("exact_match")))
+    elif kind == "tools":
+        schemas = [{"type": "function", "function": {"name": "f", "parameters": {"type": "object", "properties": {}}}}]
+        program = asyncio.run(build_tools("openai/gpt-4o-mini", dataset, {"tool_schemas": schemas, **block}, get("exact_match")))
+    else:
+        program = asyncio.run(build_program("openai/gpt-4o-mini", dataset, {"chain_of_thought": kind == "chain_of_thought", **block}, get("exact_match")))
+    [module] = [m for m in _modules(program, synalinks.Generator) if m.prompt_template == PROMPT]
+    row = synalinks.JsonDataModel(json={"question": "q"}, schema=Q_SCHEMA)
+    expected = module._render_system_message(row).content
+    rendered = []
+    real = prompts.render_prompt
+    monkeypatch.setattr(prompts, "render_prompt", lambda *a: rendered.append(a) or real(*a))
+    prompts.bound_prompts(program)
+    assert [module._render_system_message(row).content for _ in range(3)] == [expected] * 3 and "Do it." in expected
+    assert len(rendered) <= 2  # when it is built, and once more if the first row brings another schema
+    module.prompt_variables["tone"] = "new"
+    assert "new" in module._render_system_message(row).content
+
+
+def test_a_prompt_template_may_read_what_only_the_call_brings(monkeypatch):
+    from openarena import prompts
+
+    _mcp(monkeypatch)
+    block = {"use_inputs_schema": True, "prompt_template": "Fields: {{ inputs_schema.properties.messages.type }}"}
+    program = asyncio.run(build_agent("openai/gpt-4o-mini", _dataset(), {"mcp_servers": SERVERS, **block}, get("exact_match")))
+    [module] = [m for m in _modules(program, synalinks.Generator) if m.prompt_template == block["prompt_template"]]
+    prompts.bound_prompts(program)  # the row's schema alone has no `messages`: left to the call
+    row = synalinks.JsonDataModel(json={"question": "q"}, schema=Q_SCHEMA)
+    with pytest.raises(jinja2.UndefinedError, match="messages"):  # a real mistake still fails there
+        module._render_system_message(row)
+    trajectory = asyncio.run(synalinks.ops.concat(row, synalinks.ChatMessages(), name="trajectory"))
+    assert module._render_system_message(trajectory).content == "Fields: array"
+
+
+@pytest.mark.parametrize("fields", [None, ["answer"]])
+def test_a_judges_prompt_template_is_never_rendered_by_the_framework(monkeypatch, litellm_calls, fields):
+    from synalinks.src.modules.core import generator
+
+    from openarena import prompts
+
+    spec = {"name": "lm_as_judge", "language_model": "openai/gpt-4o-mini", "prompt_template": "Judge: {{ instructions }}", "instructions": "Be fair."}
+    if fields:
+        spec[ANSWER_FIELDS] = fields
+    metric = synalinks.metrics.MeanMetricWrapper(fn=get(spec), name="judge")
+    program = asyncio.run(build_program("openai/gpt-4o-mini", _dataset(), {}, get(spec), metrics=[metric]))
+    prompts.bound_prompts(program)
+    monkeypatch.setattr(generator, "_PROMPT_JINJA", None)  # the framework's own, which a template must not reach
+    [copied] = [m for m in program._compile_metrics._user_metrics if m.name == "judge"]
+    target = synalinks.JsonDataModel(json={"answer": "4"}, schema=A_SCHEMA)
+    for judge in (program.reward, copied._fn):
+        litellm_calls.clear()
+        with contextlib.suppress(Exception):  # the stub's answer is no score: what was sent is what matters
+            asyncio.run(judge(target, target))
+        assert litellm_calls and litellm_calls[0]["messages"][0]["content"].startswith("Judge: Be fair.")
