@@ -77,7 +77,8 @@ scores are good: still read the statuses and values.
 - `frontier_by_ds` is empty and every `on_frontier` is `false` unless a metric is
   marked `objective: true`, which gives the frontier a second axis.
 - `reward_version` is a hash of the dataset's reward entry: rows with different
-  ones were not scored by the same reward.
+  ones were not scored by the same reward. `verifier_version`, on a dataset of
+  Harbor task folders, is the same for the tasks' `tests/`.
 - `status` is the cell's outcome, and it is the same on all of the cell's rows:
 
 | status | meaning |
@@ -114,7 +115,9 @@ plain rerun runs the failed cells again, so after fixing the cause no
 `--no-cache` is needed. A `COMPLETED` cell is reused as it is, its 0s too:
 rerun without the cache (`--no-cache`, a fresh run) to redo one where only
 some rows failed. A Harbor cell whose reward or `metrics` alone changed is
-scored again from its trials on a plain rerun, with no agent run.
+scored again from its trials on a plain rerun, with no agent run. So is one whose
+tasks' `tests/` alone changed, when their `task.toml` has
+`[verifier] environment_mode = "separate"`.
 
 | symptom | likely cause | fix |
 |---|---|---|
@@ -145,8 +148,9 @@ See "From a number to the rows" in the docs page.
 Each row's trial appends one line to `harbor/trials.jsonl`:
 `trial`, `dir`, `dataset`, `model`, `agent`, `task` (task datasets),
 `question`, `status` (`started` as it begins, then `answered` or `failed`;
-read each trial's last line), `cut` (stopped before its end, its row run
-again on resume), `answer`, `steps`, `rewards`,
+read each trial's last line; `unscored` is an answered trial that the task's
+changed tests have not given a score, `error` saying why when they tried), `cut`
+(stopped before its end, its row run again on resume), `answer`, `steps`, `rewards`,
 `error`, `seconds`, `input_tokens` (cached ones included), `cached_tokens`,
 `output_tokens`, `cost_usd`, `reward_usage` (what a task's own judge or
 embedding calls counted: the cell's `reward_cost` and `reward_embedding_cost`,

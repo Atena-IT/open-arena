@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from openarena.datasets.dataset import Dataset, walk_files
+from openarena.datasets.dataset import Dataset, content_hash, walk_files
 from openarena.harbor import task_clock
 
 INPUT_TEMPLATE = '{"task": {{ task | tojson }}, "path": {{ path | tojson }}, "question": {{ question | tojson }}}'
@@ -102,6 +102,15 @@ class HarborTasksDataset(Dataset):
             for task in task_folders(self.path, self.tasks)[: self.limit]
             for file in walk_files(task, follow_links=True)
         }
+
+    def _told_apart(self, parts):
+        """`tests`, a hash of each task's `tests/`, which run once its agent is done, and `task`, one of every other file: with
+        `task` unchanged, what the agents did still stands (ABC-433)."""
+        task, tests = [], {}
+        for name, digest in parts:
+            folder, _, inside = name.partition("/")
+            (tests.setdefault(folder, []) if inside.startswith("tests/") else task).append([name, digest])
+        return {"task": content_hash(task), "tests": {folder: content_hash(found) for folder, found in tests.items()}}
 
     def _iter_rows(self):
         for folder in task_folders(self.path, self.tasks):

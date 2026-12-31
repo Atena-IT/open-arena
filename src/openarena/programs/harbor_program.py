@@ -64,6 +64,8 @@ before a cell's first trial `HarborTask` reads what earlier attempts of the cell
 
 - an answered trial is kept: the row it answered gets its answer back from the trial's folder, and runs no
   trial (`_reuse`);
+- an answered trial whose task's tests changed since (`UNSCORED`) is first scored by them, from what its agent did and
+  left, and no agent runs (`_rescore`, ABC-433);
 - a trial cut short (a cancelled sweep, whose trial Harbor stopped and recorded, or a `started` line with no
   end, the backend killed under it) is recorded as failed with what it spent, read from Harbor's
   `result.json`, else from the calls an agent in the arena's process wrote down (`CALLS`), else from its
@@ -162,6 +164,8 @@ _NO_THINKING = {"pi": "off"}
 LOG_TAIL = 64 * 1024
 # Each model call an agent made in the arena's process (Terminus 2), one line a call, in its trial's folder (`CALLS_LOG`).
 CALLS = "calls.jsonl"
+# The `status` of an answered trial whose task's tests changed since they scored it: they score it again before it is read back.
+UNSCORED = "unscored"
 # What a trial stopped before its end says on its line.
 CUT = "cut short: the sweep stopped while the trial ran (a restart of the backend, or a cancel); its row runs again on resume"
 
@@ -758,14 +762,15 @@ def agent_memory_mb(agent: str, task: Path) -> int | None:
 async def run_trial(
     task: Path, trials: Path, name: str, agent: str, model: str | None, timeout_sec: float | None = None,
     kwargs: dict[str, Any] | None = None, provider: str | None = None, env: dict[str, str] | None = None,
-    run: Slots | None = None,
+    run: Slots | None = None, source: Path | None = None,
 ):
     """One Harbor trial of `task`, named `name` under `trials`, on sandbox `provider` (the configured one when None); its `TrialResult`.
     Part of a `run` that stops while it waits for the provider, it raises `Stopped` instead of starting.
 
-    Its verifier runs the task's `tests/`.
+    Its verifier runs the task's `tests/`. With `source`, a finished trial's folder, no agent runs: Harbor copies what that
+    trial's agent did and left, and runs the tests on it (its "regrade").
     """
-    from harbor.models.trial.config import AgentConfig, TaskConfig, TrialConfig, VerifierConfig
+    from harbor.models.trial.config import AgentConfig, SourceTrialConfig, TaskConfig, TrialConfig, VerifierConfig
     from harbor.trial.hooks import TrialEvent
     from harbor.trial.trial import Trial
 
@@ -799,6 +804,7 @@ async def run_trial(
         agent=AgentConfig(name=agent_path(agent), model_name=model, override_timeout_sec=timeout_sec, kwargs=dict(kwargs or {}), env=dict(env or {})),
         environment=environment,
         verifier=VerifierConfig(),
+        source_trial=SourceTrialConfig(action="regrade", type="local", path=source) if source else None,
     )
     # An agent that calls the model in this process writes each call's spend into the trial's folder as it goes.
     logged = CALLS_LOG.set(trials / name / CALLS)
@@ -1058,6 +1064,10 @@ def trial_sandbox(result, task: Path) -> dict[str, Any] | None:
     return sandbox
 
 
+class CannotRescore(Exception):
+    """What a finished trial left is not enough for its task's tests to score it again (Harbor's `RegradeError`), and why."""
+
+
 class HarborTask(Module):
     """Ask each row of an agent the model drives in a sandbox; what the agent did is the output.
 
@@ -1174,7 +1184,7 @@ class HarborTask(Module):
                     self._record(line)
                     shutil.rmtree(task, ignore_errors=True)  # the task folder its row's `finally` never removed
                 # A line from before `row` was written (`legacy_row`) whose row cannot be told runs again, its spend counted.
-                if line.get("status") == "answered" and (row := line.get("row") or legacy_row(line)):
+                if line.get("status") in ("answered", UNSCORED) and (row := line.get("row") or legacy_row(line)):
                     self._kept.setdefault(row, []).append(line)
                 else:
                     self._book_line(line)
@@ -1222,8 +1232,65 @@ class HarborTask(Module):
             return None
         if line.get("rewards"):
             predicted["rewards"] = line["rewards"]
-        self.rows_answered += 1
         return JsonDataModel(json=predicted, schema=OUTPUT_SCHEMA, name=self.name)
+
+    async def _rescore(self, line: dict[str, Any], row: dict[str, Any]) -> tuple[JsonDataModel | None, str | None]:
+        """What an earlier attempt's trial did, scored by its task's tests as they are now, no agent run: its answer, or None
+        and why the tests gave no score. `CannotRescore` when what the trial left is not enough for them.
+
+        The trial keeps its name and what it spent; its line says the new folder, answer and rewards. Until that line is
+        written the old one stands, so a run stopped here scores it again.
+        """
+        space = work_root(Path(self.work_dir), spec_sandbox(self.spec))
+        secrets = masking.trial_secrets(self.spec)
+        # Harbor scores a trial again only under the task name it ran as: this folder's, for a task that names none itself.
+        task, before = space / "tasks" / line["trial"], Path(line["dir"])
+        folder = space / "trials" / f"{line['trial']}__{uuid.uuid4().hex[:8]}"
+        try:
+            copy_task(Path(str(row.get("path") or "")), task)
+            result = await run_trial(
+                task, folder.parent, folder.name, line["agent"], self.model, provider=spec_sandbox(self.spec), run=self.slots, source=before.resolve(),
+            )
+            if getattr(result.exception_info, "exception_type", None) == "RegradeError":
+                raise CannotRescore(failure(result, secrets))
+            if result.verifier_result is None:
+                raise ValueError(failure(result, secrets) or "they wrote no reward")
+            predicted = prediction(folder, result, verified=True, secrets=secrets)
+            line = {k: v for k, v in line.items() if k not in ("rewards", "error", "reward_usage")}
+            await self._own_rewards(row, predicted, line, secrets)
+        except (CannotRescore, Stopped):
+            raise
+        except Exception as e:  # noqa: BLE001 - a row its new tests cannot score scores 0; the cell goes on
+            said = f"the task's changed tests gave no score: {masking.mask(reason(e), secrets)}"
+            log.warning("Harbor trial %s: %s", line["trial"], said)
+            self._append({**line, "status": UNSCORED, "error": said})
+            return None, said
+        finally:
+            shutil.rmtree(task, ignore_errors=True)
+        said = "; ".join(filter(None, [failure(result, secrets), run_error(predicted, folder / "agent", secrets)]))
+        self._append({
+            **line, "status": "answered", "dir": str(folder), "answer": predicted["answer"][:MAX_QUESTION],
+            **({"rewards": predicted["rewards"]} if predicted.get("rewards") else {}), **({"error": said} if said else {}),
+        })
+        self.rows_answered += 1
+        if before.parent == folder.parent and before.name.startswith(f"{line['trial']}__"):
+            shutil.rmtree(before, ignore_errors=True)  # an earlier scoring's copy; the trial's own folder stays
+        return JsonDataModel(json=predicted, schema=OUTPUT_SCHEMA, name=self.name), None
+
+    async def _own_rewards(self, row: dict[str, Any], predicted: dict[str, Any], line: dict[str, Any], secrets: Iterable[str]) -> None:
+        """For a task scored by the arena's reward system: its tests collected the answer, its rewards score it here, on `predicted`."""
+        scoring = (self.spec.get("task_rewards") or {}).get(str(row.get("task"))) if self.spec.get("tasks") else None
+        if scoring is None:
+            return
+        judged: dict[str, Any] = {}
+        try:
+            scores = await score_answer(scoring, predicted.get("answer") or "", judged)
+        except Exception as e:  # noqa: BLE001 - a reward that cannot score leaves the row at 0, and says why
+            scores, line["error"] = {"reward": 0.0}, f"the task's rewards.yaml could not score: {masking.mask(str(e), secrets)}"
+        finally:  # on the line whatever happens next, a cut included: a resume books it and calls no judge
+            line["reward_usage"] = judged
+            self._book_rewards(judged)
+        predicted["rewards"] = {**(predicted.get("rewards") or {}), **scores}
 
     async def call(self, inputs, training=False):
         if inputs is None:
@@ -1232,7 +1299,10 @@ class HarborTask(Module):
         self._take_over()
         key = row_key(row, bool(self.spec.get("tasks")))
         while self._kept.get(key):
-            if (kept := self._reuse(self._kept[key].pop(0))) is not None:
+            line = self._kept[key].pop(0)
+            unscored = line.get("status") == UNSCORED
+            # Scored again, a trial is billed what its new scoring's judge calls spend, not what the old one's did.
+            if (kept := self._reuse({**line, "reward_usage": {}} if unscored else line)) is not None:
                 others = self._kept.pop(key)
                 for spare in others:
                     if not spare.get("row"):
@@ -1240,8 +1310,21 @@ class HarborTask(Module):
                 # The other answers of a `repeat`'s identical rows share this key: each is kept for its own row.
                 if kept_rows := [x for x in others if x.get("row")]:
                     self._kept[key] = kept_rows
-                self._report(kept)
-                return kept
+                if not unscored:
+                    self.rows_answered += 1
+                    self._report(kept)
+                    return kept
+                try:
+                    async with self.slots.hold() if self.slots is not None else contextlib.nullcontext():
+                        kept, error = await self._rescore(line, row)
+                        self._ended(kept, error)
+                        return kept
+                except CannotRescore as e:
+                    log.warning("Harbor trial %s cannot be scored again (%s); its row runs again.", line["trial"], e)
+                    self._append({**line, "status": "failed", "error": f"its task's tests changed and it cannot be scored again: {e}"})
+                except Stopped:
+                    await self.slots.drained()
+                    raise
         # A trial the provider rate-limited halves the run's slots and runs once more, at the back of the queue.
         for retry in (False, True):
             try:
@@ -1249,16 +1332,20 @@ class HarborTask(Module):
                     began = time.monotonic()
                     output, error = await self._trial(row, key)
                     if output is not None or retry or not rate_limited(error):
-                        if output is None:
-                            self.rows_unanswered += 1
-                            self.first_failure = self.first_failure or error
-                        self._report(output)  # in its slot: a drain the report starts lets no other trial take it first
+                        self._ended(output, error)  # in its slot: a drain the report starts lets no other trial take it first
                         return output
             except Stopped:
                 await self.slots.drained()  # the run stopped while the row waited for its sandbox: why, once none runs
                 raise
             if self.slots is not None and (limit := self.slots.halve(began)) is not None:
                 log.warning("Harbor: %s was rate-limited; the run now runs %d trial(s) at once.", self.model_name, limit)
+
+    def _ended(self, output: JsonDataModel | None, error: str | None) -> None:
+        """Count and report the row a trial, or its new scoring, ended with `output`, or with none and why."""
+        if output is None:
+            self.rows_unanswered += 1
+            self.first_failure = self.first_failure or error
+        self._report(output)
 
     def _report(self, output: JsonDataModel | None) -> None:
         if self.on_trial is not None:
@@ -1307,18 +1394,7 @@ class HarborTask(Module):
                 self.sandbox_cost += sandbox["usd"] or 0.0  # an unpriced sandbox is said on its line, not counted
             effort = _book(self.language_model, result, usage, space / "trials" / name)
             predicted = prediction(space / "trials" / name, result, self.spec.get("answer_file"), bool(self.spec.get("tasks")), secrets)
-            # A task scored by the arena's reward system: its tests collected the answer, its reward scores it here.
-            scoring = (self.spec.get("task_rewards") or {}).get(str(row.get("task"))) if self.spec.get("tasks") else None
-            if scoring is not None:
-                judged: dict[str, Any] = {}
-                try:
-                    scores = await score_answer(scoring, predicted.get("answer") or "", judged)
-                except Exception as e:  # noqa: BLE001 - a reward that cannot score leaves the row at 0, and says why
-                    scores, line["error"] = {"reward": 0.0}, f"the task's rewards.yaml could not score: {masking.mask(str(e), secrets)}"
-                finally:  # on the line whatever happens next, a cut included: a resume books it and calls no judge
-                    line["reward_usage"] = judged
-                    self._book_rewards(judged)
-                predicted["rewards"] = {**(predicted.get("rewards") or {}), **scores}
+            await self._own_rewards(row, predicted, line, secrets)
         except (asyncio.CancelledError, Stopped):
             # The sweep was stopped (a drain at the backend's shutdown, a cancel): Harbor stopped the sandbox and wrote what
             # the trial spent into its result.json. Recorded as cut, so a resume books it and runs the row again.

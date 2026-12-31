@@ -110,6 +110,14 @@ Those rules are the reward's. Under the dataset's `metrics:`, the same type
 keeps the number as written (64 out of 100, 37 turns), averaged over the
 trials that wrote one; a count where less is better needs `direction: min`.
 
+By default the tests run in the agent's sandbox, so changing them later runs the
+agent again. When they only need some files the agent leaves, give them a sandbox
+of their own: `artifacts = ["/app/report.json"]` above the first section of
+`task.toml` (the files they read, kept at the same paths) and
+`environment_mode = "separate"` under `[verifier]`. A later change under `tests/`
+alone then scores the finished trials again, with no agent run. Set it before the
+first paid run: adding it changes `task.toml`, which runs the agent again.
+
 ### Scoring with the arena's rewards (optional)
 
 When no script can check the result (a summary, an explanation), let the
@@ -236,4 +244,5 @@ not retried: it scores 0 (a cell where no trial answered fails).
 4. Run one task with one model (`openarena evaluations run <evaluation>`;
    see openarena-run-evaluation), read the trial, then scale up. After
    editing a task, run the same command again: the finished cells that ran
-   it notice the change and run again.
+   it notice the change and run again (or are only scored again: "tests/test.sh"
+   above says when).
