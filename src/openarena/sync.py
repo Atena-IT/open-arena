@@ -119,6 +119,11 @@ def canonical(section: str, entry: dict) -> dict:
         pass
     if isinstance(said.get("harbor"), dict):
         said["harbor"] = {"agent": HarborBlock.model_fields["agent"].default, **said["harbor"]}
+    if section == "models" and isinstance(said.get("tags", []), list):
+        # The platform keeps this tag itself, last: on a model whose entry says `supports_reasoning`, and on no other.
+        reasons = isinstance(said.get("params"), dict) and said["params"].get("supports_reasoning")
+        tags = [t for t in said.pop("tags", []) if t != "reasoning"] + ["reasoning"] * bool(reasons)
+        said |= {"tags": tags} if tags else {}
     return said
 
 

@@ -840,7 +840,9 @@ engine's fields and drops the rest, and `push` compares in the same form, so an 
 `push` is *unchanged* however the platform words its defaults: an empty `tags`, a `None`, a field at its default are left
 out of both, inside a block such as `harbor:` or `healthcheck:` too. Only the `agent` of a `harbor:` block is always named,
 default or not, so the file says what is measured. Values are compared as the engine reads them, a tag in lower case and a
-Dockerfile without the blank lines around it, and what is under `config:` as it is written.
+Dockerfile without the blank lines around it, and what is under `config:` as it is written. The platform keeps the tag
+`reasoning` itself, on the models that set `supports_reasoning: true` and on no other, so with or without it in the file
+nothing has changed.
 
 | registry (file) | endpoint | write permission | left out of the file (the platform's own) |
 |---|---|---|---|
