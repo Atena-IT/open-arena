@@ -60,7 +60,8 @@ environments:
   holds what the Dockerfile `COPY`s
   (`environments/python/environment/requirements.txt` above). Each run copies
   `environments/<name>/` fresh beside its config. A `docker_image` needs no
-  folder.
+  folder. `openarena push` sends the folder to a platform with the entry, and
+  stops on a `.env` file or a key in it.
 - **tmux**: `terminus-2`, the default agent, drives its terminal through
   `tmux`. When the image lacks it, terminus-2 installs it at the start of
   every task, which needs a package manager and the network; without them,
