@@ -1481,6 +1481,8 @@ def _plan_table(plans: list, prune: bool) -> None:
             console.print(f"  [red]-[/] {p.section}.{_safe(name)} [dim](deleted: --prune)[/]")
         for name, why in p.refused.items():
             console.print(f"  [red]![/] {p.section}.{_safe(name)}: {escape(_printable(why))}", soft_wrap=True)
+        for name, why in p.stays.items():
+            console.print(f"  [yellow]·[/] {p.section}.{_safe(name)}: {escape(_printable(why))}", soft_wrap=True)
     kept = sum(len(p.only_there) for p in plans if not p.delete)
     if kept:
         console.print(f"[dim]{kept} entr{'y is only on the platform and stays' if kept == 1 else 'ies are only on the platform and stay'} there; `--prune` lists them as deletions.[/]", soft_wrap=True)
@@ -1589,7 +1591,7 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
         raise click.ClickException("nothing was pushed: a secret does not travel through the CLI (see the entries marked !)")
     work = sum(p.work for p in (*plans, *folder_plans))
     if not work:
-        console.print("Nothing else to push: what stays here is said above." if stays else "Nothing to push: the platform already has what the files have.")
+        console.print("Nothing else to push: what stays here is said above." if stays or any(p.stays for p in plans) else "Nothing to push: the platform already has what the files have.")
         return
     if dry_run:
         console.print(f"Dry run: {work} change(s) would be made, and none was.")

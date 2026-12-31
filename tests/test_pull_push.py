@@ -508,6 +508,18 @@ def test_a_secret_written_out_is_refused_and_nothing_is_sent(platform, pulled):
     assert not platform.writes()
 
 
+def test_an_evaluation_with_agent_servers_stays_in_the_folder_and_the_rest_is_sent(platform, pulled):
+    edit(pulled, "models", lambda m: m.update(fresh={"model": "openai/fresh"}))
+    edit(pulled, "evaluations", lambda e: e.update(helpers={**e["smoke"], "agent_servers": ["helper"]}))
+    out = invoke("push", str(pulled), "--yes")
+    assert out.exit_code == 0, out.output
+    assert "evaluations.helpers" in said(out) and "does not run yet" in said(out)
+    assert [(method, path, body["name"]) for method, path, _, body in platform.writes()] == [("POST", PATHS["models"], "fresh")]
+    # With nothing else to send, the push still says that something stays here.
+    again = invoke("push", str(pulled), "--yes")
+    assert again.exit_code == 0 and "what stays here is said above" in said(again)
+
+
 def test_a_new_entry_may_name_a_variable_and_it_is_sent_as_written(platform, pulled):
     edit(
         pulled,
