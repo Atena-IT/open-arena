@@ -25,6 +25,7 @@ import synalinks
 import yaml
 from synalinks.src.backend import JsonDataModel
 from synalinks.src.sandboxes.sandbox import Sandbox
+from synalinks.src.utils.async_utils import _CORO_THREAD_EXECUTOR
 from synalinks.src.utils.confinement_utils import confinement_available
 
 from openarena.evaluate import SweepCancelled, run_sweep
@@ -52,6 +53,12 @@ def _rss_mb():
 
 def _fds():
     return len(os.listdir("/proc/self/fd"))
+
+
+def _threads():
+    """The threads outside the framework's worker pool: that one adds a thread whenever its own are all busy, and keeps it
+    for the next job, so how many it has says how fast the machine was, not what a sweep left."""
+    return set(threading.enumerate()) - _CORO_THREAD_EXECUTOR._threads
 
 
 def _filled(schema):
@@ -125,14 +132,14 @@ def _baseline(tmp_path):
     """What the process holds after a one-cell sweep: what a first sweep starts once (a shared worker pool) is not a leak."""
     asyncio.run(run_sweep(_config(tmp_path / "warm-up", models=1), state_dir=tmp_path / "warm-up" / "state"))
     gc.collect()
-    return set(Sandbox.live_sandboxes), threading.active_count(), _fds()
+    return set(Sandbox.live_sandboxes), len(_threads()), _fds()
 
 
 def _left_nothing_behind(baseline):
     gc.collect()
     live, threads, fds = baseline
     assert set(Sandbox.live_sandboxes) - live == set()
-    assert threading.active_count() <= threads
+    assert len(_threads()) <= threads, _threads()
     assert _fds() <= fds
 
 
