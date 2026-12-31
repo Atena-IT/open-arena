@@ -24,7 +24,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, computed_field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationInfo, computed_field, field_validator, model_validator
 
 from openarena.config.errors import Invalid
 from openarena.config.model_types import MODEL_TYPES, Modality, ModelKind, clean_modalities
@@ -117,6 +117,10 @@ def metric_direction(class_name: str) -> Direction:
     return "min" if _LOWER_IS_BETTER.search(snake) else "max"
 
 
+# Of a metric's `unit`: room for `tokens/second`, still short enough to sit beside a value.
+UNIT_MAX_LENGTH = 24
+
+
 class MetricEntry(BaseModel):
     """One entry of a `metrics:` list (an evaluation's or a dataset's).
 
@@ -143,21 +147,27 @@ class MetricEntry(BaseModel):
         description="The lowest and the highest value it can take, e.g. `[0, 100]` for a score out of 100: said beside it in the results, never used to cut it.",
     )
 
-    @field_validator("unit")
+    @field_validator("unit", mode="before")
     @classmethod
-    def _not_blank(cls, value: str | None) -> str | None:
-        if value is not None and not value.strip():
-            raise Invalid("`unit` is blank", "write what the value counts, e.g. `unit: turns`, or take `unit:` out")
-        return value
+    def _short_text(cls, value: Any, info: ValidationInfo) -> Any:
+        if value is None:
+            return None
+        unit = value.strip() if isinstance(value, str) else ""
+        if len(unit.splitlines()) != 1 or len(unit) > UNIT_MAX_LENGTH:
+            raise Invalid(
+                f"`unit` of `{info.data.get('class_name')}` must be text on one line, 1 to {UNIT_MAX_LENGTH} characters",
+                "write what the value counts, e.g. `unit: turns`, or take `unit:` out",
+            )
+        return unit
 
     @field_validator("range", mode="before")
     @classmethod
-    def _lowest_then_highest(cls, value: Any) -> Any:
+    def _lowest_then_highest(cls, value: Any, info: ValidationInfo) -> Any:
         numbers = isinstance(value, list) and len(value) == 2 and all(type(v) in (int, float) for v in value)
         # A NaN fails the comparison, and neither end may be infinite: JSON has no number for them.
         if value is not None and not (numbers and -math.inf < value[0] < value[1] < math.inf):
             raise Invalid(
-                f"`range` must be two numbers, the lowest then the highest, not {value!r}",
+                f"`range` of `{info.data.get('class_name')}` must be two numbers, the lowest then the highest, not {value!r}",
                 "write `range:` as the lowest and the highest value the metric can take, e.g. `range: [0, 100]`",
             )
         return value
