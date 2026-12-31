@@ -1033,15 +1033,8 @@ _RESCORED = {
 
 
 def _scored_metrics(metrics):
-    """A `metrics:` list less `_NOT_SCORED_BY_METRIC`; an item left with its `class` alone is the bare name it was before it said them."""
-
-    def one(metric):
-        if not isinstance(metric, dict) or not metric.keys() & set(_NOT_SCORED_BY_METRIC):
-            return metric
-        rest = {k: v for k, v in metric.items() if k not in _NOT_SCORED_BY_METRIC}
-        return rest["class"] if rest.keys() == {"class"} else rest
-
-    return [one(m) for m in metrics] if isinstance(metrics, list) else metrics
+    """A `metrics:` list, as written, less what no score depends on (`_NOT_SCORED_BY_METRIC`)."""
+    return [{k: v for k, v in m.items() if k not in _NOT_SCORED_BY_METRIC} if isinstance(m, dict) else m for m in metrics] if metrics else metrics
 
 
 def _scoring(entry, *, dataset: bool = False):

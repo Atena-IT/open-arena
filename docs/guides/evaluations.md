@@ -408,7 +408,9 @@ reads images or audio, every file of the folder), the task folders a
 line endings, so switching git branches and back, or copying the workspace,
 runs nothing again. A key counts unless it is known not to change a
 score: `description` and `tags` of an entry, a metric's `unit` and `range`, and
-a dataset's `batch_size`, do not, and editing them runs nothing again. One exception: with a `pass_at_k`,
+a dataset's `batch_size`, do not, and editing them runs nothing again (a metric
+listed by its bare name does run again once it is written as a mapping).
+One exception: with a `pass_at_k`,
 `pass_hat_k` or `gap_k` metric, which gives one value per batch, changing
 `batch_size` changes the score, so use `--no-cache`. The evaluation's
 `default_language_model` and `default_embedding_model` count only for a reward

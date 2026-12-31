@@ -185,7 +185,8 @@ changed is scored again from its trials, with no agent run. The hash does not se
 `--no-cache` wipes the saved cells of **every** dataset of the evaluation, so
 everything runs, and is paid for, again. To redo part of a sweep, write a
 smaller evaluation. Changing only `batch_size`, `description`, `tags` or a
-metric's `unit` or `range` runs nothing again, and needs no `--no-cache`. Two
+metric's `unit` or `range` runs nothing again, and needs no `--no-cache` (a
+metric listed by its bare name does run again once written as a mapping). Two
 evaluations never share saved state.
 
 ## Cost and time

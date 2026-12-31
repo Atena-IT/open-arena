@@ -587,12 +587,12 @@ def test_each_key_no_score_depends_on_is_out_of_the_hash(tmp_path, name):
     assert evaluate._fingerprints(raw, "qa", ["right", "wrong"]) == before
 
 
-def test_a_unit_on_a_metric_written_bare_is_out_of_the_hash_too(tmp_path):
-    raw = yaml.safe_load(_config(tmp_path, metrics=["cost"]).read_text())
-    raw["evaluation"]["metrics"] = ["avg_latency"]
+def test_a_unit_is_out_of_the_hash_whatever_else_its_metric_says_and_wherever_it_is_listed(tmp_path):
+    raw = yaml.safe_load(_config(tmp_path, metrics=[{"class": "cost"}, "total_tokens"]).read_text())
+    raw["evaluation"]["metrics"] = [{"class": "avg_latency"}]
     before = evaluate._fingerprints(raw, "qa", ["right"])
-    raw["datasets"]["qa"]["metrics"] = [{"class": "cost", "unit": "USD"}]
-    raw["evaluation"]["metrics"] = [{"class": "avg_latency", "unit": "s"}]
+    raw["datasets"]["qa"]["metrics"][0]["unit"] = "USD"
+    raw["evaluation"]["metrics"][0]["unit"] = "s"
     assert evaluate._fingerprints(raw, "qa", ["right"]) == before
 
 

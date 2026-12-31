@@ -495,9 +495,9 @@ or were never reached. So:
   it changed run again, one line each says why, and the others are kept.
   A Harbor cell whose reward or `metrics` alone changed is scored again from
   its trials: no agent runs.
-  Editing only a `description`, `tags` or a dataset's `batch_size` changes
-  nothing (with a pass@k metric, `batch_size` does change the score: add
-  `--no-cache`). The hash does not see the value behind a `${NAME}`, the files
+  Editing only a `description`, `tags`, a metric's `unit` or `range`, or a
+  dataset's `batch_size` changes nothing (with a pass@k metric, `batch_size`
+  does change the score: add `--no-cache`). The hash does not see the value behind a `${NAME}`, the files
   of an environment's build folder, or rows that change behind a platform's or
   the Hub's name: after one of those, add `--no-cache`.
 
