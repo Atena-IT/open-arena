@@ -246,8 +246,8 @@ class Dataset(synalinks.datasets.Dataset):
                         why = f"{e.filename} cannot be read: {e.strerror}" if isinstance(e, OSError) else str(e)
                         name = row.get("_path")
                         raise MediaError(f"row {number}{f' ({name})' if name else ''}: {why}") from None
-                    except RenderError:
-                        return  # the run says so, and rendering the rows left could take as long for each
+                    except RenderError as e:  # no row after it is sent either, and each could take as long
+                        raise MediaError(f"row {number}: {e}") from None
                     except Exception:  # noqa: BLE001 - a row no template can render fails in the run, which says why
                         pass
         except MediaError:

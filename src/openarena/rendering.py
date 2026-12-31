@@ -40,8 +40,8 @@ MEMORY_BYTES = 1 << 30
 SECONDS = 30
 MAX_ROW_BYTES = 200 << 20
 MAX_BATCH_BYTES = 512 << 20
-# A text up to this long is weighed by a guess (`_weight`), a longer one by reading it.
-_GUESSED = 1 << 20
+# A system prompt goes with every call at once: far more than any model reads.
+MAX_PROMPT_BYTES = 10 << 20
 # How many renderer processes wait for the next row (20 MB each); one more is started when more threads render at once.
 _KEPT = 4
 # Linux holds the renderer to its memory. macOS accepts that limit and ignores it: there this process looks, and stops it.
@@ -52,6 +52,10 @@ _IN_PROCESS = sys.platform == "win32"
 _MAX_ERROR_BYTES = 1 << 20
 # The code a renderer process ends with when a row alone is more than it may hold.
 _NO_MEMORY = 75
+# What a renderer process is given of this one's environment, beside the path of its imports: how text and dates are read.
+_ENVIRONMENT = ("LANG", "LC_ALL", "LC_CTYPE", "TZ", "PYTHONHOME", "PYTHONUTF8", "PYTHONHASHSEED", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH")
+# A date column brings pandas, whose numerical libraries set memory aside for each CPU unless told to use one.
+_ONE_THREAD = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
 
 # Where a relative image or audio path in a row is read from: the folder of a dataset that has one (`FolderDataset`).
 MEDIA_DIR = "__media_dir__"
@@ -153,8 +157,8 @@ def as_audio(context, value) -> dict:
 
 
 class _CodeGenerator(jinja2.compiler.CodeGenerator):
-    """Works nothing out while it compiles: Jinja computes a template's constant parts (`{{ "ab" * 3 }}`) there, and
-    computing is what the limits are for."""
+    """Leaves a template's constant parts (`{{ "ab" * 3 }}`) to be computed with the row, where Jinja computes them as it
+    compiles: compiling then costs the same whatever a template holds."""
 
     def _output_child_to_const(self, node, frame, finalize):
         if isinstance(node, jinja2.nodes.TemplateData):  # the text around the expressions
@@ -173,15 +177,16 @@ class _CodeGenerator(jinja2.compiler.CodeGenerator):
 # The templates' Jinja environment: an unknown variable is an error, as in synalinks. `fromjson` reads a column
 # that holds JSON as text, the way many tool-calling datasets ship their tools and calls; `fromliteral` one
 # written as Python writes a list (`"['$6', '$7']"`); `as_image` and `as_audio` make a column a message's part.
-# Sandboxed: a template is a member's text, and a plain environment lets one reach Python itself
-# (`cycler.__init__.__globals__.os`), so a dataset preview could run a command. The sandbox refuses
-# underscored attributes; reading, looping, filtering and `.append` work as before.
+# Sandboxed: a template reads, loops over and filters a row, and sees no underscored attribute.
 JINJA = jinja2.sandbox.SandboxedEnvironment(undefined=jinja2.StrictUndefined, optimized=False)
 JINJA.code_generator_class = _CodeGenerator
 JINJA.filters["fromjson"] = _json.loads
 JINJA.filters["fromliteral"] = ast.literal_eval
 JINJA.filters["as_image"] = as_image
 JINJA.filters["as_audio"] = as_audio
+# A system prompt's, as synalinks makes it: an unknown variable is empty.
+_PROMPTS = jinja2.sandbox.SandboxedEnvironment(optimized=False)
+_PROMPTS.code_generator_class = _CodeGenerator
 
 
 class RenderError(ValueError):
@@ -213,21 +218,57 @@ class RowTemplate:
         folder = self.template.globals.get(MEDIA_DIR)
         # Only the columns the template names: the others need not be copied, nor be something that can.
         row = row if self._columns is None else {key: value for key, value in row.items() if key in self._columns}
-        state = random.getstate() if self._random else None
-        kind, value, size, state = _ask(self.name, checking, (self.source, row, folder and os.path.abspath(folder), state))
-        if state is not None:
-            random.setstate(state)  # the picks go on from where this process was, as if it had made them
-        if kind == "error":
-            raise value
+        # The media folder is the dataset's, never a column's: a row must not be able to move or switch off the check.
+        values = {"row": row, **row, MEDIA_DIR: folder and os.path.abspath(folder)}
+        value, size = _rendered(self.name, self.source, values, checking=checking, seeded=self._random)
         held = getattr(_batch, "size", None)
         if held is not None:
             _batch.size = held + size
             if _batch.size > MAX_BATCH_BYTES:
                 raise RenderError(
                     f"`{self.name}`: the rows of one batch render to more than {MAX_BATCH_BYTES >> 20} MB together: "
-                    "set a lower `batch_size`, or make the templates produce less"
+                    "set a lower `batch_size` (a `harbor:` dataset is one batch: a lower `limit`), or make the templates produce less"
                 )
         return value
+
+
+def render_prompt(source: str, values: dict) -> str:
+    """A system prompt's template (`prompt_template`), within a row's limits and `MAX_PROMPT_BYTES`."""
+    text, _ = _rendered("prompt_template", source, values, prompt=True, seeded="random" in source)
+    if len(text) > MAX_PROMPT_BYTES:
+        raise RenderError(f"`prompt_template` renders to more than {MAX_PROMPT_BYTES >> 20} MB: make it produce less")
+    return text
+
+
+def _rendered(name: str, source: str, values: dict, *, checking: frozenset | None = None, prompt: bool = False, seeded: bool = False) -> tuple[str, int]:
+    """What a template renders to, and its weight; or the error it raised."""
+    request = (source, values, random.getstate() if seeded else None, prompt)
+    try:
+        data = pickle.dumps(request)
+    except Exception as error:  # noqa: BLE001 - whatever a value raises when it is copied
+        raise _not_sent(name, values, error, _cannot_copy) from None
+    kind, value, size, state = _ask(name, checking, data)
+    if state is not None:
+        random.setstate(state)  # the picks go on from where this process was, as if it had made them
+    if kind == "unread":
+        raise _not_sent(name, values, value, lambda one: _ask(name, None, pickle.dumps(("", {"value": one}, None, prompt)))[0] == "unread")
+    if kind == "error":
+        raise value
+    return value, size
+
+
+def _cannot_copy(value) -> bool:
+    try:
+        pickle.dumps(value)
+    except Exception:  # noqa: BLE001
+        return True
+    return False
+
+
+def _not_sent(name: str, values: dict, error, fails) -> RenderError:
+    """The error for a value the renderer process cannot be sent, naming the first column that `fails`."""
+    column, value = next(((key, value) for key, value in values.items() if key != "row" and fails(value)), ("row", None))
+    return RenderError(f"`{name}` reads {column!r}, a {type(value).__name__} that cannot be sent to the process that renders it ({error}): leave it out, or make it text")
 
 
 _batch = threading.local()  # what the batch this thread is rendering has come to
@@ -254,23 +295,29 @@ class _Renderer:
             [sys.executable, "-P", "-c", f"from openarena.rendering import serve; serve({None if _WATCHED else MEMORY_BYTES}, {SECONDS}, {MAX_ROW_BYTES})"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            env={**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, sys.path))},
+            env={**{key: os.environ[key] for key in _ENVIRONMENT if key in os.environ}, **_ONE_THREAD, "PYTHONPATH": os.pathsep.join(filter(None, sys.path))},
             start_new_session=True,  # a Ctrl-C in the terminal is the sweep's to handle
         )
         self.listed = None
 
-    def ask(self, name: str, checking: frozenset | None, request: tuple) -> tuple:
+    def ask(self, name: str, checking: frozenset | None, request: bytes) -> tuple:
         try:
             if checking is not None and checking is not self.listed:  # every file of a folder: sent once, not with each row
                 pickle.dump(checking, self.process.stdin)
                 self.listed = checking
-            pickle.dump((checking is not None, *request), self.process.stdin)
+            pickle.dump((checking is not None, request), self.process.stdin)
             self.process.stdin.flush()
-            while _WATCHED and not select.select([self.process.stdout], [], [], 0.05)[0]:
-                if _resident(self.process.pid) > MEMORY_BYTES:
-                    raise _stopped(name, "memory")
+            if _WATCHED:
+                answered = select.poll()  # not `select.select`, which takes no descriptor past 1,024
+                answered.register(self.process.stdout, select.POLLIN)
+                while not answered.poll(50):
+                    if _resident(self.process.pid) > MEMORY_BYTES:
+                        raise _stopped(name, "memory")
             return _read(name, pickle.load(self.process.stdout))
-        except (EOFError, ConnectionError, pickle.UnpicklingError):  # it ended before its answer, or halfway through it
+        except (EOFError, ConnectionError):  # it ended before its answer
+            raise _stopped(name, self.process.wait()) from None
+        except pickle.UnpicklingError:  # halfway through it, or what came is no answer and it still runs
+            self.process.kill()
             raise _stopped(name, self.process.wait()) from None
 
     def stop(self) -> None:
@@ -286,10 +333,10 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_idle.clear)  # a forked copy of this process must not write to its renderers
 
 
-def _ask(name: str, checking: frozenset | None, request: tuple) -> tuple:
+def _ask(name: str, checking: frozenset | None, request: bytes) -> tuple:
     """What a renderer process answers to `request`, an idle one if there is, which is kept unless something went wrong."""
     if _IN_PROCESS:
-        return _read(name, pickle.loads(_answer(checking, MAX_ROW_BYTES, *request)))
+        return _read(name, pickle.loads(_answer(checking, MAX_ROW_BYTES, request)))
     try:
         renderer = _idle.pop()
     except IndexError:
@@ -345,7 +392,9 @@ def serve(memory: int | None, seconds: int, most: int) -> None:
         held = int(Path("/proc/self/statm").read_text().split()[0]) * resource.getpagesize()
         hard = resource.getrlimit(resource.RLIMIT_AS)[1]
         resource.setrlimit(resource.RLIMIT_AS, (held + memory if hard == resource.RLIM_INFINITY else min(held + memory, hard), hard))
-    asked, answers = sys.stdin.buffer, sys.stdout.buffer
+    # What anything prints goes to the standard error, and only answers to where they are read.
+    asked, answers = sys.stdin.buffer, os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)
     listed = frozenset()
     while True:
         try:
@@ -357,24 +406,32 @@ def serve(memory: int | None, seconds: int, most: int) -> None:
         if isinstance(request, frozenset):
             listed = request
             continue
-        checking, *rest = request
+        checking, data = request
+        del request
         signal.setitimer(signal.ITIMER_PROF, seconds)
-        answer = _answer(listed if checking else None, most, *rest)
+        answer = _answer(listed if checking else None, most, data)
         signal.setitimer(signal.ITIMER_PROF, 0)
         answers.write(answer)
         answers.flush()
 
 
-_compiled = functools.lru_cache(maxsize=32)(JINJA.from_string)
+@functools.lru_cache(maxsize=32)
+def _compiled(source: str, prompt: bool) -> jinja2.Template:
+    return (_PROMPTS if prompt else JINJA).from_string(source)
 
 
-def _answer(checking: frozenset | None, most: int, source: str, row: dict, folder: str | None, state) -> bytes:
+def _answer(checking: frozenset | None, most: int, request: bytes) -> bytes:
     """A row through a template: `(kind, what it rendered or raised, its size, the state of random)`."""
+    try:
+        source, values, state, prompt = pickle.loads(request)
+    except MemoryError:
+        return _packed("stopped", "memory")
+    except Exception as error:  # noqa: BLE001 - a value of a type this process does not have
+        return _packed("unread", str(error)[:1000])
     try:
         if state is not None:
             random.setstate(state)
-        # The media folder is the dataset's, never a column's: a row must not be able to move or switch off the check.
-        text = _compiled(source).render({"row": row, **row, MEDIA_DIR: folder, CHECK_MEDIA: checking})
+        text = _compiled(source, prompt).render(values if prompt else {**values, CHECK_MEDIA: checking})
         size = _weight(text)
         answer = _packed("text", text, size, state and random.getstate()) if size <= most else b""
         return answer if 0 < len(answer) <= most else _packed("stopped", "size")
@@ -394,8 +451,6 @@ def _answer(checking: frozenset | None, most: int, source: str, row: dict, folde
 def _weight(text: str) -> int:
     """What a rendered row holds in memory once read as JSON: `[],[],[]` takes 20 times its length, and one emoji makes
     each character of its string take 4 bytes."""
-    if len(text) <= _GUESSED:
-        return len(text) * (4 if "\\u" in text or not text.isascii() else 1) + 64 * sum(map(text.count, ",[{"))
     try:
         values = [_json.loads(text)]
     except (ValueError, RecursionError):  # no JSON: refused where it is read

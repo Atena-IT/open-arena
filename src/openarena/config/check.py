@@ -674,7 +674,7 @@ def _folder_media(ctx: _Context, name: str, entry: dict, where: str) -> None:
     try:
         load_dataset_from_config({"datasets": {name: flatten_dataset(entry)}}, name=name).check_media()
     except MediaError as e:
-        fix = "fix that row, or the file it names: it must be in the dataset's folder and at most 20 MB"
+        fix = "fix that row, or the file it names: it must be in the dataset's folder and at most 20 MB; or the template, if it names one"
         ctx.report.error(f"{where}.config.path", str(e), fix)
     except Exception:  # noqa: BLE001 - a dataset that cannot be built from here: the checks above say what its entry gets wrong
         return

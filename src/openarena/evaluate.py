@@ -73,6 +73,7 @@ from openarena.programs.agent_server_program import AgentServerAgent, AgentServe
 from synalinks.src.modules.module import release_resource  # noqa: E402
 from openarena.programs.agent_program import McpToolsUnavailable  # noqa: E402
 from openarena.programs.utils import answer_layout, template_keys, with_provider_routing  # noqa: E402
+from openarena.prompts import bound_prompts  # noqa: E402
 from openarena.results import SweepResults  # noqa: E402
 from openarena.rewards import _REWARD_TYPES, ANSWER_FIELDS, SCALE_ADVICE, build_models, get as get_reward, states_scale  # noqa: E402
 from openarena.rewards.harbor_verifier import HarborVerifier, VerifierMetric  # noqa: E402
@@ -1671,6 +1672,13 @@ async def run_sweep(
                             metrics=model_metrics or None,
                             lm_kwargs=lm_kwargs,
                         )
+                    try:
+                        bound_prompts(programs[model_id])
+                    except Exception as e:  # noqa: BLE001 - a prompt that cannot be rendered fails its cell, as a row does
+                        broken[model_id] = keras_tuner.errors.FailedTrialError(f"dataset '{ds_name}': {e}")
+                        await programs.pop(model_id).close()
+                        await _release(owned)
+                        return
                     if on_sample is not None and samples_per_cell > 0:
                         _tee_samples(
                             programs[model_id],

@@ -8,11 +8,13 @@ the same errors, the same picks of `random`.
 """
 
 import asyncio
+import datetime
 import json
 import os
 import pathlib
 import random
 import signal
+import subprocess
 import sys
 
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
@@ -54,7 +56,7 @@ def _schema(field):
     return {"type": "object", "properties": {field: {"type": "string"}}, "required": [field]}
 
 
-def _sweep(tmp_path, monkeypatch, **templates):
+def _sweep(tmp_path, monkeypatch, block=None, **templates):
     """A sweep of one model on two datasets, `bad` with these templates and `good` with ordinary ones: the reward of each, and the errors."""
 
     async def answer(self, messages, schema=None, **kwargs):
@@ -68,7 +70,8 @@ def _sweep(tmp_path, monkeypatch, **templates):
         "models": {"m": {"model": "openai/gpt-4o-mini"}},
         "rewards": {"exact": {"type": "exact_match"}},
         "datasets": {
-            name: {"type": "local", "config": {**source, **ordinary, **own}, "reward": "exact"} for name, own in (("bad", templates), ("good", {}))
+            name: {"type": "local", "config": {**source, **ordinary, **own}, "reward": "exact", **extra}
+            for name, own, extra in (("bad", templates, block or {}), ("good", {}, {}))
         },
         "evaluation": {"name": "e", "language_models": ["m"], "datasets": ["bad", "good"]},
     }
@@ -155,3 +158,95 @@ def test_a_renderer_process_that_was_ended_is_replaced():
 
 def test_a_column_no_template_names_need_not_be_one_that_can_be_copied():
     assert RowTemplate("{{ q }}").render(q="4", handle=lambda: None) == "4"
+
+
+def test_a_batch_weighs_what_it_holds_once_read(limits):
+    table = {"rows": [[f"caffè {i}", i, i / 7] for i in range(20_000)]}  # about 450 KB, all commas and escapes
+
+    class Rows(Dataset):
+        def _iter_rows(self):
+            yield from (table for _ in range(6))
+
+    limits(MAX_BATCH_BYTES=30 << 20)  # weighed by its commas and escapes, one row alone would be 10 MB
+    schema = {"type": "object", "properties": {"rows": {"type": "array", "items": {}}}}
+    [batch] = Rows(batch_size=6, limit=6, input_schema=schema, input_template='{"rows": {{ rows | tojson }}}')
+    assert len(batch[0]) == 6
+
+
+def test_what_is_printed_in_the_renderer_does_not_mix_with_its_answers(monkeypatch, limits):
+    monkeypatch.setitem(rendering._ONE_THREAD, "PYTHONUNBUFFERED", "1")
+
+    code = "import os, sys; from openarena import rendering; real = rendering._compiled\n"
+    code += "def noisy(*a): print('noise'); os.write(1, b'noise'); return real(*a)\n"
+    code += "rendering._compiled = noisy; rendering.serve(None, 30, 1 << 20)"
+    start = subprocess.Popen
+    monkeypatch.setattr(rendering.subprocess, "Popen", lambda command, **kwargs: start([*command[:-1], code], **kwargs))
+    assert RowTemplate("{{ q }}").render(q="4") == "4"
+
+
+def test_a_renderer_that_answers_nonsense_is_ended_not_waited_for(monkeypatch, limits):
+    start = subprocess.Popen
+    nonsense = "import os, time; os.write(1, b'\\xff nonsense'); time.sleep(600)"
+    monkeypatch.setattr(rendering.subprocess, "Popen", lambda command, **kwargs: start([*command[:-1], nonsense], **kwargs))
+    with pytest.raises(RenderError, match="its process ended with code -9"):
+        RowTemplate("{{ q }}", "input_template").render(q="4")
+
+
+def test_the_renderer_gets_one_thread_and_not_the_environment(monkeypatch, limits):
+    monkeypatch.setenv("SOME_API_KEY", "secret")
+    RowTemplate("{{ q }}").render(q="4")
+    [renderer] = rendering._idle
+    if sys.platform == "linux":
+        environment = pathlib.Path(f"/proc/{renderer.process.pid}/environ").read_text()
+        assert "OPENBLAS_NUM_THREADS=1" in environment and "SOME_API_KEY" not in environment
+
+
+def test_the_watched_renderer_answers_past_1024_descriptors(limits):
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if hard != resource.RLIM_INFINITY and hard < 1200:
+        pytest.skip("so many files cannot be opened here")
+    limits(_WATCHED=True)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, 1200), hard))
+    opened = [os.open(os.devnull, os.O_RDONLY) for _ in range(1050)]
+    try:
+        assert RowTemplate("{{ q }}").render(q="4") == "4"
+    finally:
+        for file in opened:
+            os.close(file)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+class OnlyHere:
+    """A value the renderer process cannot make again: it does not have this class."""
+
+
+@pytest.mark.parametrize("value, type_name", [(lambda: None, "function"), (OnlyHere(), "OnlyHere")])
+def test_a_value_that_cannot_be_sent_is_named_by_its_column(monkeypatch, limits, value, type_name):
+    monkeypatch.setattr(OnlyHere, "__module__", "__main__")  # as in a script: importable by no other process
+    monkeypatch.setattr(sys.modules["__main__"], "OnlyHere", OnlyHere, raising=False)
+    with pytest.raises(RenderError, match=f"`input_template` reads 'handle', a {type_name} that cannot be sent"):
+        RowTemplate("{{ q }}{{ handle }}", "input_template").render(q="4", handle=value)
+    assert RowTemplate("{{ when.year }}").render(when=datetime.date(2026, 1, 2)) == "2026"
+
+
+def test_a_media_check_says_the_row_a_limit_stopped_it_at(tmp_path, limits):
+    from openarena.datasets.dataset import MediaError
+    from openarena.datasets.folder_dataset import FolderDataset
+
+    for number, n in enumerate((1, 10**10, 1), 1):
+        (tmp_path / f"{number}.json").write_text(json.dumps({"n": n, "image": "gone.png" if number == 3 else "https://example.com/a.png"}))
+    ds = FolderDataset(tmp_path, input_template='{"messages": [{"role": "user", "content": [{{ image | as_image | tojson }}, "{{ "a" * n }}"]}]}')
+    with pytest.raises(MediaError, match="row 2: `input_template` needs more than 1 GB of memory"):
+        ds.check_media()
+
+
+@pytest.mark.parametrize("template, says", [
+    ('{{ "a" * 10**10 }}', "`prompt_template` needs more than 1 GB of memory"),
+    ('{{ "a" * (11 * 2**20) }}', "`prompt_template` renders to more than 10 MB"),
+])
+def test_a_prompt_template_past_a_limit_fails_its_dataset_before_a_call(tmp_path, monkeypatch, template, says):
+    rewards, errors = _sweep(tmp_path, monkeypatch, block={"generator": {"prompt_template": template}})
+    assert rewards == {"bad": None, "good": 1.0} and errors["good"] == {}
+    assert says in errors["bad"]["m"], errors

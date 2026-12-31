@@ -99,7 +99,8 @@ escapes them; never write `"{{ question }}"`.
   [{"type": "text", "text": ...}, <the parts>]}]}`, with no `input_schema`.
 - **Bounded.** A row may use 1 GB of memory and 30 seconds of computing to
   render, and come to 200 MB (a batch's rows to 512 MB together); past a limit
-  the cell fails, naming the template and the limit.
+  the cell fails, naming the template and the limit. On native Windows the
+  limits do not apply: use WSL.
 - **Strict.** A variable the row lacks is an error, not an empty string. For
   an optional column write `{{ hint | default("") | tojson }}`.
 - **No metadata template.** What the model should see goes in the input;

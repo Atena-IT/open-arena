@@ -6,15 +6,6 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
-## [Unreleased]
-
-### Fixed
-
-- A dataset template's rendering is bounded: 1 GB of memory, 30 seconds of computing and 200 MB of output for a row,
-  512 MB for the rows of a batch together. Rows are rendered in a process of their own, kept from row to row. Past a
-  limit the dataset's cell fails, naming the template and the limit, and the sweep goes on; what a template renders is
-  unchanged ([Templates](https://atena-it.github.io/open-arena/guides/datasets/#templates-from-a-row-to-json)).
-
 ## [1.4.0] - 2026-12-30
 
 What an agent in a sandbox really used and cost, read from its model calls, and a Harbor sweep of several models that no
