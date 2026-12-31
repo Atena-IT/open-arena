@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import json
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -231,6 +232,8 @@ SAID = {"input_tokens": 100, "output_tokens": 30, "cost_usd": 0.25}  # the count
     [
         # A second model is counted under its own name, at its own charge.
         (_charged(0.5), {"model": "anthropic/other"}, {"usage_source": "calls", "cost_usd": 0.75, "calls": 2}),
+        # Perplexity says its charge by part.
+        (_charged({"input_tokens_cost": 0.1, "total_cost": 0.5}), {"model": "perplexity/sonar"}, {"usage_source": "calls", "cost_source": "charged", "cost_usd": 0.75}),
         # No charge said: the list price, and the line says it is one.
         (_charged(None), {}, {"usage_source": "calls", "cost_source": "mixed", "cost_usd": pytest.approx(0.250033, abs=1e-9)}),
         # No charge and no price: the trial's cost is unknown.
@@ -264,6 +267,95 @@ def test_a_line_is_whole_only_when_each_call_that_left_came_back(tmp_path, secon
     assert {key: got.get(key) for key in line} == line
     if "anthropic/other" in asked.values():
         assert {name: m["cost_usd"] for name, m in got["models"].items()} == {MODEL: 0.25, "anthropic/other": 0.5}
+
+
+USED = {"usage": {"prompt_tokens": 100, "completion_tokens": 30, "total_tokens": 130, "cost": 0.25}}
+REPLY = (200, {"id": "x", "object": "chat.completion", "created": 1, "model": "m", **USED,
+               "choices": [{"index": 0, "message": {"role": "assistant", "content": "ls"}, "finish_reason": "stop"}]})
+FAILED = {"error": {"message": "upstream died", "code": 502}}
+DROP, STALL = "drop", "stall"
+
+
+@pytest.mark.parametrize(
+    ("provider", "answers", "asked", "source", "cost"),
+    [
+        ("openai", [REPLY], 1, "calls", 0.25),
+        # The OpenAI SDK sends again by itself, and so does litellm's own client: the request before may be billed.
+        ("openai", [DROP, REPLY], 2, "partial", 0.25),
+        ("openai", [STALL, REPLY], 2, "partial", 0.25),
+        ("openai", [(500, FAILED), REPLY], 2, "partial", 0.25),
+        ("openrouter", [DROP, REPLY], 2, "partial", 0.25),
+        # A call that failed for good is free only when the provider refused it.
+        ("openai", [DROP, DROP, DROP], 3, "partial", 0.25),
+        ("openrouter", [(503, FAILED)], 1, "partial", 0.25),
+        ("openrouter", [(200, FAILED)], 1, "partial", 0.25),
+        ("openrouter", [(429, FAILED)], 1, "agent", 0.25),
+        # An error that says what it used is counted.
+        ("openrouter", [(200, {**FAILED, **USED})], 1, "calls", 0.25),
+    ],
+)
+def test_each_request_that_left_is_answered_refused_or_said(tmp_path, provider, answers, asked, source, cost):
+    """Through litellm's own clients, to a provider on this machine that drops, stalls or fails."""
+    seen = []
+
+    async def serve(reader, writer):
+        head = await reader.readuntil(b"\r\n\r\n")
+        await reader.readexactly(int(next(x.split(b":")[1] for x in head.lower().split(b"\r\n") if x.startswith(b"content-length"))))
+        answer = answers[len(seen)]
+        seen.append(answer)
+        if answer is STALL:
+            await asyncio.sleep(3)
+        if answer in (DROP, STALL):
+            return writer.transport.abort()
+        body = json.dumps(answer[1]).encode()
+        writer.write(b"HTTP/1.1 %d X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s" % (answer[0], len(body), body))
+        await writer.drain()
+        writer.close()
+
+    async def agent():
+        CALLS_LOG.set(tmp_path / harbor_program.CALLS)
+        server = await asyncio.start_server(serve, "127.0.0.1", 0)
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/v1"
+        with contextlib.suppress(Exception):
+            await litellm.acompletion(model=f"{provider}/m", messages=[{"role": "user", "content": "?"}], api_base=url, api_key="k", timeout=1.5)
+        server.close()
+
+    asyncio.run(agent())
+    got = with_calls(SAID, tmp_path, f"{provider}/m")
+    assert (len(seen), got["usage_source"], got["cost_usd"]) == (asked, source, cost)
+
+
+def _timed(*seconds):
+    """Harbor's result of a trial whose agent ran `seconds`, once a step."""
+    from harbor.models.trial.result import StepResult, TimingInfo, TrialResult
+
+    began = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    runs = [TimingInfo(started_at=began, finished_at=began + timedelta(seconds=s)) for s in seconds]
+    if len(runs) == 1:
+        return TrialResult.model_construct(agent_execution=runs[0])
+    return TrialResult.model_construct(step_results=[StepResult(step_name=str(n), agent_execution=run) for n, run in enumerate(runs)])
+
+
+def test_the_calls_of_a_task_of_several_steps_are_booked_with_the_time_of_its_steps():
+    ledger = SimpleNamespace()
+    assert harbor_program._book(ledger, _timed(3, 5), {"calls": 4}) == {"calls": 4, "agent_seconds": 8.0}
+    assert (ledger.inference_cumulated_calls, ledger.inference_cumulated_elapsed_s) == (4, 8.0)
+
+
+def test_a_cut_trials_calls_are_booked_with_their_time_or_not_at_all(monkeypatch, tmp_path):
+    task, _ = _terminus(monkeypatch, tmp_path, [])
+
+    def booked(line):
+        cell = task()
+        cell._book_line(line)
+        return cell.language_model.inference_cumulated_calls, cell.language_model.inference_cumulated_elapsed_s
+
+    (tmp_path / harbor_program.CALLS).write_text("".join(json.dumps(x) + "\n" for x in CALL))
+    monkeypatch.setattr(harbor_program, "trial_result", lambda folder: _timed(6))
+    assert booked(harbor_program.cut_usage(tmp_path, MODEL)) == (1, 6.0)  # stopped by Harbor, which timed it
+    monkeypatch.setattr(harbor_program, "trial_result", lambda folder: None)
+    assert booked(harbor_program.cut_usage(tmp_path, MODEL)) == (0, 0.0)  # killed: no time, so no latency from it
+    assert booked({"cut": True, "calls": 10, "cost_usd": 1.0}) == (10, 0.0)  # a line of 1.5.0's stays as it was booked
 
 
 CALL = [{"id": "0", "model": MODEL}, {"id": "0", "status": 200, "input": 100, "output": 30, "cost": 0.25}]

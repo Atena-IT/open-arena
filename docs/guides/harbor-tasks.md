@@ -637,11 +637,11 @@ the task, the model and a short id. One line per trial goes to
 | `dataset`, `task`, `model`, `agent` | what ran |
 | `question` | the instruction |
 | `status` | `started` as the trial begins, then `answered` or `failed`: read each trial's last line. `unscored` is an answered trial whose task's `tests/` changed: [the new tests score it](#tests-that-score-finished-trials-again) before the cell uses it, and one that stays so says why in `error` |
-| `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial. A new scoring stopped after its judge was called leaves such a line too, with that `reward_usage` alone: no agent runs for it. Its usage comes from its [recorded model calls](#recorded-model-calls), else from Harbor's count when Harbor stopped it, else from its trajectory so far. An agent in a cloud sandbox leaves no usage then, its logs never downloaded: its cost is unknown, and its `sandbox` runs only to the last write in its folder |
+| `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial. A new scoring stopped after its judge was called leaves such a line too, with that `reward_usage` alone: no agent runs for it. Its usage comes from its [recorded model calls](#recorded-model-calls), else from Harbor's count when Harbor stopped it, else from its trajectory so far. The calls of a trial that Harbor did not end (the backend was killed) have no time, so the cell's latency and its figures per call leave them out, while its cost and tokens count. An agent in a cloud sandbox leaves no usage then, its logs never downloaded: its cost is unknown, and its `sandbox` runs only to the last write in its folder |
 | `answer`, `steps`, `rewards` | for an answered trial |
 | `error` | why it failed, or why an answered trial stopped early |
 | `seconds`, `input_tokens`, `cached_tokens`, `output_tokens` | time and tokens; `input_tokens` includes the cached ones |
-| `usage_source` | where tokens and cost come from: `calls` (the agent's [recorded model calls](#recorded-model-calls), all of them), `agent` (its own count), or `partial` (the record [may not be whole](#recorded-model-calls): each figure is the larger of the two) |
+| `usage_source` | where tokens and cost come from: `calls` (the agent's [recorded model calls](#recorded-model-calls), with none known to be missing), `agent` (its own count), or `partial` (the record [may not be whole](#recorded-model-calls): each figure is the larger of the two) |
 | `agent_usage` | with recorded calls: the agent's own count, when it is not the same |
 | `reasoning_tokens`, `cost_source`, `models` | with recorded calls: the reasoning tokens, part of `output_tokens`; `charged` (what the provider said it charged), `list` (the list price) or `mixed`; and the same figures for each model called |
 | `cost_usd` | what the trial's model calls cost ([Cost and time](#cost-and-time)); `null` when unknown, absent when the agent never ran |
@@ -821,12 +821,21 @@ agent takes its endpoint from its own configuration, or no request reaches the
 provider through the recorder. It runs beside the agent, so a task or an agent
 in the sandbox can make its figures wrong.
 
-The record is whole, and the line says `usage_source: calls`, when each call that
-left has an answer: its usage, or the provider's refusal, which costs nothing. It
-says `partial` when a call has none (the agent's time ran out while it waited, a
-timeout, a streamed reply), when an answer has no usage, when the agent counted
-more tokens than its calls did, or when it counted none and its calls were
-recorded on your machine: it may have made others in the sandbox.
+The line says `usage_source: calls` when each request that left has an answer: its
+usage, or the provider's refusal (a 4xx status), which costs nothing. It says
+`partial` when a paid call may be missing:
+
+- a request got no answer, or a server's error (5xx) that does not say what it
+  used: the agent's time ran out while it waited, a timeout, a connection that
+  dropped. The client library then sends some requests again by itself, and the
+  provider may bill both;
+- a reply was streamed, or came with no usage;
+- the agent counted more tokens than its calls did, or none at all when its calls
+  were recorded on your machine: it may have made others in the sandbox.
+
+The recorder in the sandbox differs in one thing: a server's error costs nothing
+there. Neither record is the provider's bill, so compare with your account when
+the exact figure matters.
 
 ## Checklist for a new task
 

@@ -246,7 +246,7 @@ evaluations:
 
 | name | unit | what it counts |
 |---|---|---|
-| `cost` | USD | the cell's total spend on the model under test, priced by litellm |
+| `cost` | USD | the cell's total spend on the model under test, priced by litellm. For a Harbor cell with a `partial` trial, [at least that much](#harbor-cells) |
 | `input_tokens`, `output_tokens`, `total_tokens` | tokens | the cell's totals |
 | `avg_input_tokens_per_call`, `avg_output_tokens_per_call`, `avg_total_tokens_per_call` | tokens | per model call |
 | `avg_reasoning_tokens_per_call`, `avg_cached_tokens_per_call` | tokens | per model call |
@@ -275,11 +275,14 @@ evaluations:
 
 ### Harbor cells
 
-The agent calls the model itself, inside the sandbox, so a Harbor cell's usage
-is what the agent reported per trial: its tokens and its cost. A cost it does
-not report is its tokens at the arena's price; when that cannot be told either,
-the cell has no `cost` rather than a part of it
-([Cost and time](harbor-tasks.md#cost-and-time)). `avg_latency` is
+The agent calls the model itself, so a Harbor cell's usage is its trials': what
+their [recorded model calls](harbor-tasks.md#recorded-model-calls) used, else
+the tokens and the cost the agent reported. A cost nobody said is the tokens at
+their list price; when that cannot be told either, the cell has no `cost` rather
+than a part of it ([Cost and time](harbor-tasks.md#cost-and-time)). A trial with
+`usage_source: partial` may miss a call that was paid: its cell cost at least
+what `cost` says, and the run names that cell under its table. `result.json`
+does not say it. `avg_latency` is
 the agent's run time divided by its model calls, so the commands it ran
 between calls are included. That is the wait a task costs, not the model's
 speed.

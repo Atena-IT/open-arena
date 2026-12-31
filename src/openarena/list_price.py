@@ -17,6 +17,7 @@ The same wrap writes each call down while `CALLS_LOG` names a file, in the shape
 goes, another with what it used once it is answered. A Harbor trial names its own folder's while it runs, so an agent that
 calls the model in the arena's process (Terminus 2) leaves what every call spent, those it does not count and those of a
 trial the backend is killed under included (ABC-258). `openarena.harbor_recorder.with_calls` reads it.
+A request that litellm or the OpenAI SDK sends again by itself is written too (`noted`): the provider may bill both.
 
 shortcut: list price on prompt and completion tokens only (no cache discount), as synalinks prices a stream; pass
 the usage to `litellm.completion_cost` if cached prompts matter here.
@@ -31,6 +32,7 @@ import itertools
 import json
 from pathlib import Path
 
+import httpx
 import litellm
 
 from openarena.recorder import read_usage
@@ -38,6 +40,8 @@ from openarena.recorder import read_usage
 # Where each call is written, two JSON lines a call; each asyncio task sees its own trial's.
 CALLS_LOG: contextvars.ContextVar[Path | None] = contextvars.ContextVar("openarena_calls_log", default=None)
 _IDS = itertools.count()
+# The call being made: the `model` asked, and the last `answer` its provider gave (`httpx.Response`).
+_CALL: contextvars.ContextVar[dict | None] = contextvars.ContextVar("openarena_call", default=None)
 
 
 def list_priced(response, model: str | None):
@@ -69,10 +73,11 @@ def _write(line: dict) -> None:
 
 
 def _answered(response) -> dict:
-    """What `response` used, as `openarena.recorder` writes it: `cost` is the provider's charge; without one, or at $0,
-    `list` is the price `list_priced` left on it. Empty when it says no tokens."""
+    """What `response`, litellm's or the provider's own, used, as `openarena.recorder` writes it: `cost` is the provider's
+    charge; without one, or at $0, `list` is the price `list_priced` left on it. Empty when it says no tokens."""
     try:
-        usage = read_usage(response.model_dump_json().encode())[1]
+        body = response.content if isinstance(response, httpx.Response) else response.model_dump_json(warnings=False).encode()
+        usage = read_usage(body)[1]
     except Exception:  # noqa: BLE001 - reading a reply never costs the agent its reply
         return {}
     if not (usage.get("input") or usage.get("output")):
@@ -81,6 +86,26 @@ def _answered(response) -> dict:
         usage.pop("cost", None)
         usage["list"] = (getattr(response, "_hidden_params", None) or {}).get("response_cost")
     return usage
+
+
+def noted(send):
+    """`httpx.AsyncClient.send`, by which litellm and the OpenAI SDK send a model call, and send it again by themselves when
+    the connection drops, time runs out or the server fails. A request that ends so may be billed: it is written as a call
+    with no second line, whatever comes of the next one."""
+
+    @functools.wraps(send)
+    async def noted_send(*args, **kwargs):
+        if (made := _CALL.get()) is None:
+            return await send(*args, **kwargs)
+        made["answer"] = None
+        try:
+            made["answer"] = await send(*args, **kwargs)
+            return made["answer"]
+        finally:
+            if made["answer"] is None or made["answer"].status_code == 408 or made["answer"].status_code >= 500:
+                _write({"id": str(next(_IDS)), "model": made["model"]})
+
+    return noted_send
 
 
 def priced(acompletion):
@@ -95,16 +120,20 @@ def priced(acompletion):
 
     @functools.wraps(acompletion)
     async def call(*args, **kwargs):
-        call_id = str(next(_IDS))
-        _write({"id": call_id, "model": kwargs.get("model")})  # before it goes: with no second line it may still be billed
+        call_id, made = str(next(_IDS)), {"model": kwargs.get("model"), "answer": None}
+        _write({"id": call_id, "model": made["model"]})  # before it goes: with no second line it may still be billed
+        making = _CALL.set(made)
         try:
             response = await acompletion(*args, **kwargs)
         except Exception as e:
-            # The provider's refusal, which bills nothing. litellm gives a status to a call with no answer too.
             status = getattr(e, "status_code", None)
-            if isinstance(status, int) and not isinstance(e, (litellm.Timeout, litellm.APIConnectionError)):
-                _write({"id": call_id, "status": status})
+            if usage := _answered(made["answer"]):  # an error that says what it used
+                _write({"id": call_id, "status": 200, **usage})
+            elif isinstance(status, int) and 400 <= status < 500 and not isinstance(e, litellm.Timeout):
+                _write({"id": call_id, "status": status})  # the provider's refusal, which bills nothing
             raise
+        finally:
+            _CALL.reset(making)
         if kwargs.get("stream"):
             return response
         list_priced(response, kwargs.get("model"))
@@ -117,3 +146,4 @@ def priced(acompletion):
 
 
 litellm.acompletion = priced(litellm.acompletion)
+httpx.AsyncClient.send = noted(httpx.AsyncClient.send)

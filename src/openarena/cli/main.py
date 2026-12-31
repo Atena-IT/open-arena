@@ -81,8 +81,10 @@ Run it as a tool (`uv tool install open-arena`), or with `uv run` in this projec
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+from collections import Counter
 from datetime import timedelta
 import shutil
 import socket
@@ -326,9 +328,25 @@ def _results(result: dict, total: float | None = None) -> None:
         console.print(f"Total cost: [bold]{_money(total)}[/]")
 
 
-def _finish(result: dict, json_out: Path | None, unfinished: list[tuple[str, str]] = ()) -> None:
-    """Print the results, write `--json`, and exit 1 when a cell gave no score (`unfinished`: the cells a platform run left)."""
+def _partial_costs(result: dict, trials: Path) -> None:
+    """Say which cells cost at least what their row shows: a Harbor trial of theirs, in the run's `trials`, is `partial`."""
+    last = {}
+    for text in trials.read_text().splitlines() if trials.is_file() else []:
+        with contextlib.suppress(ValueError):  # a line a crash cut short
+            line = json.loads(text)
+            last[line["trial"]] = line
+    partial = Counter((x["model"], x["dataset"]) for x in last.values() if x.get("usage_source") == "partial")
+    for model, dataset in sorted(partial.keys() & {(r["model"], r["dataset"]) for r in result["rows"]}):
+        said = f"{model} × {dataset} cost: at least the one shown, {partial[model, dataset]} trial(s) with a model call that may be missing"
+        console.print(_safe(said), soft_wrap=True)
+
+
+def _finish(result: dict, json_out: Path | None, unfinished: list[tuple[str, str]] = (), trials: Path | None = None) -> None:
+    """Print the results, write `--json`, and exit 1 when a cell gave no score (`unfinished`: the cells a platform run left;
+    `trials`: the `trials.jsonl` of a run made here)."""
     _results(result)
+    if trials is not None:
+        _partial_costs(result, trials)
     if json_out is not None:
         _write_json(json_out, result)
     # The scores are written either way; a cell that gave none makes the run fail, so a script or CI sees it.
@@ -860,7 +878,7 @@ def evaluations_run(
         # Printed here, not by Python's own hook, which would show a provider's error with the key it repeats.
         click.echo(clean_error(traceback.format_exc()), err=True, nl=False)
         raise SystemExit(1) from None
-    _finish(result, json_out)
+    _finish(result, json_out, trials=state_dir / name / "harbor" / "trials.jsonl")
 
 
 def _in_workspace(event: dict) -> str:

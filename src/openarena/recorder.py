@@ -83,9 +83,12 @@ def read_usage(data: bytes) -> tuple[str | None, dict]:
         }
     else:
         return served, {}
-    if raw.get("cost") is not None:  # OpenRouter's charge; with its own key (BYOK) `cost` is OpenRouter's fee alone
+    cost = raw.get("cost")
+    if isinstance(cost, dict):  # Perplexity's, by part
+        cost = cost.get("total_cost")
+    if cost is not None:  # OpenRouter's charge; with its own key (BYOK) `cost` is OpenRouter's fee alone
         own = (raw.get("cost_details") or {}).get("upstream_inference_cost") or 0
-        usage["cost"] = raw["cost"] + (own if raw.get("is_byok") else 0)
+        usage["cost"] = cost + (own if raw.get("is_byok") else 0)
     return served, {k: v for k, v in usage.items() if v is not None}
 
 

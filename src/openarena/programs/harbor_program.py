@@ -850,6 +850,11 @@ def _seconds(timing) -> float:
     return max((end - start).total_seconds(), 0.0) if start and end else 0.0
 
 
+def _agent_seconds(result) -> float:
+    """How long the agent ran: Harbor times it on each step of a task of several, and on the trial otherwise."""
+    return sum(_seconds(getattr(part, "agent_execution", None)) for part in getattr(result, "step_results", None) or [result])
+
+
 def _book(ledger, result, usage: dict[str, Any], trial_dir: Path | None = None) -> dict[str, Any]:
     """Add a trial's `usage` (`trial_usage`) to the ledger model's inference counters; its `calls` and `agent_seconds`,
     which its line keeps for a later attempt to book.
@@ -866,7 +871,7 @@ def _book(ledger, result, usage: dict[str, Any], trial_dir: Path | None = None) 
     except (OSError, ValueError):
         calls = 0
     calls = max(calls, usage.get("calls") or 0)  # recorded: a second model's included
-    elapsed = _seconds(getattr(result, "agent_execution", None)) if calls else 0.0
+    elapsed = _agent_seconds(result) if calls else 0.0
     _add(
         ledger, prompt_tokens=usage.get("input_tokens") or 0, completion_tokens=usage.get("output_tokens") or 0,
         cached_tokens=usage.get("cached_tokens") or 0, cost=usage.get("cost_usd", 0.0), calls=calls, elapsed_s=elapsed,
@@ -934,11 +939,15 @@ def cut_usage(trial_dir: Path, model: str) -> dict[str, Any]:
     """What a trial stopped before its end spent, as `trial_usage` says it: its recorded model calls (`with_calls`: every
     call, the one whose commands still ran included), over Harbor's `result.json`, else the agent's trajectory so far (its
     `final_metrics`, else its steps' metrics summed). Empty when its agent never ran; an unknown cost when nothing is on
-    disk (the backend was killed while the agent ran in a cloud sandbox, whose logs it never downloaded)."""
+    disk (the backend was killed while the agent ran in a cloud sandbox, whose logs it never downloaded). Its `calls` come
+    with their time, `agent_seconds`, or not at all: without it, a killed trial's, they would lower the cell's latency."""
     result = trial_result(trial_dir)
     usage = (_usage(result) if result is not None else {}) or _trajectory_usage(trial_dir)
     never_ran = result.agent_result is None if result is not None else not (trial_dir / "config.json").is_file()
-    return with_calls({} if never_ran and not usage else _costed(usage, model), trial_dir, model)
+    line = with_calls({} if never_ran and not usage else _costed(usage, model), trial_dir, model)
+    if (calls := line.pop("calls", 0)) and (seconds := _agent_seconds(result)):
+        line.update(calls=calls, agent_seconds=round(seconds, 3))
+    return line
 
 
 def _trajectory_usage(trial_dir: Path) -> dict[str, Any]:
@@ -1208,8 +1217,8 @@ class HarborTask(Module):
             cost = None if ran and token_cost(self.model, 1, 1) != 0 else 0.0
         _add(
             self.language_model, prompt_tokens=line.get("input_tokens") or 0, completion_tokens=line.get("output_tokens") or 0,
-            cached_tokens=line.get("cached_tokens") or 0, cost=cost, elapsed_s=line.get("agent_seconds") or 0.0,
-            calls=line.get("calls") or 0 if "agent_seconds" in line else 0,  # with no time they would lower the latency
+            cached_tokens=line.get("cached_tokens") or 0, cost=cost, calls=line.get("calls") or 0,
+            elapsed_s=line.get("agent_seconds") or 0.0,
         )
         self.sandbox_cost += (line.get("sandbox") or {}).get("usd") or 0.0
         self._book_line_rewards(line)
