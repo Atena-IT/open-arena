@@ -19,6 +19,7 @@ import os
 import pathlib
 import shutil
 import threading
+import warnings
 from types import SimpleNamespace
 
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
@@ -594,6 +595,62 @@ def test_a_unit_is_out_of_the_hash_whatever_else_its_metric_says_and_wherever_it
     raw["datasets"]["qa"]["metrics"][0]["unit"] = "USD"
     raw["evaluation"]["metrics"][0]["unit"] = "s"
     assert evaluate._fingerprints(raw, "qa", ["right"]) == before
+
+
+_BARE, _MAPPED, _LABELLED = "answer_accuracy", {"class": "answer_accuracy"}, {"class": "answer_accuracy", "unit": "points", "range": [0, 1]}
+
+
+@pytest.mark.parametrize(
+    "saved_by, where, before, after, runs_again",
+    [
+        ("this engine", "datasets", [_BARE], [_LABELLED], False),
+        ("this engine", "evaluation", [_LABELLED], [_BARE], False),
+        ("1.4.0", "evaluation", [_BARE], [_LABELLED], False),
+        ("1.4.0", "datasets", [_MAPPED], [_LABELLED], False),
+        ("1.4.0", "datasets", [{"class": "exact_match"}, _BARE], [{"class": "exact_match"}, _LABELLED], False),
+        ("this engine", "datasets", [_BARE], [{**_LABELLED, "alias": "acc"}], True),
+        ("1.4.0", "datasets", [_BARE], [{**_LABELLED, "direction": "min"}], True),
+    ],
+    ids=["bare to labelled", "labelled to bare", "old bare", "old mapping", "old, beside a mapping", "an alias too", "old, a direction too"],
+)
+def test_a_first_unit_on_a_metric_runs_nothing_again(tmp_path, monkeypatch, where, before, after, runs_again, saved_by):
+    """However the metric was written, its finished cells are kept; 1.4.0 hashed `metrics:` as written, and had no unit to write."""
+    calls, events = [], []
+    _fake_model(monkeypatch, calls)
+    path, state = _config(tmp_path), tmp_path / "state"
+
+    def listing(metrics):
+        def edit(c):
+            (c["datasets"]["qa"] if where == "datasets" else c["evaluation"])["metrics"] = metrics
+
+        return edit
+
+    _edited(path, listing(before))
+    with monkeypatch.context() as old:
+        if saved_by == "1.4.0":
+            old.setattr(evaluate, "_scored_metrics", lambda metrics, *_: metrics)
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    _edited(path, listing(after))
+    for _ in range(2):  # the second time, from the hash the first one stored
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            asyncio.run(run_sweep(str(path), state_dir=state, on_event=events.append))
+    assert len(calls) == (12 if runs_again else 6)
+    assert [e["changed"] for e in events if e["event"] == "cell_stale"] == ([["dataset"]] * 2 if runs_again else [])
+
+
+def test_a_run_with_nothing_changed_stores_the_hash_of_one_spelling(tmp_path, monkeypatch):
+    """What the evaluations guide says to do after 1.4.0: any respelling of the metrics then runs nothing again."""
+    calls = []
+    _fake_model(monkeypatch, calls)
+    path, state = _config(tmp_path, metrics=["exact_match", _MAPPED]), tmp_path / "state"
+    with monkeypatch.context() as old:
+        old.setattr(evaluate, "_scored_metrics", lambda metrics, *_: metrics)
+        asyncio.run(run_sweep(str(path), state_dir=state))
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    _edited(path, lambda c: c["datasets"]["qa"].update(metrics=[{"class": "exact_match", "unit": "points"}, _LABELLED]))
+    asyncio.run(run_sweep(str(path), state_dir=state))
+    assert len(calls) == 6
 
 
 def test_a_key_the_hash_has_no_exclusion_for_is_in_it(tmp_path):

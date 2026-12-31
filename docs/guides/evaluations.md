@@ -176,7 +176,7 @@ Each entry is a bare name, or a mapping:
 | `alias` | the class's name | the column's name; never `reward`, which is taken |
 | `direction` | `min` for a cost, tokens or latency measurement, else `max` | `max` if higher is better, `min` if lower is better |
 | `objective` | `false` | `true` puts the column on the dataset's Pareto frontier, beside `reward` |
-| `unit` | not said | what the value counts, as text: `unit: turns` |
+| `unit` | not said | what the value counts, as text on one line, 24 characters at most: `unit: turns` |
 | `range` | not said | the lowest and the highest value it can take, as two numbers: `range: [0, 100]` for a score out of 100 |
 | anything else | | the class's own settings, e.g. a judge's `language_model` (a `models` key, called with its `params`) |
 
@@ -408,8 +408,11 @@ reads images or audio, every file of the folder), the task folders a
 line endings, so switching git branches and back, or copying the workspace,
 runs nothing again. A key counts unless it is known not to change a
 score: `description` and `tags` of an entry, a metric's `unit` and `range`, and
-a dataset's `batch_size`, do not, and editing them runs nothing again (a metric
-listed by its bare name does run again once it is written as a mapping).
+a dataset's `batch_size`, do not, and editing them runs nothing again: a metric
+listed by its bare name, `- cost`, can become `{class: cost, unit: USD}`.
+On cells saved by 1.4.0 or earlier, some of these edits do run them again, such
+as adding a unit to two metrics at once when one is a bare name and the other a
+mapping. After upgrading, run the evaluation once with nothing changed, then edit.
 One exception: with a `pass_at_k`,
 `pass_hat_k` or `gap_k` metric, which gives one value per batch, changing
 `batch_size` changes the score, so use `--no-cache`. The evaluation's

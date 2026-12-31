@@ -117,6 +117,10 @@ def metric_direction(class_name: str) -> Direction:
     return "min" if _LOWER_IS_BETTER.search(snake) else "max"
 
 
+# Of a metric's `unit`: room for `tokens/second`, still short enough to sit beside a value.
+UNIT_MAX_LENGTH = 24
+
+
 class MetricEntry(BaseModel):
     """One entry of a `metrics:` list (an evaluation's or a dataset's).
 
@@ -143,12 +147,19 @@ class MetricEntry(BaseModel):
         description="The lowest and the highest value it can take, e.g. `[0, 100]` for a score out of 100: said beside it in the results, never used to cut it.",
     )
 
-    @field_validator("unit")
+    @field_validator("unit", mode="before")
     @classmethod
-    def _not_blank(cls, value: str | None) -> str | None:
-        if value is not None and not value.strip():
-            raise Invalid("`unit` is blank", "write what the value counts, e.g. `unit: turns`, or take `unit:` out")
-        return value
+    def _short_text(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        unit = value.strip() if isinstance(value, str) else ""
+        # Not printable: a line break, a tab, a control character.
+        if not 1 <= len(unit) <= UNIT_MAX_LENGTH or not unit.isprintable():
+            raise Invalid(
+                f"`unit` must be printable text on one line, 1 to {UNIT_MAX_LENGTH} characters",
+                "write what the value counts, e.g. `unit: turns`, or take `unit:` out",
+            )
+        return unit
 
     @field_validator("range", mode="before")
     @classmethod
@@ -188,12 +199,13 @@ class MetricEntry(BaseModel):
 
 # The metrics that take a `k` (`pass_at_k`, or its class `PassAtK`), by name less its underscores.
 _SAMPLED_METRICS = ("passatk", "passhatk", "gapk")
+# Read as one list, so that an error says which metric it is in: `metrics[2].direction`.
+_METRIC_ENTRIES = TypeAdapter(list[MetricEntry])
 
 
 def _metrics(metrics: list[Any]) -> list[Any]:
     """Each metric readable as a `MetricEntry`, a `k` it takes usable; kept as written, so a string stays a string."""
-    for m in metrics:
-        entry = MetricEntry.model_validate(m)
+    for entry in _METRIC_ENTRIES.validate_python(metrics):
         k = entry.kwargs.get("k", 1)
         # The framework takes 0 or -1 and scores nonsense, and cuts 1.5 to 1.
         if entry.class_name.lower().replace("_", "") in _SAMPLED_METRICS and (type(k) is not int or k < 1):
