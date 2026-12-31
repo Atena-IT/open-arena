@@ -128,6 +128,7 @@ needs to be read alone.
 | `value` | the number, or `null` when the cell did not finish, that dataset does not measure that metric, or its cost is not known |
 | `status` | the cell's outcome, the same on all of its rows |
 | `direction` | `max` or `min`: which way is better |
+| `unit`, `range` | only on a metric whose entry says them for this dataset: what the value counts (`"turns"`), and the lowest and the highest it can be (`[0, 100]`) |
 | `on_frontier` | whether the model is on the dataset's Pareto frontier |
 | `reward_version` | a hash of the dataset's reward entry, with the models it names: rows with the same one were scored by the same reward. The code of a Harbor task's own verifier is not part of it |
 | `source_dataset`, `agent_server`, `answered_by` | only on a dataset an [agent server](agent-servers.md) answered: the dataset it came from, who answered it, and the model names the agent's replies gave |

@@ -18,6 +18,7 @@ Harbor sandbox, a sweep's grid), which the app also takes alone to check or laun
 
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 from datetime import datetime, timezone
@@ -120,8 +121,8 @@ class MetricEntry(BaseModel):
     """One entry of a `metrics:` list (an evaluation's or a dataset's).
 
     Written as a bare string (`- total_tokens`) or a mapping with `class:`
-    plus an optional `alias:` / `direction:` / `objective:` and any
-    constructor kwargs; the string is read as `{class: ...}`. Without
+    plus an optional `alias:` / `direction:` / `objective:` / `unit:` /
+    `range:` and any constructor kwargs; the string is read as `{class: ...}`. Without
     `direction:`, a measurement of what the calls spend (`cost`,
     `total_tokens`, `avg_latency`, ...) is better lower and anything else
     higher (`metric_direction`).
@@ -136,6 +137,30 @@ class MetricEntry(BaseModel):
         description="Which way is better. Unset, `min` for a cost, tokens or latency measurement, `max` for anything else.",
     )
     objective: bool = False
+    unit: str | None = Field(default=None, description="What the value counts, e.g. `turns`: said beside it in the results, never used to convert it.")
+    range: list[int | float] | None = Field(
+        default=None,
+        description="The lowest and the highest value it can take, e.g. `[0, 100]` for a score out of 100: said beside it in the results, never used to cut it.",
+    )
+
+    @field_validator("unit")
+    @classmethod
+    def _not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise Invalid("`unit` is blank", "write what the value counts, e.g. `unit: turns`, or take `unit:` out")
+        return value
+
+    @field_validator("range", mode="before")
+    @classmethod
+    def _lowest_then_highest(cls, value: Any) -> Any:
+        numbers = isinstance(value, list) and len(value) == 2 and all(type(v) in (int, float) for v in value)
+        # A NaN fails the comparison, and neither end may be infinite: JSON has no number for them.
+        if value is not None and not (numbers and -math.inf < value[0] < value[1] < math.inf):
+            raise Invalid(
+                f"`range` must be two numbers, the lowest then the highest, not {value!r}",
+                "write `range:` as the lowest and the highest value the metric can take, e.g. `range: [0, 100]`",
+            )
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -154,6 +179,11 @@ class MetricEntry(BaseModel):
     def kwargs(self) -> dict[str, Any]:
         """Extra fields forwarded as constructor kwargs (incl. `name:`)."""
         return dict(self.__pydantic_extra__ or {})
+
+    @property
+    def scale(self) -> dict[str, Any]:
+        """Its `unit` and its `range`, those it declares, as a result's row says them."""
+        return self.model_dump(include={"unit", "range"}, exclude_none=True)
 
 
 # The metrics that take a `k` (`pass_at_k`, or its class `PassAtK`), by name less its underscores.
