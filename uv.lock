@@ -3344,6 +3344,7 @@ dependencies = [
     { name = "datasets" },
     { name = "harbor", extra = ["e2b"] },
     { name = "jinja2" },
+    { name = "jsonschema" },
     { name = "keras-tuner" },
     { name = "keyring" },
     { name = "numpy" },
@@ -3352,6 +3353,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "python-dotenv" },
     { name = "pyyaml" },
+    { name = "referencing" },
     { name = "rich" },
     { name = "six" },
 ]
@@ -3404,6 +3406,7 @@ requires-dist = [
     { name = "deltalake", marker = "extra == 'unity-catalog'" },
     { name = "harbor", extras = ["e2b"], specifier = ">=0.27,<0.28" },
     { name = "jinja2", specifier = ">=3.1" },
+    { name = "jsonschema", specifier = ">=4.26" },
     { name = "keras-tuner", specifier = ">=1.4.8" },
     { name = "keyring", specifier = ">=25.6" },
     { name = "langfuse", marker = "extra == 'langfuse'", specifier = ">=3.10.1" },
@@ -3416,6 +3419,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.13" },
     { name = "python-dotenv", specifier = ">=1.0" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "referencing", specifier = ">=0.37" },
     { name = "rich", specifier = ">=15.0.0" },
     { name = "six", specifier = ">=1.16" },
 ]

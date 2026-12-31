@@ -52,7 +52,9 @@ What the agent must reply depends on the dataset's `output_template`:
 - **With `output_template` and `output_schema`**: the agent must answer a
   JSON object (a reply that is a single fenced `json` block is unwrapped).
   Prose scores 0 on that row. The agent never sees the schema, so tell it the format
-  in the input, as `reply_format` does below. Any reward then works against
+  in the input, as `reply_format` does below: a field missing or of another kind is
+  warned about and scored as it is, but a number for a text needs no quotes.
+  Any reward then works against
   the reference (`exact_match`, a judge).
 - **With no output template** (inputs only): the reply is kept as free text,
   and only a judge can score it, its criteria in the judge's `instructions`.

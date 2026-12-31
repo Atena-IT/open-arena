@@ -268,6 +268,13 @@ The answer the agent must give depends on the dataset's `output_template`.
     follows the instruction every time, or the zeros measure its formatting,
     not its answers.
 
+    A JSON object that does not follow the schema is scored as it is, and a
+    warning names each field that is missing or holds another kind of value, once
+    per cell. A number, `true` or `false` where the schema asks for text needs no
+    quotes: `{"answer": 391}` is right for `"391"`, but `7` is wrong for `"007"`.
+    Cells finished on openarena 1.5.0 or earlier scored it 0: `--no-cache` scores
+    them again.
+
 === "Without an output template"
 
     An inputs-only dataset: leave out `output_template` and `output_schema`.
@@ -487,6 +494,7 @@ kept. A cell that scored with some rows at 0 is kept too: rerun it with
 | a timeout on later rows | `timeout_sec` too low for this agent, or too many rows at once | raise `timeout_sec`, lower `batch_size` |
 | `the agent did not answer JSON for the dataset's output schema` | free text where the output template needs a JSON object | add a reply instruction to the input, or make the dataset inputs-only |
 | `the agent's JSON answer is not an object` | a JSON list or string | ask for an object in the instruction |
+| ``... is missing`` or ``... is a list, where the dataset's `output_schema` asks for ...`` | the reply does not follow the schema, and is scored as it is | name the field and its kind in the instruction |
 | `the agent's task ended failed: ...` (or `canceled`, `rejected`, `input required`, `auth required`) | the agent gave up, or wanted a second turn | read its message; put what it needs in the row |
 | `the agent sent no answer` | the agent closed the reply with no message or task | on the agent's side |
 

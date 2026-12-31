@@ -8,7 +8,7 @@ message; a row of chat messages, as those messages, the way a model alone gets t
 `structured_response`, else the text of its last AI message after the last human one, read as JSON when the dataset has
 an output schema, and the run's messages are kept beside it, as an `agent:` dataset keeps them. A row it does not answer (an HTTP or run error,
 an interrupt, a stream that ends before the run does, the timeout, a reply past `MAX_EVENT` or `MAX_REPLY`), or that only
-other models than the one asked for answered, is warned about and predicts nothing.
+other models than the one asked for answered, is warned about and predicts nothing. The schema is used as for an A2A agent.
 
 Tokens are counted per model call, by message id: the usage a `values` event holds, else the sum of the call's
 `messages` chunks, which are all that a call made inside a tool leaves. They are priced at the model entry's price. A run
@@ -37,7 +37,7 @@ from openarena import masking
 from openarena.harbor_agents import _count
 from openarena.redaction import clean_error
 from openarena.traced_media import without_files
-from openarena.programs.a2a_program import CHAT_MESSAGE_SCHEMA, A2aAgent, http_client
+from openarena.programs.a2a_program import CHAT_MESSAGE_SCHEMA, A2aAgent, http_client, say_misfits, spell_numbers
 from openarena.programs.harbor_program import _add, _costed
 from openarena.programs.utils import answer_layout, safe_name
 
@@ -512,6 +512,7 @@ class AgentServerAgent(Module):
                 out = answer
             else:
                 raise ValueError("the agent's `structured_response` is not an object")
+            say_misfits(self, out)
             return JsonDataModel(json={**out, "messages": messages}, schema=self.output_schema, name=self.name)
         except Exception as e:  # noqa: BLE001 - said, then scored as no answer, as a model's failed call is
             why = f"no answer within {self.timeout_sec:g}s" if isinstance(e, TimeoutError) else str(e) or type(e).__name__
@@ -586,5 +587,6 @@ async def build_agent_server(
         outputs = await synalinks.ops.concat(inputs, outputs, name="inputs_and_answer")
     program = synalinks.Program(inputs=inputs, outputs=outputs, name=name)
     program.compile(reward=reward, metrics=metrics or None)
+    spell_numbers(program, module)
     program._arena_agent_server_module = module
     return program
