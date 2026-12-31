@@ -107,7 +107,7 @@ def test_a_trial_costs_what_its_agent_says_else_its_tokens_else_unknown(monkeypa
     task, line = _trial(monkeypatch, tmp_path, AgentContext(**said), model)
     assert line["cost_usd"] == (None if cost is None else pytest.approx(cost))
     assert getattr(task.language_model, "unpriced", 0) == (cost is None)
-    assert task.language_model.inference_cumulated_cost == pytest.approx(cost or 0.0)
+    assert task.language_model.inference_cumulated_cost == task.language_model.cumulated_cost == pytest.approx(cost or 0.0)
     assert line.get("cached_tokens") == said.get("n_cache_tokens")
     assert getattr(task.language_model, "inference_cumulated_cached_tokens", 0) == said.get("n_cache_tokens", 0)
 
@@ -164,8 +164,7 @@ def test_a_cut_trial_with_nothing_on_disk_is_unknown_and_a_partly_priced_log_is_
         ({"n_input_tokens": 100, "n_output_tokens": 10, "cost_usd": 0.25}, "cost", 0.75),
         ({}, "cost", None),
         ({}, {"class": "avg_cost_per_call", "alias": "per_call"}, None),
-        # An objective is added up with the others and cannot be empty: it keeps the known sum.
-        ({}, {"class": "cost", "objective": True, "direction": "min"}, 0.5),
+        ({}, {"class": "cost", "objective": True, "direction": "min"}, None),
     ],
 )
 def test_a_cell_with_a_trial_of_unknown_cost_has_no_cost(monkeypatch, tmp_path, second, metric, value):
@@ -178,7 +177,7 @@ def test_a_cell_with_a_trial_of_unknown_cost_has_no_cost(monkeypatch, tmp_path, 
     raw["datasets"]["hello-tasks"]["metrics"] = [metric]
     path.write_text(yaml.safe_dump(raw))
     events = []
-    result = asyncio.run(run_sweep(str(path), state_dir=tmp_path / "state", on_event=events.append))
+    result = asyncio.run(run_sweep(str(path), state_dir=tmp_path / "state", on_event=events.append, verbose=1))  # its progress bar shows no cost either
     rows = {r["metric"]: r for r in result["rows"]}
     name = metric if isinstance(metric, str) else metric.get("alias", metric["class"])
     assert rows[name]["value"] == (None if value is None else pytest.approx(value))

@@ -60,6 +60,9 @@ scores are good: still read the statuses and values.
 - One row per model × dataset × metric. `reward` is the mean of the dataset's
   reward over its rows, usually 0 to 1. Its `direction` is the reward's own.
   A `harbor_verifier` metric is on the task's own scale, so it can be above 1.
+- A metric's rows also have `unit` (`"turns"`) and `range` (`[0, 100]`, lowest
+  then highest) when its `metrics:` entry says them: report the value with
+  them. The value is as measured, neither converted nor cut.
 - `metrics` is `reward` plus only the aliases listed under a dataset's or
   the evaluation's `metrics:`. Cost, tokens and latency appear only when they
   are listed there; written bare they are better lower (`direction: min`),
@@ -161,7 +164,9 @@ missing, or the agent counted more, each figure the larger of the two. `agent`:
 the agent's own count; `cost_usd` is then its figure, else its tokens at the
 arena's price (SWE-agent, Hermes and the CLI adapters work it out themselves,
 without the cache rate). `cost_usd` `null` is unknown, not 0: a cell with one
-such trial has no `cost` and no `avg_cost_per_call`.
+such trial has no `cost` and no `avg_cost_per_call`. The same goes for a cell an
+agent server answered (`<dataset>.<agent server>`) when the agent did not report
+all its tokens, a run was cut or the model has no price.
 
 ```bash
 jq -c 'select(.status != "started") | {model, task, status, rewards, error}' .open-arena/<evaluation>/harbor/trials.jsonl

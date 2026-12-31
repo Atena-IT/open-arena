@@ -59,7 +59,8 @@ Ctrl-C stops following, never the run, and `runs follow NAME/N` follows it again
 
 `pull` writes the platform's registries as the YAML of a configs folder, and `push` sends the changes of a configs folder
 back, entry by entry, through the platform's own registry endpoints so a member's permissions decide what goes (`sync.py`).
-Secrets are written, and sent, as `${NAME}` references only.
+Secrets are written, and sent, as `${NAME}` references only. `push` also sends the task folders of `harbor_tasks` datasets
+and the build files of environments, each as one zip.
 
 `leaderboards run` reads the leaderboard saved as NAME (`leaderboards.yaml`:
 a scope of datasets and models, and each metric's share of the score) over
@@ -94,6 +95,7 @@ from urllib.parse import quote
 import click
 import yaml
 from rich.console import Console
+from rich.filesize import decimal
 from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
@@ -1441,23 +1443,44 @@ def pull_command(dest: Path, force: bool, workspace: str | None) -> None:
     _show(fetched, render, "registries", None)
 
 
+def _printable(text: str) -> str:
+    """`text` with no character a terminal would obey: `login.plain` for a line that must stay whole, however long."""
+    return "".join(c if c.isprintable() else "?" for c in text)
+
+
+def _folder_line(folder) -> str:
+    """What a folder of the push plan is, and each file its update removes."""
+    count = len(folder.files)
+    line = f"({count} file{'' if count == 1 else 's'}, {decimal(folder.size)}) from {folder.source}"
+    if folder.run_by:
+        line += f"; replaces the task there, run by {', '.join(folder.run_by)}"
+    return line + (f"; removes {', '.join(folder.removes)}" if folder.removes else "")
+
+
 def _plan_table(plans: list, prune: bool) -> None:
+    from openarena.sync import Folder
+
     table = Table(title="push plan")
     for column in ("registry", "add", "change", "unchanged", "only on the platform"):
         table.add_column(column, justify="left" if column == "registry" else "right")
     for p in plans:
-        only = f"{len(p.only_there)}" + (" (delete)" if p.delete else " (kept)" if p.only_there else "")
+        folders = p.section in ("tasks", "environment_files")  # nothing lists the ones only the platform has
+        only = "" if folders else f"{len(p.only_there)}" + (" (delete)" if p.delete else " (kept)" if p.only_there else "")
         table.add_row(p.section.replace("_", " "), str(len(p.add)), str(len(p.change)), str(len(p.same)), only)
     console.print(table)
     for p in plans:
-        for name in p.add:
-            console.print(f"  [green]+[/] {p.section}.{_safe(name)}")
-        for name, fields in p.change.items():
-            console.print(f"  [yellow]~[/] {p.section}.{_safe(name)}: {_safe(', '.join(fields))}")
+        for name, body in p.add.items():
+            about = f" {escape(_printable(_folder_line(body)))}" if isinstance(body, Folder) else ""
+            console.print(f"  [green]+[/] {p.section}.{_safe(name)}{about}", soft_wrap=bool(about))
+        for name, body in p.change.items():
+            about = f" {escape(_printable(_folder_line(body)))}" if isinstance(body, Folder) else f": {_safe(', '.join(body))}"
+            console.print(f"  [yellow]~[/] {p.section}.{_safe(name)}{about}", soft_wrap=isinstance(body, Folder))
+            if name in p.notes:
+                console.print(f"      {escape(_printable(p.notes[name]))}", soft_wrap=True)
         for name in p.delete:
             console.print(f"  [red]-[/] {p.section}.{_safe(name)} [dim](deleted: --prune)[/]")
         for name, why in p.refused.items():
-            console.print(f"  [red]![/] {p.section}.{_safe(name)}: {_safe(why)}", soft_wrap=True)
+            console.print(f"  [red]![/] {p.section}.{_safe(name)}: {escape(_printable(why))}", soft_wrap=True)
     kept = sum(len(p.only_there) for p in plans if not p.delete)
     if kept:
         console.print(f"[dim]{kept} entr{'y is only on the platform and stays' if kept == 1 else 'ies are only on the platform and stay'} there; `--prune` lists them as deletions.[/]", soft_wrap=True)
@@ -1475,7 +1498,12 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
     Prints a plan first: what would be added, changed, left alone (and with --prune, deleted), nothing more is touched.
     It applies the plan on a yes, or --yes. Each entry goes through the registry's own endpoint, so what a member may
     push is what the platform lets them write; a secret written out in a file is refused, never sent.
+
+    The task folders of the `harbor_tasks` datasets it sends go with them, and the build files of the environments. A
+    folder is compared with the platform's and sent whole when it differs; the plan names every file that an update removes.
     """
+    from dotenv import dotenv_values
+
     from openarena import sync
     from openarena.config.check import check_file, section_of, without_engine
     from openarena.executors import Refused
@@ -1493,8 +1521,44 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
     else:
         raise click.ClickException(f"nothing at {path}; pass a configs folder or a registry file")
     local = {s: _local_registry(p, s) for s, p in files.items()}
-    remote, there = _on_platform(lambda remote: _remote_registries(remote, files), workspace)
+    base = (path if path.is_dir() else path.parent).absolute().parent
+
+    too_old = "this platform does not take whole folders yet (it is older than this openarena)."
+    stays: dict[str, list[str]] = {}  # why folders stay on this computer -> which
+
+    def folders(what, plan, *args):
+        try:
+            found = plan(*args)
+        except Denied as e:  # a member who may not see them still pushes the registries
+            found, why = None, str(e)
+        else:
+            why = too_old
+        if found is None:
+            stays.setdefault(why, []).append(what)
+        return found
+
+    def read(remote):
+        there = _remote_registries(remote, files)
+        dotenv = {k: v for k, v in (dotenv_values(base / ".env") if (base / ".env").is_file() else {}).items() if v is not None}
+        secrets = sync.secrets_for(local, dotenv)
+        tasks = folders("Harbor task folders", sync.plan_tasks, local.get("datasets", {}), there.get("datasets", {}), base, remote, secrets, {**dotenv, **os.environ})
+        return there, tasks, folders("environments' files", sync.plan_environments, local.get("environments", {}), base, remote, secrets)
+
+    try:
+        remote, (there, tasks, environments) = _on_platform(read, workspace)
+    except OSError as e:
+        raise click.ClickException(f"nothing was pushed: cannot read a folder to send: {signin.plain(e)}") from None
+    task_plan, moves, kept_there = None, {}, []
+    if "datasets" in local:
+        if tasks is None:
+            older = "Harbor task folders" in stays.get(too_old, [])
+            local["datasets"], kept_there = sync.keep_tasks(local["datasets"], there["datasets"], older=older)
+        else:
+            task_plan, local["datasets"], moves = tasks
     plans = [sync.plan(s, local[s], there[s], prune=prune) for s in sync.ORDER if s in files]
+    for p in plans:
+        if p.section == "datasets":
+            p.notes = moves
     # The engine's check is a pre-flight for what is sent: an entry the platform already holds as it is is not sent.
     sent = {(p.section, n) for p in plans for n in (*p.add, *p.change)}
     with without_engine():  # its catalogs load the whole framework, minutes on a cold start, and the platform checks them
@@ -1513,12 +1577,19 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
                 _report(report)
         raise click.ClickException("nothing was pushed: `openarena check` finds errors in entries this push would send, and the platform would refuse them")
     console.print(f"Pushing {len(files)} registr{'y' if len(files) == 1 else 'ies'} of {escape(str(path))} to workspace [bold]{escape(remote.workspace)}[/] of {_safe(remote.credentials.url)}.", soft_wrap=True)
-    _plan_table(plans, prune)
+    folder_plans = [p for p in (task_plan, environments) if p is not None and (p.work or p.same or p.refused)]
+    _plan_table([*plans, *folder_plans], prune)
+    for why, kept in stays.items():
+        console.print(f"[yellow]The {' and '.join(kept)} stay here: {escape(_printable(why))}[/]", soft_wrap=True)
+    if kept_there:
+        console.print(f"[yellow]Not sent, the `path` and `tasks` of {_safe(', '.join(f'datasets.{n}' for n in kept_there))}: the tasks run there stay as they are.[/]", soft_wrap=True)
+    if any(p.refused for p in folder_plans):
+        raise click.ClickException("nothing was pushed: a folder cannot be sent as it is (see the entries marked !)")
     if any(p.refused for p in plans):
         raise click.ClickException("nothing was pushed: a secret does not travel through the CLI (see the entries marked !)")
-    work = sum(p.work for p in plans)
+    work = sum(p.work for p in (*plans, *folder_plans))
     if not work:
-        console.print("Nothing to push: the platform already has what the files have.")
+        console.print("Nothing else to push: what stays here is said above." if stays else "Nothing to push: the platform already has what the files have.")
         return
     if dry_run:
         console.print(f"Dry run: {work} change(s) would be made, and none was.")
@@ -1530,17 +1601,34 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
                 return
         except click.Abort:
             raise click.ClickException("nothing asked, nothing pushed: no terminal to answer on. Add --yes to apply the plan, or --dry-run to only print it.") from None
-    steps = [("add", p.section, n, e) for p in plans for n, e in p.add.items()]
+    # The tasks before the dataset that lists them, an environment's files after its entry.
+    folder_steps = {p.section: [(v, p.section, n, f) for v, some in (("add", p.add), ("change", p.change)) for n, f in some.items()] for p in folder_plans}
+    steps = folder_steps.get("tasks", [])
+    steps += [("add", p.section, n, e) for p in plans for n, e in p.add.items()]
     steps += [("change", p.section, n, c) for p in plans for n, c in p.change.items()]
+    steps += folder_steps.get("environment_files", [])
     steps += [("delete", p.section, n, None) for p in reversed(plans) for n in p.delete]
     done, failed, stopped = {"add": 0, "change": 0, "delete": 0}, [], set()
+    unsent = set()  # what a later step may need, and the platform does not have
     for index, (verb, section, name, body) in enumerate(steps):
         what = f"{section}.{_safe(name)}"
         if section in stopped:
             failed.append(f"{what}: skipped, the platform refused this registry above")
+            unsent.add((section, name))
+            continue
+        needs = [("environments", name)] if section == "environment_files" else []
+        if section == "datasets" and body and isinstance(body.get("config"), dict):
+            needs = [("tasks", t) for t in body["config"].get("tasks") or [] if isinstance(t, str)]
+        if lacking := [f"{s}.{_safe(n)}" for s, n in needs if (s, n) in unsent]:
+            failed.append(f"{what}: not sent, it needs {', '.join(lacking)}")
+            unsent.add((section, name))
             continue
         try:
-            if verb == "add":
+            if section == "tasks" and verb == "add":
+                remote.create_task(body.zip())
+            elif section in ("tasks", "environment_files"):
+                remote.replace_folder("tasks" if section == "tasks" else "environments", name, body.expected, body.zip())
+            elif verb == "add":
                 remote.create(section, name, body)
             elif verb == "change":
                 remote.update(section, name, body)
@@ -1550,10 +1638,10 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
             failed.append(f"{what}: {signin.plain(e)}")
             failed += [f"{s}.{_safe(n)}: not tried" for _, s, n, _ in steps[index + 1 :]]
             break
-        except Denied as e:
-            stopped.add(section)
-            failed.append(f"{what}: {signin.plain(e)}")
-        except Refused as e:
+        except (Refused, OSError, ValueError) as e:  # the last two: a folder that changed, or is gone, since the plan
+            if isinstance(e, Denied):
+                stopped.add(section)
+            unsent.add((section, name))
             failed.append(f"{what}: {signin.plain(e)}")
         else:
             done[verb] += 1

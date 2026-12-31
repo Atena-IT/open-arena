@@ -8,7 +8,7 @@
 #     headers: {}                # sent on every request, e.g. x-api-key
 #     model_field: model         # the field of the run's context that takes the model
 #     models: {}                 # `models` key -> the agent's name for it, where it differs
-#     timeout_sec: 300           # how long one row may take
+#     timeout_sec: 300           # how long one row may take, 14400 at most
 #     description: ...
 #     tags: [...]
 agent_servers: {}

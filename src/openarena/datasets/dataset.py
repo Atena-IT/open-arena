@@ -1,6 +1,5 @@
 # License Apache 2.0: (c) 2026 Atena-Reply
 
-import errno
 import hashlib
 import itertools
 import json as _json
@@ -11,60 +10,8 @@ from pathlib import Path
 import synalinks
 from synalinks.src.datasets.dataset import TOOLS_FIELD  # noqa: F401 — the request's `tools` field, re-exported for the tools program
 
+from openarena.folders import file_digest, walk_files  # noqa: F401 — `walk_files` re-exported for the providers
 from openarena.rendering import JINJA, MEDIA_DIR, MediaError, RenderError, RowTemplate, next_batch  # noqa: F401 — `JINJA` for who parses a template
-
-# What tools, file browsers and runs leave in a folder: none of it is a dataset's own.
-_LEFT_BEHIND = {".git", ".open-arena", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".DS_Store", "Thumbs.db", "desktop.ini"}
-
-
-def walk_files(folder, *, skip=None, follow_links=False):
-    """Every file under `folder`, less what is `_LEFT_BEHIND` and the folder `skip` (a run's state, when inside it).
-
-    `follow_links` goes wherever a linked folder or file leads. Without it no linked folder is entered, and a linked
-    file counts only when it stays inside `folder`. Raises OSError for a folder it cannot list: a list short of files
-    reads as files that are gone.
-    """
-    skip = None if skip is None else os.path.realpath(skip)
-    root, folders = os.path.realpath(folder), [os.fspath(folder)]
-    while folders:
-        with os.scandir(folders.pop()) as listed:
-            entries = list(listed)
-        for entry in entries:
-            # `._name`: what a Mac writes beside each file on a disk that keeps none of its attributes.
-            if entry.name in _LEFT_BEHIND or entry.name.startswith("._"):
-                continue
-            # The type the listing gives: a `stat` or a `realpath` per file is a round trip each on a network disk.
-            try:
-                # A Windows junction is no symlink, and leads anywhere: entered only as a linked folder is.
-                is_folder = entry.is_dir(follow_symlinks=follow_links) and (follow_links or not entry.is_junction())
-                is_file = not is_folder and entry.is_file()
-            except OSError as e:
-                if e.errno not in (errno.ELOOP, errno.EACCES, errno.EPERM):
-                    raise
-                continue  # a link into itself, or into a folder that cannot be entered
-            if is_folder:
-                if skip is None or os.path.realpath(entry.path) != skip:
-                    folders.append(entry.path)
-            elif is_file and (follow_links or not entry.is_symlink() or Path(os.path.realpath(entry.path)).is_relative_to(root)):
-                yield Path(entry.path)
-
-
-def file_digest(path) -> str:
-    """SHA-256 of a file's content, a text file's CRLF read as LF: a checkout with other line endings is the same file.
-    Text is what git takes for it, no NUL byte in the first 8000."""
-    digest = hashlib.sha256()
-    with open(path, "rb") as file:
-        chunk = file.read(1 << 20)
-        text, held = b"\0" not in chunk[:8000], b""
-        while chunk:
-            if text:
-                chunk = held + chunk
-                held = b"\r" if chunk.endswith(b"\r") else b""  # its line feed may open the next read
-                chunk = chunk[: len(chunk) - len(held)].replace(b"\r\n", b"\n")
-            digest.update(chunk)
-            chunk = file.read(1 << 20)
-        digest.update(held)
-    return digest.hexdigest()
 
 
 class ToolsTemplate(RowTemplate):

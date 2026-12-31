@@ -31,6 +31,7 @@ import urllib.error
 import urllib.parse
 import unicodedata
 import urllib.request
+import uuid
 import zlib
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
@@ -355,8 +356,11 @@ def exchange(
     token: str | None = None,
     headers: dict[str, str] | None = None,
     timeout: float = TIMEOUT,
+    upload: bytes | None = None,
 ):
     """`(status, answer, headers)` of one call to `<url>/api<path>`, `headers` added to the request.
+
+    `upload` is a zip sent in place of `body`, as the field `file` of a form.
 
     The platform's refusals are answers, an unreachable one is an `Unreachable`."""
     headers = {
@@ -371,6 +375,11 @@ def exchange(
         if method in ("POST", "PATCH", "PUT")
         else None
     )
+    if upload is not None:
+        boundary = uuid.uuid4().hex
+        headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+        head = 'Content-Disposition: form-data; name="file"; filename="folder.zip"\r\nContent-Type: application/zip'
+        data = b"".join((f"--{boundary}\r\n{head}\r\n\r\n".encode(), upload, f"\r\n--{boundary}--\r\n".encode()))
     request = urllib.request.Request(
         f"{clean_url(url)}/api{path}", data=data, headers=headers, method=method
     )

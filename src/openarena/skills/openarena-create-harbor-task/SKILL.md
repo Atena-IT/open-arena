@@ -109,6 +109,8 @@ sit beside it (`tests/check.py`) and `test.sh` run it.
 Those rules are the reward's. Under the dataset's `metrics:`, the same type
 keeps the number as written (64 out of 100, 37 turns), averaged over the
 trials that wrote one; a count where less is better needs `direction: min`.
+Say what the number is: `range: [0, 100]` for a score out of 100, `unit: turns`
+for a count.
 
 ### Scoring with the arena's rewards (optional)
 
@@ -237,3 +239,6 @@ not retried: it scores 0 (a cell where no trial answered fails).
    see openarena-run-evaluation), read the trial, then scale up. After
    editing a task, run the same command again: the finished cells that ran
    it notice the change and run again.
+5. For a platform, `openarena push` sends the task folders with the dataset.
+   It stops on a `.env` file, a key, or a link that leaves the folder: keep
+   none of them in a task.

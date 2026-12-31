@@ -295,7 +295,9 @@ deterministic one), or a plain metric (`accuracy`, `f1_score`, ...): `accuracy` 
 A plain metric scores the answer alone (not a chain of thought's `thinking` or an agent's
 `messages`) unless the entry sets an `in_mask` or `out_mask`. An entry is a bare name or a mapping with
 `class`, an `alias` (the column's name, never `reward`), `direction`
-(optional, see below) and the type's settings:
+(optional, see below), `unit` (text, `turns`) and `range` (`[0, 100]`, lowest
+then highest), which say what the number is and change no value, and the type's
+settings:
 
 ```yaml
 datasets:

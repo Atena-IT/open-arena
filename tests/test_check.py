@@ -752,6 +752,28 @@ def test_a_sampled_metrics_k_is_a_whole_number_of_at_least_one(name):
             assert _fix(wrong, where) == "write `k:` as a whole number, 1 or more, e.g. `k: 2`"
 
 
+def test_a_metrics_unit_is_text_and_its_range_two_numbers():
+    from openarena.config import check_registry
+
+    dataset = {"type": "local", "config": {"path": "x"}, "generator": {}, "reward": "r"}
+    for section, entry in (("datasets", dataset), ("evaluations", {"language_models": ["m"], "datasets": ["qa"]})):
+        where = f"{section}.d.metrics"
+
+        def report(**said):
+            return check_registry(section, {"d": {**entry, "metrics": [{"class": "cost", **said}]}}, registries=_REGISTRIES)
+
+        for said in ({"unit": "turns", "range": [0, 100]}, {"range": [-1.5, 1.5]}, {"unit": None, "range": None}):
+            assert not [p for p in report(**said).errors if p.where.startswith(where)], said
+        for value in (100, "0-100", [0], [0, 50, 100], [100, 0], [1, 1], [0, "100"], [False, True], [0, float("inf")], [0, float("nan")], {"min": 0}):
+            wrong = report(range=value)
+            assert _message(wrong, f"{where}.range") == f"`range` must be two numbers, the lowest then the highest, not {value!r}", value
+            assert _fix(wrong, f"{where}.range") == "write `range:` as the lowest and the highest value the metric can take, e.g. `range: [0, 100]`"
+        assert _message(report(unit=100), f"{where}.unit") == "Input should be a valid string"
+        for blank in ("", "  "):
+            assert _message(report(unit=blank), f"{where}.unit") == "`unit` is blank"
+            assert _fix(report(unit=blank), f"{where}.unit") == "write what the value counts, e.g. `unit: turns`, or take `unit:` out"
+
+
 def test_a_folder_datasets_media_is_checked_where_the_check_reads_files(tmp_path):
     from openarena.config import check_registry
 

@@ -1190,7 +1190,9 @@ API would refuse the request. A `tools_template` on a dataset with no
 `metrics:` adds columns beside `reward`. Each is a catalog reward, averaged
 over the rows, or a plain metric (`accuracy`, `f1_score`, ...): a bare name,
 or a mapping with `class`, an `alias` (the column's name, never `reward`), a
-`direction` and the type's settings ([Rewards](rewards.md)). One catalog reward
+`direction`, a `unit` and a `range`
+([what each says](evaluations.md#metrics-the-columns-beside-reward)), and the
+type's settings ([Rewards](rewards.md)). One catalog reward
 is not held to its 0 to 1 here: `harbor_verifier` keeps the number a task's own
 tests wrote ([Harbor tasks](harbor-tasks.md#a-dataset-of-tasks)).
 
