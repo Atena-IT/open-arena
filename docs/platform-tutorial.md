@@ -580,6 +580,9 @@ Pushed to workspace default: 1 added, 1 changed, 0 deleted.
   under *only on the platform*. Add `--prune` to delete those too: they are listed in the plan as `-` lines first.
 - **What you may push is what you may write in the web app.** A refusal names the entry and the permission it needs;
   the other registries still go.
+- **Folders go too.** The task folders of `harbor_tasks` datasets and the build files of environments are sent when they
+  differ from the platform's, and the plan lists each with its size
+  ([how](cli.md#task-folders-and-environment-files)).
 - **A key written out in a file is refused**, and nothing is pushed. Write `${NAME}` instead, and set the key on the
   entry's page in the web app.
 

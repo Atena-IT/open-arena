@@ -4,10 +4,14 @@
 server holding `{path: {name: entry}}`, answering the registry endpoints the way the platform does (a list, `POST` to
 add, `PATCH` to change, `DELETE`), and refusing what a test tells it to."""
 
+import email
+import hashlib
+import io
 import json
 import threading
+import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 import yaml
@@ -50,9 +54,22 @@ class Platform:
         self.seen = []  # (method, path, workspace, body)
         self.deny = {}  # (method, collection path) -> (status, detail)
         self.drop_after = None  # a write number at which the connection is dropped
+        self.deny_import = None  # why a new task is refused
+        self.takes_folders = True  # an older platform has none of the folder endpoints
+        self.folders = {"tasks": {}, "environments": {}}  # name -> {path: bytes}, an environment's under `environment/`
 
     def writes(self):
-        return [s for s in self.seen if s[0] != "GET"]
+        return [s for s in self.seen if s[0] != "GET" and not s[1].endswith("/digests")]
+
+    def digest(self, kind, name):
+        """The digest as `folder_digest`'s docstring defines it, written again from its words."""
+        fed = hashlib.sha256()
+        for path, data in sorted(self.folders[kind].get(name, {}).items()):
+            if kind == "environments":
+                path = path.removeprefix("environment/")
+            data = data if b"\0" in data[:8000] else data.replace(b"\r\n", b"\n")
+            fed.update(f"{path}\0{hashlib.sha256(data).hexdigest()}\n".encode())
+        return fed.hexdigest()
 
     def entries(self, section):
         return self.store[PATHS[section]]
@@ -76,7 +93,14 @@ def platform(monkeypatch, seed, tmp_path):
 
         def handle_any(self, method):
             size = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(size)) if size else None
+            raw = self.rfile.read(size)
+            if self.headers.get_content_type() == "multipart/form-data":
+                (part,) = email.message_from_bytes(b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\n\r\n" + raw).get_payload()
+                assert part.get_param("name", header="content-disposition") == "file" and part.get_filename()
+                with zipfile.ZipFile(io.BytesIO(part.get_payload(decode=True))) as z:
+                    body = {n: z.read(n) for n in z.namelist()}
+            else:
+                body = json.loads(raw) if size else None
             path = unquote(self.path.split("?")[0]).removeprefix("/api")
             workspace = self.headers.get("X-Arena-Workspace")
             state.seen.append((method, path, workspace, body))
@@ -84,6 +108,8 @@ def platform(monkeypatch, seed, tmp_path):
                 return self.reply(404, {"detail": "No workspace named 'nope'."})
             collection, _, name = path[1:].partition("/")
             collection = "/" + collection
+            if collection == "/tasks" or name.endswith(("digests", "/files")):
+                return self.folder(method, collection[1:], name, body)
             if collection not in state.store:
                 return self.reply(404, {"detail": "Not Found"})
             if (method, collection) in state.deny:
@@ -115,8 +141,42 @@ def platform(monkeypatch, seed, tmp_path):
             del items[name]
             return self.reply(204)
 
+        def folder(self, method, kind, name, body):
+            if not state.takes_folders:
+                return self.reply(405, {"detail": "Method Not Allowed"})
+            if (method, "/" + kind) in state.deny:
+                status, detail = state.deny[(method, "/" + kind)]
+                return self.reply(status, {"detail": detail})
+            held = state.folders[kind]
+            if name == "digests":
+                there = held if kind == "tasks" else state.store["/environments"]
+                return self.reply(200, {"digests": {n: state.digest(kind, n) for n in body["names"] if n in there}})
+            if method == "GET":
+                files = [{"path": p, "size": len(d), "kind": "file"} for p, d in held.get(name.removesuffix("/files"), {}).items()]
+                extra = [{"path": "task.toml", "size": 1, "kind": "generated"}, {"path": "environment/Dockerfile", "size": 1, "kind": "entry"}]
+                return self.reply(200, files + (extra if kind == "environments" else []))
+            (top,) = {n.split("/", 1)[0] for n in body}
+            files = {n.split("/", 1)[1]: d for n, d in body.items()}
+            if method == "POST":
+                assert name == "import"
+                if state.deny_import:
+                    return self.reply(403, {"detail": state.deny_import})
+                if top in held:
+                    return self.reply(409, {"detail": f"A task named {top!r} already exists."})
+                held[top] = files
+                return self.reply(201, [{"name": top}])
+            name = name.removesuffix("/files")
+            assert top == name
+            if parse_qs(urlsplit(self.path).query)["expected"] != [state.digest(kind, name)]:
+                return self.reply(409, {"detail": "changed"})
+            held[name] = files
+            return self.reply(200, {"name": name})
+
         def do_GET(self):
             self.handle_any("GET")
+
+        def do_PUT(self):
+            self.handle_any("PUT")
 
         def do_POST(self):
             self.handle_any("POST")
@@ -476,6 +536,228 @@ def test_a_changed_header_map_keeps_the_references_it_did_not_touch(platform, pu
         "X-Team": "${TEAM}",
         "X-Other": "${OTHER}",
     }
+
+
+# -- push: task folders and environment files ---------------------------------------------------------------------------
+
+TASK = {"task.toml": "[metadata]\n", "instruction.md": "Do it.\n", "tests/test.sh": "exit 0\n"}
+
+
+def write(folder, files):
+    for path, text in files.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_bytes(text if isinstance(text, bytes) else text.encode())
+    return folder
+
+
+def tasks_dataset(path, **config):
+    return {"type": "harbor_tasks", "config": {"path": path, **config}, "harbor": {"agent": "terminus-2"}, "reward": "harbor-tests"}
+
+
+def calls(platform):
+    return [(m, p) for m, p, _, _ in platform.writes()]
+
+
+@pytest.fixture
+def bench(platform, pulled):
+    """A folder with one dataset, `bench`, over the tasks `a` and `b` of `tasks/bench/`; nothing of it is on the platform."""
+    root = pulled.parent
+    for name in ("a", "b"):
+        write(root / "tasks" / "bench" / name, {**TASK, "instruction.md": f"Do {name}.\n"})
+    edit(pulled, "datasets", lambda d: d.update(bench=tasks_dataset("tasks/bench")))
+    return root
+
+
+def push(bench, *args, code=0):
+    out = invoke("push", str(bench / "configs"), *(args or ("--yes",)))
+    assert out.exit_code == code, out.output
+    return said(out)
+
+
+def test_the_digest_of_a_folder_is_the_one_written_down(tmp_path):
+    from openarena.folders import EMPTY_DIGEST, folder_digest
+
+    assert folder_digest(tmp_path) == EMPTY_DIGEST == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    write(tmp_path, {"b.txt": "x\r\ny\r\n", "a/z.bin": b"\0\r\n", ".DS_Store": "left behind", "__pycache__/m.pyc": "left behind"})
+    lines = f"a/z.bin\0{hashlib.sha256(bytes([0, 13, 10])).hexdigest()}\nb.txt\0{hashlib.sha256(b'x' + bytes([10]) + b'y' + bytes([10])).hexdigest()}\n"
+    assert folder_digest(tmp_path) == hashlib.sha256(lines.encode()).hexdigest()
+    write(tmp_path, {"Dockerfile": "FROM x"})
+    assert folder_digest(tmp_path, without=("Dockerfile",)) == hashlib.sha256(lines.encode()).hexdigest()
+
+
+def test_a_free_name_is_created_before_the_dataset_that_lists_it(platform, bench):
+    text = push(bench)
+    assert calls(platform) == [("POST", "/tasks/import"), ("POST", "/tasks/import"), ("POST", "/datasets")]
+    assert platform.folders["tasks"]["a"] == {p: t.encode() for p, t in {**TASK, "instruction.md": "Do a.\n"}.items()}
+    assert platform.entries("datasets")["bench"]["config"] == {"path": "tasks", "tasks": ["a", "b"]}
+    assert "+ tasks.a (3 files, " in text and "3 added" in text
+
+
+def test_a_second_push_writes_nothing_with_crlf_too(platform, bench):
+    push(bench)
+    before = len(platform.writes())
+    assert "Nothing to push" in push(bench)
+    file = bench / "tasks/bench/a/instruction.md"
+    file.write_bytes(file.read_bytes().replace(b"\n", b"\r\n"))
+    assert "Nothing to push" in push(bench)
+    assert len(platform.writes()) == before
+
+
+def test_the_same_content_under_the_name_is_used_as_it_is(platform, bench):
+    platform.folders["tasks"]["a"] = {p: t.encode() for p, t in {**TASK, "instruction.md": "Do a.\n"}.items()}
+    push(bench)
+    assert calls(platform) == [("POST", "/tasks/import"), ("POST", "/datasets")]
+
+
+def test_a_task_the_dataset_uses_there_is_updated_and_what_goes_is_named(platform, bench):
+    push(bench)
+    platform.folders["tasks"]["a"]["notes/old.txt"] = b"mine"
+    write(bench / "tasks/bench/a", {"instruction.md": "Do a, better.\n"})
+    before = len(platform.writes())
+    text = push(bench, "--dry-run")
+    assert "~ tasks.a (3 files, " in text and "notes/old.txt" in text and len(platform.writes()) == before
+    push(bench)
+    assert calls(platform)[before:] == [("PUT", "/tasks/a")]
+    assert platform.folders["tasks"]["a"]["instruction.md"] == b"Do a, better.\n" and "notes/old.txt" not in platform.folders["tasks"]["a"]
+
+
+def test_a_name_something_else_uses_is_sent_as_folder_task_then_updated_there(platform, bench):
+    platform.folders["tasks"]["a"] = {"task.toml": b"someone else's"}
+    assert "bench-a" in push(bench)
+    assert platform.entries("datasets")["bench"]["config"]["tasks"] == ["bench-a", "b"]
+    assert "Nothing to push" in push(bench)
+    write(bench / "tasks/bench/a", {"instruction.md": "Again.\n"})
+    push(bench)
+    assert calls(platform)[-1] == ("PUT", "/tasks/bench-a")
+    assert platform.folders["tasks"]["a"] == {"task.toml": b"someone else's"}
+
+
+def test_two_names_taken_by_other_content_stop_the_push(platform, bench):
+    platform.folders["tasks"].update({"a": {"task.toml": b"x"}, "bench-a": {"task.toml": b"y"}})
+    text = push(bench, code=1)
+    assert "nothing was pushed" in text and "bench-a" in text and not platform.writes()
+
+
+def test_two_datasets_with_one_task_name_and_other_content(platform, bench):
+    write(bench / "tasks/other/a", TASK)
+    edit(bench / "configs", "datasets", lambda d: d.update(other=tasks_dataset("tasks/other"), again=tasks_dataset("tasks/bench", tasks=["a"])))
+    push(bench)
+    lists = {n: platform.entries("datasets")[n]["config"]["tasks"] for n in ("bench", "other", "again")}
+    assert lists == {"bench": ["a", "b"], "other": ["other-a"], "again": ["a"]}
+    assert "Nothing to push" in push(bench)
+
+
+def test_a_task_changed_there_meanwhile_is_not_overwritten(platform, bench, monkeypatch):
+    push(bench)
+    write(bench / "tasks/bench/a", {"instruction.md": "Mine.\n"})
+    send = remote.RemoteExecutor.replace_folder
+
+    def meanwhile(self, *args):
+        platform.folders["tasks"]["a"]["instruction.md"] = b"Theirs."
+        return send(self, *args)
+
+    monkeypatch.setattr(remote.RemoteExecutor, "replace_folder", meanwhile)
+    assert "changed on the platform" in push(bench, code=1)
+    assert platform.folders["tasks"]["a"]["instruction.md"] == b"Theirs."
+
+
+def test_a_dataset_whose_task_was_not_sent_is_not_sent(platform, bench):
+    platform.deny_import = "You need tasks.write in default."
+    text = push(bench, code=1)
+    assert "tasks.write" in text and "datasets.bench: not sent" in text
+    assert "bench" not in platform.entries("datasets")
+
+
+def test_a_platform_without_the_endpoints_gets_the_registries_and_says_why(platform, bench):
+    platform.takes_folders = False
+    write(bench / "environments/python/environment", {"requirements.txt": "x\n"})
+    text = push(bench)
+    assert calls(platform) == [("POST", "/datasets")]
+    assert platform.entries("datasets")["bench"]["config"] == {"path": "tasks/bench"}
+    assert text.count("does not take") == 1 and "stay here" in text
+
+
+def test_a_member_who_may_not_see_tasks_still_pushes_the_registries(platform, bench):
+    platform.deny[("POST", "/tasks")] = (403, "You need tasks.view in default.")
+    text = push(bench)
+    assert calls(platform) == [("POST", "/datasets")] and "tasks.view" in text and "stay here" in text
+
+
+def test_a_task_that_is_only_on_the_platform_keeps_its_name(platform, bench):
+    push(bench)
+    edit(bench / "configs", "datasets", lambda d: d["bench"]["config"].update(tasks=["a", "far"]))
+    assert "far" in push(bench, code=1)
+    platform.folders["tasks"]["far"] = {"task.toml": b""}
+    push(bench)
+    assert platform.entries("datasets")["bench"]["config"]["tasks"] == ["a", "far"]
+
+
+def test_environment_files_go_after_the_entry_without_what_the_platform_writes(platform, bench):
+    edit(bench / "configs", "environments", lambda e: e.update(box={"dockerfile": "FROM x\n"}))
+    write(bench / "environments/box", {"task.toml": "mine", "environment/Dockerfile": "FROM y\n", "environment/data/r.txt": "r\n"})
+    push(bench)
+    assert calls(platform)[-1] == ("PUT", "/environments/box/files")
+    assert platform.folders["environments"]["box"] == {"environment/data/r.txt": b"r\n"}
+    assert "Nothing to push" in push(bench)
+    platform.folders["environments"]["box"]["environment/gone.txt"] = b""
+    text = push(bench, "--dry-run")
+    assert "gone.txt" in text and "removes environment/gone.txt" in text and "Dockerfile" not in text
+
+
+def test_an_environment_with_no_folder_here_keeps_its_files_there(platform, bench):
+    platform.folders["environments"]["python"] = {"environment/requirements.txt": b"x"}
+    push(bench)
+    assert "/environments/python/files" not in [p for _, p in calls(platform)]
+
+
+@pytest.mark.parametrize(
+    "path, content, why",
+    [
+        (".env", "A=1", ".env"),
+        ("tests/.env.local", "A=1", ".env"),
+        ("id_ed25519", "x", "private key"),
+        ("tests/server.txt", "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA\n", "private key"),
+        ("tests/k.txt", "key = sk-proj-0123456789abcdefghijklmn", "key"),
+        ("tests/k.txt", "is hunter2hunter2 it", "MY_PASSWORD"),
+        ("tests/k.txt", "is named-in-a-config it", "PLAIN_NAME"),
+        ("tests/k.txt", "is only-in-dotenv it", "DOTENV_TOKEN"),
+        ("1/2/3/4/5/6/7/8/9/10/11/12/f", "", "12 levels"),
+        ("big.bin", None, "20 MB"),
+    ],
+)
+def test_what_may_not_travel_stops_the_push_and_is_named(platform, bench, monkeypatch, path, content, why):
+    monkeypatch.setenv("MY_PASSWORD", "hunter2hunter2")
+    monkeypatch.setenv("PLAIN_NAME", "named-in-a-config")
+    (bench / ".env").write_text("DOTENV_TOKEN=only-in-dotenv\n")
+    edit(bench / "configs", "models", lambda m: m.update(fresh={"model": "openai/x", "description": "${PLAIN_NAME}"}))
+    write(bench / "tasks/bench/a", {path: b"\0" * (20 * 2**20 + 1) if content is None else content})
+    text = push(bench, code=1)
+    assert "nothing was pushed" in text and why in text and path in text.replace(" ", "") and not platform.writes()
+    assert "hunter2hunter2" not in text and "0123456789abcdef" not in text
+
+
+def test_a_template_of_env_and_ordinary_text_travel(platform, bench):
+    write(bench / "tasks/bench/a", {".env.example": "A=\n", "c.pem": "-----BEGIN CERTIFICATE-----\nMIIEpAIBAAKCAQEA\n", "u": "postgres://u:postgres@db/x sk-toggleable__content-label"})
+    push(bench)
+
+
+def test_a_link_that_leaves_the_folder_stops_the_push_and_one_inside_travels(platform, bench):
+    task = bench / "tasks/bench/a"
+    try:
+        (task / "same.md").symlink_to(task / "instruction.md")
+    except OSError:
+        pytest.skip("symlinks are not allowed here")
+    push(bench)
+    assert platform.folders["tasks"]["a"]["same.md"] == b"Do a.\n"
+    before = len(platform.writes())
+    (task / "out").symlink_to(bench / "configs")
+    assert "link" in push(bench, code=1) and len(platform.writes()) == before
+
+
+@pytest.mark.parametrize("name", ["x" * 65, "has space"])
+def test_a_task_name_the_platform_cannot_hold_stops_the_push(platform, bench, name):
+    write(bench / "tasks/bench" / name, TASK)
+    assert "64" in push(bench, code=1) and not platform.writes()
 
 
 # -- push: refusals -----------------------------------------------------------------------------------------------------

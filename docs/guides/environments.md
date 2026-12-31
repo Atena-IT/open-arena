@@ -100,7 +100,9 @@ my-arena/
 
 When a run starts, `environments/<name>/` is copied beside the run's own
 config, fresh each time: a file you removed since the last run does not
-linger. A `docker_image` environment needs no folder.
+linger. A `docker_image` environment needs no folder. `openarena push` sends
+this folder to a platform with the entry
+([how](../cli.md#task-folders-and-environment-files)).
 
 ## Fields
 

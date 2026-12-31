@@ -729,12 +729,13 @@ platform's is left alone: `pull` lists, per file, the entries that are only on t
 fields), and those only in the file, writes nothing, and exits 1. `--force` replaces those files whole (comments and
 entries only the file had are lost, so commit yours first). A file that holds what the platform holds is not touched.
 What is pulled is registries only: an environment's build folder, Harbor task folders and uploaded dataset files stay
-on the platform, and a dataset that reads an upload says so.
+on the platform (`push` sends the first two), and a dataset that reads an upload says so.
 
 **`openarena push [PATH]`** sends `PATH` (a configs folder, `./configs` by default, or one registry file such as
 `models.yaml`) to the workspace. It reads the platform, compares entry by entry, and prints the plan before anything
 changes: per registry, how many entries it would add, change, and leave alone, the ones only the platform has, and a
-line per addition (`+`), change (`~`, with the fields it sends) and deletion (`-`).
+line per addition (`+`), change (`~`, with the fields it sends) and deletion (`-`). It also sends the folders those
+entries run on: [the Harbor tasks and the environments' build files](#task-folders-and-environment-files).
 
 - **Nothing is deleted** unless `--prune`, which adds the entries the platform has and the files do not to the plan as
   deletions, listed. Without it they stay, and the plan says how many.
@@ -754,6 +755,44 @@ line per addition (`+`), change (`~`, with the fields it sends) and deletion (`-
   exits 1 whenever a change was not made; running the same command again plans only what is left.
 
 What the platform sends is printed as text, as everywhere in this chapter.
+
+### Task folders and environment files
+
+A dataset of `type: harbor_tasks` is only a list without its tasks, and an environment's Dockerfile copies files from
+its build folder. `push` sends both, read from the same places a run reads them:
+
+| what | from | how it is sent |
+|---|---|---|
+| the tasks of each `harbor_tasks` dataset in `datasets.yaml` | the folders `config.tasks` names, or every task under `config.path` | before the registries |
+| the build files of each environment in `environments.yaml` | `environments/<name>/environment/`, beside `configs/` | after the registries |
+
+Each folder is compared by its content (a text file's Windows line endings count as Unix ones) and sent whole, in one
+request, only when it differs. The plan shows each with its number of files and its size, and **names every file an
+update removes** from the platform. A folder somebody changed on the platform after the plan was made is left as it is,
+and `push` says so. No task is ever deleted, `--prune` or not.
+
+**Names.** On the platform the tasks of a workspace are in one folder, so the dataset is sent with `path: tasks` and an
+explicit `tasks:` list; your files do not change. A task keeps its folder's name when that name is free there, already
+holds the same content, or is in the list this dataset has there (then it is updated). When something else uses the name
+for other content, the task is sent as `<folder>-<task>`, `<folder>` being the last part of `config.path`: the task `sum`
+of `tasks/math` becomes `math-sum`. If that is taken too, `push` stops and asks you to rename the folder. A task that is
+in `config.tasks`, not on this computer but on the platform, stays in the list.
+
+**What does not travel.** Nothing at all is pushed, and the file is named, when a folder to send holds:
+
+- a `.env` file (`.env.example`, `.env.template`, `.env.sample` and `.env.dist` are fine) or a private key;
+- the value of a secret of yours: a variable of this shell or of the workspace's `.env` whose name says secret, or any
+  variable the registries refer to as `${NAME}`; or text shaped like an issued key (`sk-…`, `hf_…`, `ghp_…`, `AKIA…`);
+- a link to a folder, to nothing, or to a file outside (a link to a file inside is sent as that file);
+- more than the platform takes: for a task 20 MB a file, 200 MB in all, 12 levels and a name of 64 characters; for an
+  environment 5 MB, 50 MB and 8 levels, `environment/` included; for both, 127 MB once zipped.
+
+What tools leave behind (`.git`, `__pycache__`, `.DS_Store` and the like) and empty folders are not sent. Nor are an
+environment's `task.toml` and `environment/Dockerfile`: the platform writes them from the entry. An environment with no
+file here is left as it is there, since `pull` does not bring its files.
+
+A platform older than these requests, or an API key that may not see tasks, still gets the registries as they are
+written, with a line saying why the folders stayed here.
 
 ### Secrets never travel
 

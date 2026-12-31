@@ -85,3 +85,21 @@ def mask(text: str, secrets: Iterable[str] = ()) -> str:
         for spelling in reversed(spellings):
             text = text.replace(spelling, shown)
     return _URL_PASSWORD.sub(lambda m: m.group(1) + MASK, text)
+
+
+# What an issued key looks like, whatever variable holds it: only shapes nothing else has, a private key with what follows its header.
+_KEY_SHAPE = re.compile(
+    rb"(?<![\w-])(?:sk-(?=[\w-]*\d)[\w-]{20,}|hf_[A-Za-z0-9]{30,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{22,}|AKIA[0-9A-Z]{16}"
+    rb"|AIza[\w-]{35}|xox[a-z]-[\w-]{10,}|e2b_[0-9a-f]{20,}|arena_[0-9a-f]{12}_[A-Za-z0-9]{20,})"
+    rb"|(?P<private>-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:\\[nr]|\s)+[\w+/:-]{10})"
+)
+
+
+def leaked(data: bytes, secrets: Mapping[str, str]) -> str | None:
+    """What secret the content of a file holds, in words that never show it; None for none. For a file that leaves as it is,
+    where masking would change it: one of `secrets` (`{value: the variable that holds it}`), or the shape of an issued key."""
+    for secret, name in secrets.items():
+        if secret.encode("utf-8", "surrogateescape") in data:
+            return f"the value of {name}"
+    found = _KEY_SHAPE.search(data)
+    return found and ("a private key" if found["private"] else "what looks like an API key")

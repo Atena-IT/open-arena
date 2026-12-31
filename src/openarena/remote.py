@@ -50,6 +50,8 @@ ATTEMPTS = 3
 PAUSE = 2.0
 # `POST /runs` reads the datasets before it answers.
 SUBMIT_TIMEOUT = 60
+# A folder goes up in one request, and the platform reads every file of the ones it is asked to compare.
+FOLDER_TIMEOUT = 300
 # Answers that say "try again": the platform failing, not the request.
 TRANSIENT = (500, 502, 503, 504)
 ACTIVE = ("queued", "running")
@@ -344,6 +346,7 @@ class RemoteExecutor:
         headers=None,
         attempts: int = 1,
         timeout: int = signin.TIMEOUT,
+        upload: bytes | None = None,
     ):
         """`(status, answer, headers)` of one request, sent again (the same request, so the same key) when the platform
         is unreachable or answers a 5xx; the last try's answer is the answer."""
@@ -357,6 +360,7 @@ class RemoteExecutor:
                     token=self.credentials.token,
                     headers={signin.WORKSPACE_HEADER: self.workspace, **(headers or {})},
                     timeout=timeout,
+                    upload=upload,
                 )
             except signin.Unreachable as e:
                 # A certificate the machine does not trust stays untrusted a second later.
@@ -388,18 +392,20 @@ class RemoteExecutor:
         *,
         body=None,
         missing: str | None = None,
+        conflict: str | None = None,
         ok: tuple[int, ...] = (200,),
         attempts: int = ATTEMPTS,
         lost: str = "",
+        **sent,
     ):
         """The JSON the platform answers `method path` with, as received; anything else is a `Refused` in plain words.
 
         `what` is the thing asked for with its article ("a list of models"), `missing` the sentence for a 404 that names
-        no workspace (the thing is not there), `ok` the statuses that are success (a 204 has no answer), `lost` what to
-        add when a change may have been made though no answer came."""
+        no workspace (the thing is not there), `conflict` the one for a 409, `ok` the statuses that are success (a 204 has no answer), `lost` what to
+        add when a change may have been made though no answer came, `sent` the rest of what `_send` takes."""
         url = self.credentials.url
         try:
-            status, answer, got = self._send(method, path, body, attempts=attempts)
+            status, answer, got = self._send(method, path, body, attempts=attempts, **sent)
         except signin.Unreachable as e:
             raise Lost(f"{unreachable(e, url)} {lost}".strip()) from None
         except signin.LoginError as e:  # a redirect
@@ -415,6 +421,8 @@ class RemoteExecutor:
             return answer
         if status == 404 and missing and not _unknown_workspace(status, answer):
             raise Refused(missing)
+        if status == 409 and conflict:
+            raise Refused(conflict)
         if status == 422 and _reason(answer):
             raise Refused(_reason(answer))
         off = f"{url} does not serve {what}: it may be an older platform than this openarena, or the address is wrong."
@@ -490,6 +498,47 @@ class RemoteExecutor:
         """Delete an entry from a registry of the workspace."""
         missing = f"The platform has no {section.replace('_', ' ').rstrip('s')} {name!r}{self._where()}: it is gone already."
         self._call("DELETE", self._entry_path(section, name), "an entry", missing=missing, ok=(200, 204), attempts=1, lost=CHANGE_LOST)
+
+    # -- folders: a task's (`tasks`), and an environment's build files (`environments`) --
+
+    def digests(self, section: str, names: list[str]) -> dict[str, str] | None:
+        """The `folder_digest` of each of `names` the workspace holds; None from a platform that does not take whole folders."""
+        what = "digests of folders"
+        try:
+            status, answer, _ = self._send("POST", f"/{section}/digests", {"names": names}, attempts=ATTEMPTS, timeout=FOLDER_TIMEOUT)
+        except signin.Unreachable as e:
+            raise Lost(unreachable(e, self.credentials.url)) from None
+        if status in (404, 405) and not _unknown_workspace(status, answer):
+            return None
+        if status != 200:
+            raise (Denied if status == 403 else Refused)(str(self._refused(status, answer, None)))
+        found = answer.get("digests") if isinstance(answer, dict) else None
+        if not isinstance(found, dict) or not all(isinstance(d, str) for d in found.values()):
+            raise Refused(f"{self.credentials.url} sent something that is not {what}: is it an Open Arena platform's web app?")
+        return found
+
+    def _folder_path(self, section: str, name: str) -> str:
+        return f"/{section}/{urllib.parse.quote(name, safe='')}"
+
+    def folder_files(self, section: str, name: str) -> list[str]:
+        """The path of each file of a folder there, less those the platform writes itself."""
+        listed = self._call("GET", f"{self._folder_path(section, name)}/files", "a list of files")
+        if not isinstance(listed, list) or not all(isinstance(f, dict) and isinstance(f.get("path"), str) for f in listed):
+            raise Refused(f"{self.credentials.url} sent something that is not a list of files: is it an Open Arena platform's web app?")
+        return [f["path"] for f in listed if f.get("kind", "file") == "file"]
+
+    def create_task(self, folder: bytes) -> None:
+        """Add the task whose folder is in the zip `folder`, under its name there (the platform refuses a name already taken)."""
+        self._call("POST", "/tasks/import", "a task", ok=(200, 201), attempts=1, lost=CHANGE_LOST, upload=folder, timeout=FOLDER_TIMEOUT)
+
+    def replace_folder(self, section: str, name: str, expected: str, folder: bytes) -> None:
+        """Put the zip `folder` in the place of a folder there, all of it or nothing, while its digest is still `expected`."""
+        path = self._folder_path(section, name) + ("/files" if section == "environments" else "")
+        self._call(
+            "PUT", f"{path}?expected={expected}", "a folder", ok=(200, 204), attempts=1, lost=CHANGE_LOST, upload=folder, timeout=FOLDER_TIMEOUT,
+            missing=f"The platform has no {section.rstrip('s')} {name!r}{self._where()}: it was deleted meanwhile.",
+            conflict="It changed on the platform after the plan was made, so it was left as it is: run the same command again to see what differs now.",
+        )
 
     def ranking(self, name: str) -> dict:
         """A saved leaderboard ranked by the platform, as its page ranks it."""

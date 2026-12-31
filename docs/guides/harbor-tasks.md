@@ -393,6 +393,11 @@ none is left out, and a cell where no trial wrote one has no value (with
 needs `direction: min`, as in
 `{class: harbor_verifier, alias: turns_to_win, key: turns_to_win, direction: min}`.
 
+!!! tip "On a platform"
+    `openarena push` sends the task folders with the dataset, and gives a task
+    another name when the platform has a different one under the same name
+    ([how](../cli.md#task-folders-and-environment-files)).
+
 !!! warning "Not for task folders"
     `harbor.environment` is refused: each task brings its own sandbox.
     `harbor.instructions` and `harbor.answer_file` belong to a dataset over an
