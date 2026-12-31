@@ -327,7 +327,8 @@ def test_a_rate_limited_row_halves_the_run_and_runs_once_more_at_the_back(
     from openarena.programs import harbor_program
 
     timeline: list = []
-    _fake_trials(monkeypatch, timeline, failures={"a": 1, "b": 2})
+    # b ends well after a: each queues again from a thread of its own, and the first to queue goes first.
+    _fake_trials(monkeypatch, timeline, delays={"b": 0.5}, failures={"a": 1, "b": 2})
     _tasks(tmp_path, ["a", "b", "c"])
     slots = Slots(4)
     task = _task(tmp_path, slots)
