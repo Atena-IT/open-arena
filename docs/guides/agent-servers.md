@@ -136,7 +136,8 @@ saying which:
 | what | at most |
 |---|---|
 | one event of the stream: the run's whole state, the images in its messages included | 64 MB |
-| a run's whole stream, which sends the state again at each step | 1 GB |
+| a run's whole stream, which sends the state again after each step | 10 GB |
+| the model calls of a run | 10,000 |
 | an error, or the assistant's schemas | 10 MB |
 
 Replies are asked for uncompressed, and a compressed one is refused: its size is
@@ -148,8 +149,12 @@ A row fails when the replies name models and none is the one asked for: its
 score would be another model's. The message names both. A reply names the model
 asked for when it gives:
 
-- the name sent, or that name without its provider (`openai:`, `openai/`), its
-  version (`-2025-08-07`, `-001`, `-latest`) or its tag (`:nitro`);
+- the name sent, or that name without its provider (`openai:`, `openai/`) or its
+  tag (`:nitro`);
+- either of these with a version (`-2024-11-20`, `-001`) where the other has none,
+  or `-latest`, `:latest` or `-0`. Two versions are two models: `gpt-4o` can be
+  answered by `gpt-4o-2024-11-20`, but `gpt-4o-2024-11-20` cannot by
+  `gpt-4o-2024-05-13`;
 - for a model under the entry's `models:`, the `model` of its `models.yaml` entry
   too, read the same way.
 
@@ -168,7 +173,8 @@ agent_servers:
 ```
 
 A reply that names no model is accepted. An agent that calls a helper model of
-its own beside the one asked for is only warned about.
+its own, beside the one asked for or beside a reply that does not say its model,
+is only warned about.
 
 ## What gets recorded and scored
 
@@ -188,7 +194,8 @@ its own beside the one asked for is only warned about.
   no known price, the agent did not report the tokens of every model call, or the
   run was cut (the timeout, a dropped connection, a reply too large). openarena
   says which, once. The tokens are those that were reported. A local model costs
-  0, and so does a row the server refused with an HTTP error. A model with no
+  0, and so does a row the server refused with an HTTP error, but for 408, 502, 504
+  and 524, which a proxy may answer with once the run has begun. A model with no
   `cost` is left out of a [Pareto frontier](results.md#the-pareto-frontier) with a
   cost axis; in a ranking it cannot break a cost budget, and `cost` carries no
   weight while one cell lacks it.
@@ -206,6 +213,10 @@ Cells are cached as any other ([Running evaluations](evaluations.md)). A
 changed `agent_servers` entry runs its own cells again, and a changed dataset
 runs every agent server's cells of it. A change **inside** the agent is not
 something openarena can see: run with `--no-cache` after one.
+
+A cell keeps the figures it finished with. One finished on openarena 1.4.0 or
+earlier may show a `cost` of 0, or of a part, where the cost was not known, and a
+score that another model earned: run with `--no-cache` before you compare its cost.
 
 ## Leaderboards
 

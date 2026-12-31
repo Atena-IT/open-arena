@@ -4,6 +4,7 @@
 cache keeps, and what no header of an entry may reach."""
 
 import json
+import re
 import warnings
 
 import httpx
@@ -39,7 +40,7 @@ class Servers:
         self.asked: list[str] = []  # every path requested
         self.refuse: dict[str, str] = {}  # host -> the text of its run's `error` event
         self.plain = False  # the answer as free text, not as JSON
-        self.silent: set[str] = set()  # the models whose tokens are not reported
+        self.silent: set[str] = set()  # the models, or the questions, whose tokens are not reported
         self.answering: str | None = None  # the model every reply names, whichever was asked for
 
     def __call__(self, request):
@@ -58,7 +59,7 @@ class Servers:
         usage = {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110}
         content = ANSWERS[question] if self.plain else json.dumps({"answer": ANSWERS[question]})
         answer = {"type": "ai", "id": f"a-{len(self.runs)}", "content": content,
-                  "usage_metadata": None if model in self.silent else usage, "response_metadata": {"model_name": self.answering or model.split("/")[-1]}}
+                  "usage_metadata": None if {model, question} & self.silent else usage, "response_metadata": {"model_name": self.answering or model.split("/")[-1]}}
         human = {"type": "human", "id": "h", "content": sent}
         return self._stream(("values", {"messages": [human, answer]}), ("end", {"status": "success"}))
 
@@ -149,6 +150,16 @@ def test_an_unknown_cost_is_no_cost_wherever_a_cell_is_read(servers, tmp_path, c
     assert {e["model"]: name in e["scores"]["questions.helpdesk"]["metrics"] for e in data["entries"]} == {"mini": True, "nano": False}
     assert name not in rank(data)["shares"]
     assert LocalExecutor(configs, tmp_path / "state").run("e")["rows"] == result["rows"]  # from the cache
+
+
+def test_the_progress_bar_forgets_a_cost_that_is_no_longer_known(servers, tmp_path, capsys):
+    servers.silent = {ROWS[-1]["q"]}
+    configs = _write(tmp_path, evaluation={
+        "datasets": ["questions"], "language_models": ["mini"], "agent_servers": ["helpdesk"], "metrics": ["cost"],
+    })
+    LocalExecutor(configs, tmp_path / "state", verbose=1).run("e")
+    first, *_, last = re.findall(r" - cost: (\S+)", capsys.readouterr().out)
+    assert float(first) > 0 and last == "nan"
 
 
 def test_a_cell_another_model_answered_fails_naming_both(servers, tmp_path):

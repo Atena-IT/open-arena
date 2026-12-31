@@ -107,7 +107,7 @@ def test_a_trial_costs_what_its_agent_says_else_its_tokens_else_unknown(monkeypa
     task, line = _trial(monkeypatch, tmp_path, AgentContext(**said), model)
     assert line["cost_usd"] == (None if cost is None else pytest.approx(cost))
     assert getattr(task.language_model, "unpriced", 0) == (cost is None)
-    assert task.language_model.inference_cumulated_cost == pytest.approx(cost or 0.0)
+    assert task.language_model.inference_cumulated_cost == task.language_model.cumulated_cost == pytest.approx(cost or 0.0)
     assert line.get("cached_tokens") == said.get("n_cache_tokens")
     assert getattr(task.language_model, "inference_cumulated_cached_tokens", 0) == said.get("n_cache_tokens", 0)
 

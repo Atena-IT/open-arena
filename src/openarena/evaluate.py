@@ -133,13 +133,14 @@ def _scalars(metrics: dict, where: str) -> dict[str, float]:
 
 
 class _ProgressBar(synalinks.callbacks.ProgbarLogger):
-    """The framework's progress bar, without the metrics that have no value (an unknown cost): it divides each."""
+    """The framework's progress bar, which divides each metric: one with no value (an unknown cost) is `nan`. Left out, it
+    would keep the last value it had."""
 
     def on_test_batch_end(self, batch, logs=None):
-        super().on_test_batch_end(batch, {k: v for k, v in (logs or {}).items() if v is not None})
+        super().on_test_batch_end(batch, {k: float("nan") if v is None else v for k, v in (logs or {}).items()})
 
     def on_test_end(self, logs=None):
-        super().on_test_end({k: v for k, v in (logs or {}).items() if v is not None})
+        super().on_test_end({k: float("nan") if v is None else v for k, v in (logs or {}).items()})
 
 
 class _ProgressCallback(synalinks.callbacks.Callback):

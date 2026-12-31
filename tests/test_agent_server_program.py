@@ -10,6 +10,7 @@ The event shapes are the ones `langgraph-api` 0.20.7 sends.
 
 import asyncio
 import gzip
+import itertools
 import json
 import time
 import warnings
@@ -294,15 +295,16 @@ def test_a_row_the_model_asked_for_answered_is_kept_under_any_of_its_names(monke
         assert _answer(_agent(model=sent, model_id=model_id)).get_json()["answer"] == "4"
 
 
-def test_a_helper_model_beside_the_one_asked_is_warned_about_once(monkeypatch):
+@pytest.mark.parametrize("answering", ["gpt-5-mini", None])  # a main reply with tokens and no name: which model it was is not told
+def test_a_helper_model_beside_the_one_asked_is_warned_about_once(monkeypatch, answering):
     helper = _ai("s1", "a title", name="gpt-4o")
-    _serve(monkeypatch, _Server(_values(helper, namespace="|title:1"), _values(_human("q"), _ai("a1", '{"answer": "4"}')), _end()))
+    _serve(monkeypatch, _Server(_values(helper, namespace="|title:1"), _values(_human("q"), _ai("a1", '{"answer": "4"}', name=answering)), _end()))
     agent = _agent()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         assert _answer(agent) is not None and _answer(agent) is not None
     [warning] = caught
-    assert "asked for openai:gpt-5-mini, and gpt-4o answered too" in str(warning.message)
+    assert "asked for openai:gpt-5-mini, and gpt-4o answered" in str(warning.message)
 
 
 @pytest.mark.parametrize(
@@ -320,6 +322,13 @@ def test_a_helper_model_beside_the_one_asked_is_warned_about_once(monkeypatch):
         ("google_genai:gemini-2.0-flash", "gemini-2.0-flash-001", True),
         ("openrouter:deepseek/deepseek-r1:nitro", "deepseek/deepseek-r1", True),
         ("ollama:qwen:7b", "qwen:14b", False),
+        ("anthropic:claude-sonnet-4-0", "claude-sonnet-4-20250514", True),
+        ("ollama:llama3", "llama3:latest", True),
+        ("openai:gpt-4o-2024-11-20", "gpt-4o-2024-05-13", False),
+        ("google_genai:gemini-1.5-pro-002", "gemini-1.5-pro-001", False),
+        ("mistralai:mistral-large-2411", "mistral-large-2407", False),
+        ("google_vertexai:claude-sonnet-4@20250514", "claude-sonnet-4-20250514", True),
+        ("openrouter:deepseek/deepseek-chat-v3-0324:free", "deepseek/deepseek-chat-v3-0324", True),
     ],
 )
 def test_model_names_are_compared_past_the_provider_and_the_date(sent, reported, same):
@@ -356,13 +365,15 @@ PRICED = ("cost", "avg_cost_per_call", "program_cost", "program_avg_cost_per_inv
         ({"events": ANSWERED}, "openai/gpt-5-mini", True),
         ({"events": (_values(_human("q"), SILENT), _end())}, "openai/gpt-5-mini", False),  # no usage
         ({"events": (_values(_human("q"), _ai("a1", '{"answer": "391"}', usage=(0, 0))), _end())}, "openai/gpt-5-mini", False),
-        ({"events": (_values(_human("q"), _ai("a1", '{"answer": "391"}', usage=(-900, 5))), _end())}, "openai/gpt-5-mini", True),
+        ({"events": (_values(_human("q"), _ai("a1", '{"answer": "391"}', usage=(-900, 5))), _end())}, "openai/gpt-5-mini", False),
+        ({"events": (_values(_human("q"), {**SILENT, "usage_metadata": {"input_tokens": 9}}), _end())}, "openai/gpt-5-mini", False),
         ({"events": (_values(_human("q"), _ai("a0"), SILENT), _end())}, "openai/gpt-5-mini", False),  # one call's is a part
         ({"events": (PARTIAL,)}, "openai/gpt-5-mini", False),  # cut: a call it had not told of may be billed
         ({"events": (PARTIAL, _end("timeout"))}, "openai/gpt-5-mini", False),
         ({"events": (PARTIAL, _end("error"))}, "openai/gpt-5-mini", True),  # failed, and said what it spent
         ({"events": (("error", {"error": "ValueError", "message": "boom"}),)}, "openai/gpt-5-mini", False),
         ({"status": 503, "body": {"detail": "down"}}, "openai/gpt-5-mini", True),  # it ran nothing
+        *(({"status": status, "body": {"detail": "late"}}, "openai/gpt-5-mini", False) for status in (408, 502, 504, 524)),  # a proxy's, maybe after a long run
         ({"events": (_values(_human("q"), {**SILENT, "response_metadata": {}}), _end())}, "ollama/qwen3", True),  # no bill
     ],
 )
@@ -418,6 +429,39 @@ def test_a_state_larger_than_a_model_takes_in_one_request_is_read(monkeypatch):
     assert _answer(_agent()).get_json()["answer"] == "391"
 
 
+def test_an_agent_that_adds_a_picture_at_each_step_is_read_to_its_end(monkeypatch):
+    # At a thousandth of the limits and of the pictures: 60 steps with one of 1 MB each, the state sent twice a step.
+    monkeypatch.setattr(module, "MAX_EVENT", module.MAX_EVENT // 1000)
+    monkeypatch.setattr(module, "MAX_REPLY", module.MAX_REPLY // 1000)
+    shot = {"type": "tool", "content": "x" * 1000, "tool_call_id": "c", "name": "shot"}
+    states = [_values(_human("q"), *[{**shot, "id": f"t{i}"} for i in range(step)]) for step in range(60) for _ in range(2)]
+    _serve(monkeypatch, _Server(*states, _values(_human("q"), _ai("a1", '{"answer": "391"}')), _end()))
+    assert _answer(_agent()).get_json()["answer"] == "391"
+
+
+def test_a_run_of_too_many_model_calls_is_left(monkeypatch):
+    monkeypatch.setattr(module, "MAX_CALLS", 50)
+    ids = itertools.count()
+
+    class Calls(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            while True:
+                yield _sse(_chunk(_ai(f"a{next(ids)}")))
+                await asyncio.sleep(0)
+
+    _serve(monkeypatch, _Server(stream=Calls()))
+    agent = _agent()
+    with pytest.warns(UserWarning):
+        assert _answer(agent) is None
+    assert "over 50 model calls" in agent.last_failure and next(ids) < 60
+
+
+@pytest.mark.parametrize("encoding", ["", "identity"])
+def test_a_reply_that_says_it_is_not_compressed_is_read(monkeypatch, encoding):
+    _serve(monkeypatch, lambda request: httpx.Response(200, headers={"content-encoding": encoding}, content=_sse(*ANSWERED)))
+    assert _answer(_agent()).get_json()["answer"] == "391"
+
+
 def test_a_compressed_reply_is_refused(monkeypatch):
     # Its size is not known before it is unpacked.
     asked = []
@@ -440,6 +484,40 @@ def test_what_a_failed_row_says_is_cut(monkeypatch):
         _answer(agent)
     assert agent.last_failure.startswith("ValueError: no no") and len(agent.last_failure) <= 2000
     assert max(len(str(w.message)) for w in caught) < 2100
+
+
+@pytest.mark.parametrize("said", ["a://b:" + "x" * 10_000_000, ", input_value=" * 700_000], ids=["url", "pydantic"])  # an id is in the environment, which the mask reads
+@pytest.mark.parametrize("server", ["error event", "interrupt", "http error", "first check"])
+def test_a_large_error_is_masked_in_no_time(monkeypatch, said, server):
+    known = _Server(context_schema=_schema(model={}), *{
+        "error event": (("error", {"error": "ValueError", "message": said}), _end("error")),
+        "interrupt": (_values(_human("q"), __interrupt__=[{"value": said}]), _end()),
+    }.get(server, ()))
+    refused = httpx.Response(500, content=said[:9_900_000].encode())
+    _serve(monkeypatch, known if server in ("error event", "interrupt") else lambda request: refused)
+    started = time.monotonic()
+    if server == "first check":
+        with pytest.raises(AgentServerUnavailable, match="HTTP 500"):
+            asyncio.run(_agent().check_schema())
+    else:
+        with pytest.warns(UserWarning):
+            assert _answer(_agent()) is None
+    assert time.monotonic() - started < 1.5
+
+
+@pytest.mark.parametrize("boundary", [module.MAX_MASKED // 2, module.MAX_MASKED])
+@pytest.mark.parametrize("shown", [1, 9, 18])
+def test_a_secret_the_cut_of_a_large_error_splits_is_not_half_shown(monkeypatch, boundary, shown):
+    # The picture before it is written as its size, so what is left is short enough to be shown to its end.
+    secret, picture = "ZQ9-abcdef-123456-xyz", "data:image/png;base64,"
+    said = picture + "A" * (boundary - len("ValueError: ") - len(picture) - 1 - shown) + f" {secret} " + "and more " * 5000
+    assert f"ValueError: {said}"[:boundary].endswith(secret[:shown])
+    _serve(monkeypatch, _Server(("error", {"error": "ValueError", "message": said}), _end("error")))
+    agent = _agent(headers={"x-api-key": secret})
+    with pytest.warns(UserWarning) as caught:
+        _answer(agent)
+    assert agent.last_failure.startswith("ValueError: <image/png, ")
+    assert not [text for text in (agent.last_failure, *(str(w.message) for w in caught)) if "Z" in text]
 
 
 def test_a_long_name_that_is_no_repetition_takes_no_time(monkeypatch):
@@ -583,7 +661,7 @@ def test_the_datasets_generator_block_shapes_the_program(monkeypatch):
 
 def test_the_runs_usage_is_what_the_cells_cost_and_token_metrics_read(monkeypatch):
     _serve(monkeypatch, _Server(*ANSWERED, context_schema=_schema(model={"type": "string"})))
-    metrics = [synalinks.metrics.InputTokens(), synalinks.metrics.OutputTokens(), synalinks.metrics.Cost()]
+    metrics = [synalinks.metrics.InputTokens(), synalinks.metrics.OutputTokens(), synalinks.metrics.Cost(), COST_METRICS["program_cost"]()]
     program = asyncio.run(
         build_agent_server("helpdesk", DATASET, ENTRY, get("exact_match", out_mask=["messages"]), metrics, model_id="openai/gpt-5-mini", model_name="mini")
     )
@@ -591,7 +669,7 @@ def test_the_runs_usage_is_what_the_cells_cost_and_token_metrics_read(monkeypatc
     y = np.array([JsonDataModel(json={"answer": "391"}, schema=A_SCHEMA)] * 2, dtype=object)
     logs = asyncio.run(program.evaluate(x=x, y=y, batch_size=2, return_dict=True, verbose=0))
     assert (logs["reward"], logs["input_tokens"], logs["output_tokens"]) == (1.0, 20, 10)
-    assert logs["cost"] == pytest.approx(20e-6 + 20e-6)
+    assert logs["cost"] == logs["program_cost"] == pytest.approx(20e-6 + 20e-6)
 
 
 def test_no_header_value_is_left_half_shown_by_a_cut(monkeypatch):

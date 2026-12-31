@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import os.path
 import re
 import time
 import uuid
@@ -42,17 +43,22 @@ from openarena.programs.utils import answer_layout, safe_name
 
 # LangChain's message types, as the framework's chat roles.
 _ROLES = {"human": "user", "ai": "assistant", "system": "system", "tool": "tool", "function": "function"}
-# The version at the end of a model name: `-2025-11-13`, `-20251001`, `-1106`, `@20251001`, `-001`, `-latest`.
-_VERSION = re.compile(r"[-@](\d{8}|\d{4}(-\d{2}-\d{2})?|00\d|latest)$")
+# The version at the end of a model name: `-2025-11-13`, `-20251001`, `-1106`, `@20251001`, `-001`. Its latest one, which
+# names none: `-latest`, `:latest`, `-0`.
+_VERSION = re.compile(r"[-@](\d{8}|\d{4}(?:-\d{2}-\d{2})?|00\d)$|[-@:]latest$|-0$")
 # How much of a server's reply is read, in bytes, and how long the first check waits: far past what an agent sends, so
 # that a reply with no end is left. A row's own time is the entry's `timeout_sec`.
 MAX_EVENT = 64_000_000  # one event holds the run's whole state, its images too: twice what Anthropic takes in a request
-MAX_REPLY = 1_000_000_000  # one run: its state again at each step, and every streamed token
+MAX_REPLY = 10_000_000_000  # one run: its state again after each step. One that grows to `MAX_EVENT` by 1 MB a step sends 4 GB
+MAX_CALLS = 10_000  # the model calls of one run, each remembered to its end
 MAX_BODY = 10_000_000  # a reply that is no stream: an assistant's schemas, an error
 CHECK_SEC = 60
-MAX_SAID = 2000  # characters kept of what a failed row said
+MAX_MASKED = 20_000  # characters read of an error's text: masking megabytes takes seconds and gigabytes
+MAX_SAID = 2000  # and shown of it
 # Asked of every reply: a compressed one has no size that can be told before it is unpacked.
 _PLAIN = {"accept-encoding": "identity"}
+# HTTP errors a proxy may answer with after the run has begun: what it spent is not known.
+_CUT_BY_PROXY = (408, 502, 504, 524)
 
 
 class AgentServerUnavailable(RuntimeError):
@@ -60,14 +66,20 @@ class AgentServerUnavailable(RuntimeError):
 
 
 def same_model(sent: str, reported: str) -> bool:
-    """Whether the model a reply names is the one asked for, past the provider's prefix, a version and a tag it leaves out."""
+    """Whether the model a reply names is the one asked for, past the provider's prefix and a version or a tag only one of
+    the two has. Two versions are two models."""
 
-    def bare(name: str) -> str:
-        return _VERSION.sub("", name.strip().lower().rsplit("/", 1)[-1])
+    def split(name: str) -> tuple[str, str]:
+        """The name without its provider, and its version's digits, if it has one."""
+        name = name.strip().lower().rsplit("/", 1)[-1]
+        found = _VERSION.search(name)
+        return (name[: found.start()], re.sub(r"\D", "", found[1] or "")) if found else (name, "")
 
     # The name sent may start with a provider (`openai:`) or end with a tag (`qwen:7b`), which read alike.
     names = (sent, re.sub(r"^[a-z_]+:", "", sent))
-    return bare(reported) in {bare(n) for name in names for n in (name, re.sub(r":[^:/]+$", "", name))}
+    asked = [split(n) for name in names for n in (name, re.sub(r":[^:/]+$", "", name))]
+    model, version = split(reported)
+    return any(model == m and (version == v or not (version and v)) for m, v in asked)
 
 
 def _once(name: str) -> str:
@@ -126,7 +138,7 @@ def _messages_in(node):
 
 async def _chunks(response: httpx.Response, limit: int):
     """A reply's bytes as they come; raises past `limit`."""
-    packed = response.headers.get("content-encoding", "identity")
+    packed = response.headers.get("content-encoding") or "identity"
     if packed.lower() != "identity":
         raise ValueError(f"the reply is compressed ({packed[:50]}), which was not asked for")
     size = 0
@@ -186,10 +198,11 @@ class _Run:
         self.interrupt = None
         self.refused = False  # the server ran nothing: out of reach, or an HTTP error
         self.ended, self.status = False, None
-        self.snapshots: dict[str, tuple[int, int]] = {}  # a call's tokens as a state holds them
-        self.chunks: dict[str, tuple[int, int]] = {}  # and as its streamed chunks add up
-        self.names: dict[str, str] = {}
-        self.calls: set[str] = set()
+        # By the hash of the call's id, which may be of any length. A side of its tokens (input, output) is None when not said.
+        self.snapshots: dict[int, tuple] = {}  # a call's tokens as a state holds them
+        self.chunks: dict[int, tuple] = {}  # and as its streamed chunks add up
+        self.names: dict[int, str] = {}
+        self.calls: set[int] = set()
 
     def read(self, event: str, data) -> None:
         kind, _, namespace = event.partition("|")
@@ -207,33 +220,35 @@ class _Run:
         elif kind == "end":
             self.ended, self.status = True, (data or {}).get("status")
 
-    def _count(self, message: dict, tokens: dict[str, tuple[int, int]]) -> None:
+    def _count(self, message: dict, tokens: dict[int, tuple]) -> None:
         meta = message.get("response_metadata") or {}
         name = meta.get("model_name") or meta.get("model")
         usage = message.get("usage_metadata")
         if not (name or usage):
             return
-        key = message.get("id") or json.dumps(message, sort_keys=True)
+        key = hash(message.get("id") or json.dumps(message, sort_keys=True))
         self.calls.add(key)
+        if len(self.calls) > MAX_CALLS:
+            raise ValueError(f"the run made over {MAX_CALLS} model calls")
         if name:
             self.names[key] = _once(name)[:200]
         if usage:
-            spent = (_count(usage.get("input_tokens")) or 0, _count(usage.get("output_tokens")) or 0)
+            spent = (_count(usage.get("input_tokens")), _count(usage.get("output_tokens")))
             if message.get("type") == "AIMessageChunk" and tokens is self.chunks:  # a part, not the whole message
-                before = tokens.get(key, (0, 0))
-                spent = (before[0] + spent[0], before[1] + spent[1])
+                before = tokens.get(key, (None, None))
+                spent = tuple(b if a is None else a + (b or 0) for a, b in zip(before, spent))
             tokens[key] = spent
 
     def tokens(self) -> tuple[int, int]:
         merged = {**self.chunks, **self.snapshots}.values()
-        return sum(t[0] for t in merged), sum(t[1] for t in merged)
+        return sum(t[0] or 0 for t in merged), sum(t[1] or 0 for t in merged)
 
     def untold(self) -> str | None:
         """Why the run may have spent more than its `tokens`; None when it said them all."""
         if not (self.ended or self.error) or self.status == "timeout":
             return "a run was cut before its end"
         # Counted, not matched by id: a call's name and its usage may come in chunks with ids of their own.
-        told = sum(any(spent) for spent in {**self.chunks, **self.snapshots}.values())
+        told = sum(None not in spent and any(spent) for spent in {**self.chunks, **self.snapshots}.values())
         return "the agent does not report the tokens of every model call" if told < max(1, len(self.names)) else None
 
     def answer(self, mask) -> tuple[Any, list[dict]]:
@@ -332,6 +347,17 @@ class AgentServerAgent(Module):
         sent = [part for v in self.headers.values() for part in (str(v), *str(v).split()) if len(part) >= 8]
         return clean_error(masking.mask(text, sorted(set(sent), key=len, reverse=True)))
 
+    def _shown(self, text: str) -> str:
+        """The start of a server's text, masked. A secret the cut splits is not found by the mask: the text is cut at two
+        lengths, one of them past it, and only what both masked alike is shown.
+
+        shortcut: a secret longer than half of `MAX_MASKED` can be split by both; raise it if one ever is.
+        """
+        shown = self._mask(text[:MAX_MASKED])
+        if len(text) > MAX_MASKED:
+            shown = os.path.commonprefix([shown, self._mask(text[: MAX_MASKED // 2])])
+        return shown[:MAX_SAID]
+
     def _warn(self, text: str) -> None:
         warnings.warn(self._mask(f"Agent server {self.url}: {text}"))
 
@@ -364,12 +390,12 @@ class AgentServerAgent(Module):
         where = self._mask(f"Agent server {self.url}: the assistant {self.assistant_id!r}")
         if self.model_field not in fields:
             raise AgentServerUnavailable(
-                f"{where} has no field `{self.model_field}` in its context (it has: {', '.join(sorted(fields))}). "
+                f"{where} has no field `{self.model_field}` in its context (it has: {', '.join(sorted(fields))[:MAX_SAID]}). "
                 "Set the entry's `model_field` to the one that takes the model."
             )
         if allowed is not None and self.model not in allowed:
             raise AgentServerUnavailable(
-                f"{where} does not accept {self.model}; it accepts: {', '.join(sorted(map(str, allowed)))}. "
+                f"{where} does not accept {self.model}; it accepts: {', '.join(sorted(map(str, allowed)))[:MAX_SAID]}. "
                 "Map the model to the agent's name for it under the entry's `models`."
             )
 
@@ -388,7 +414,7 @@ class AgentServerAgent(Module):
         """The JSON of a reply; None from a server without that endpoint, or without that assistant."""
         async with http.stream(method, self.url + path, headers=_PLAIN, **sent) as response:
             body = await _body(response)
-        text = self._mask(body.decode(errors="replace")) if response.is_error else ""  # masked before a cut: a key at it is not left half shown
+        text = self._shown(body.decode(errors="replace")) if response.is_error else ""  # masked before a cut: a key at it is not left half shown
         if response.status_code in (404, 405, 422):
             self._refusal = f" (HTTP {response.status_code}: {text[:200]})"
             return None
@@ -430,9 +456,9 @@ class AgentServerAgent(Module):
             async with asyncio.timeout(self.timeout_sec):
                 async with self._http.stream("POST", f"{self.url}/runs/stream", json=body, headers=_PLAIN) as response:
                     if response.is_error:
-                        run.refused = True
+                        run.refused = response.status_code not in _CUT_BY_PROXY
                         said = (await _body(response)).decode(errors="replace")
-                        raise ValueError(f"HTTP {response.status_code}: {self._mask(said)[:500]}")
+                        raise ValueError(f"HTTP {response.status_code}: {self._shown(said)[:500]}")
                     async for event, data in _events(response):
                         run.read(event, data)
         except (httpx.ConnectError, httpx.ConnectTimeout):
@@ -440,8 +466,8 @@ class AgentServerAgent(Module):
             raise
         finally:
             self._book(run, time.monotonic() - started)
-        answer = run.answer(self._mask)
-        self._check_model(set(run.names.values()))
+        answer = run.answer(self._shown)
+        self._check_model(run)
         return answer
 
     def _book(self, run: _Run, elapsed: float) -> None:
@@ -458,18 +484,20 @@ class AgentServerAgent(Module):
             self._warn_once("cost", f"{untold or f'no price for {self.model_id}'}, so the cell has no cost")
         self.answered_by |= set(run.names.values())
 
-    def _check_model(self, names: set[str]) -> None:
+    def _check_model(self, run: _Run) -> None:
         """Raises when the replies name models and none is the one asked for: by the name sent, or by the entry's `model`,
-        which a name of the agent's own (`models`) stands for. A helper model beside it is only said."""
+        which a name of the agent's own (`models`) stands for. A helper model beside it, or beside a call of the state that
+        does not say its model, is only said."""
+        names = set(run.names.values())
         others = sorted(n for n in names if not (same_model(self.model, n) or same_model(self.model_id, n)))
         listed = ", ".join(others)[:300]
-        if others and len(others) == len(names):
+        if others and len(others) == len(names) and run.snapshots.keys() <= run.names.keys():
             raise ValueError(
                 f"asked for {self.model}, and only {listed} answered. If that is the same model, make the name in the "
                 "replies the `model` of its `models.yaml` entry, and the agent's name for it the entry's `models`"
             )
         if others:
-            self._warn_once("model", f"asked for {self.model}, and {listed} answered too")
+            self._warn_once("model", f"asked for {self.model}, and {listed} answered" + (" too" if len(others) < len(names) else ", beside a model it does not name"))
 
     async def call(self, inputs, training=False):
         if inputs is None:
@@ -487,7 +515,7 @@ class AgentServerAgent(Module):
             return JsonDataModel(json={**out, "messages": messages}, schema=self.output_schema, name=self.name)
         except Exception as e:  # noqa: BLE001 - said, then scored as no answer, as a model's failed call is
             why = f"no answer within {self.timeout_sec:g}s" if isinstance(e, TimeoutError) else str(e) or type(e).__name__
-            self.last_failure = self._mask(why)[:MAX_SAID]
+            self.last_failure = self._shown(why)
             self._warn(self.last_failure)
             return None
 

@@ -881,6 +881,7 @@ def _add(
     ):
         attr = f"inference_cumulated_{suffix}"
         setattr(ledger, attr, getattr(ledger, attr, 0) + value)
+    ledger.cumulated_cost = getattr(ledger, "cumulated_cost", 0.0) + (cost or 0.0)  # of every phase: what `program_cost` reads
 
 
 def _usage(result) -> dict[str, Any]:
