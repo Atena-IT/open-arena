@@ -1452,6 +1452,8 @@ def _folder_line(folder) -> str:
     """What a folder of the push plan is, and each file its update removes."""
     count = len(folder.files)
     line = f"({count} file{'' if count == 1 else 's'}, {decimal(folder.size)}) from {folder.source}"
+    if folder.run_by:
+        line += f"; replaces the task there, run by {', '.join(folder.run_by)}"
     return line + (f"; removes {', '.join(folder.removes)}" if folder.removes else "")
 
 
@@ -1473,6 +1475,8 @@ def _plan_table(plans: list, prune: bool) -> None:
         for name, body in p.change.items():
             about = f" {escape(_printable(_folder_line(body)))}" if isinstance(body, Folder) else f": {_safe(', '.join(body))}"
             console.print(f"  [yellow]~[/] {p.section}.{_safe(name)}{about}", soft_wrap=isinstance(body, Folder))
+            if name in p.notes:
+                console.print(f"      {escape(_printable(p.notes[name]))}", soft_wrap=True)
         for name in p.delete:
             console.print(f"  [red]-[/] {p.section}.{_safe(name)} [dim](deleted: --prune)[/]")
         for name, why in p.refused.items():
@@ -1534,19 +1538,25 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
 
     def read(remote):
         there = _remote_registries(remote, files)
-        secrets = sync.secrets_for(local, dotenv_values(base / ".env") if (base / ".env").is_file() else {})
-        tasks = folders("Harbor task folders", sync.plan_tasks, local.get("datasets", {}), there.get("datasets", {}), base, remote, secrets)
+        dotenv = {k: v for k, v in (dotenv_values(base / ".env") if (base / ".env").is_file() else {}).items() if v is not None}
+        secrets = sync.secrets_for(local, dotenv)
+        tasks = folders("Harbor task folders", sync.plan_tasks, local.get("datasets", {}), there.get("datasets", {}), base, remote, secrets, {**dotenv, **os.environ})
         return there, tasks, folders("environments' files", sync.plan_environments, local.get("environments", {}), base, remote, secrets)
 
     try:
         remote, (there, tasks, environments) = _on_platform(read, workspace)
     except OSError as e:
         raise click.ClickException(f"nothing was pushed: cannot read a folder to send: {signin.plain(e)}") from None
-    task_plan = None
-    if tasks is not None:
-        task_plan, datasets = tasks
-        local = {**local, **({"datasets": datasets} if "datasets" in local else {})}
+    task_plan, moves = None, {}
+    if "datasets" in local:
+        if tasks is None:
+            local["datasets"] = sync.keep_tasks(local["datasets"], there["datasets"])
+        else:
+            task_plan, local["datasets"], moves = tasks
     plans = [sync.plan(s, local[s], there[s], prune=prune) for s in sync.ORDER if s in files]
+    for p in plans:
+        if p.section == "datasets":
+            p.notes = moves
     # The engine's check is a pre-flight for what is sent: an entry the platform already holds as it is is not sent.
     sent = {(p.section, n) for p in plans for n in (*p.add, *p.change)}
     with without_engine():  # its catalogs load the whole framework, minutes on a cold start, and the platform checks them
@@ -1567,8 +1577,11 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
     console.print(f"Pushing {len(files)} registr{'y' if len(files) == 1 else 'ies'} of {escape(str(path))} to workspace [bold]{escape(remote.workspace)}[/] of {_safe(remote.credentials.url)}.", soft_wrap=True)
     folder_plans = [p for p in (task_plan, environments) if p is not None and (p.work or p.same or p.refused)]
     _plan_table([*plans, *folder_plans], prune)
+    if tasks is None:
+        stays_as = " A dataset of tasks that is already there keeps its `config`, the tasks it runs."
+        stays = {why + (stays_as if "Harbor task folders" in kept else ""): kept for why, kept in stays.items()}
     for why, kept in stays.items():
-        console.print(f"[yellow]The {' and '.join(kept)} stay here: {_safe(why)}[/]", soft_wrap=True)
+        console.print(f"[yellow]The {' and '.join(kept)} stay here: {escape(_printable(why))}[/]", soft_wrap=True)
     if any(p.refused for p in folder_plans):
         raise click.ClickException("nothing was pushed: a folder cannot be sent as it is (see the entries marked !)")
     if any(p.refused for p in plans):

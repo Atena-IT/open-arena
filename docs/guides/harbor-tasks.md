@@ -395,7 +395,8 @@ needs `direction: min`, as in
 
 !!! tip "On a platform"
     `openarena push` sends the task folders with the dataset, and gives a task
-    another name when the platform has a different one under the same name
+    another name when the platform has a different one under the same name.
+    It does not see a change of a file's mode alone (`chmod +x`)
     ([how](../cli.md#task-folders-and-environment-files)).
 
 !!! warning "Not for task folders"

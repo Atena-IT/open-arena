@@ -234,6 +234,7 @@ class Plan:
     refused: dict[str, str] = field(
         default_factory=dict
     )  # name -> why it cannot be sent
+    notes: dict[str, str] = field(default_factory=dict)  # name -> what a change does beyond its fields
 
     @property
     def work(self) -> int:
@@ -293,7 +294,7 @@ def plan(
     return out
 
 
-# The platform's rule for the name of a task (`NAME_RE` of its task store).
+# A name the platform takes for a task.
 TASK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 # Of an environment's folder, what the platform writes itself: the entry holds the Dockerfile.
 ENTRYS_OWN = ("Dockerfile",)
@@ -311,6 +312,7 @@ class Folder:
     expected: str | None = None  # the digest it replaces on the platform; None for one that is not there
     without: tuple[str, ...] = ()
     removes: list[str] = field(default_factory=list)  # the platform's files that go with the update
+    run_by: list[str] = field(default_factory=list)  # the platform's datasets that run the task it replaces
 
     def zip(self) -> bytes:
         """The folder as the plan read it, or a `ValueError`: what was checked is what is sent."""
@@ -337,87 +339,140 @@ def _folder(source: Path, under: str, without: tuple[str, ...] = ()) -> Folder:
     return Folder(source, under, files, sum(f.stat().st_size for f in files.values()), folder_digest(source, without=without), without=without)
 
 
-def plan_tasks(
-    datasets: dict[str, dict], there: dict[str, dict], base: Path, remote, secrets: dict[str, str]
-) -> tuple[Plan, dict[str, dict]] | None:
-    """What sends the task folders of the `harbor_tasks` entries of `datasets` (their paths from `base`), and `datasets` with
-    those entries as the platform runs them: `path: tasks`, and its own name for each task. None on a platform that takes none.
-
-    A task keeps its folder's name when that is free on the platform, holds the same content, or is used by this dataset
-    there (`there`, the platform's entries); otherwise it is `<folder>-<task>`, by the same rules."""
-    out, sent = Plan("tasks"), dict(datasets)
-    read: list[tuple[str, Path, list[str]]] = []
-    for name, entry in datasets.items():
-        config = entry.get("config") if isinstance(entry, dict) and entry.get("type") == "harbor_tasks" else None
-        config = expand(config, keep_unset=True) if isinstance(config, dict) else {}
-        path, tasks = config.get("path"), config.get("tasks") or []
-        if not isinstance(path, str) or not isinstance(tasks, list) or not all(isinstance(t, str) for t in tasks):
-            continue  # none, or one `check` refuses
-        root = (base / path).resolve()
-        if not tasks and root.is_dir():
-            tasks = sorted(p.name for p in root.iterdir() if (p / "task.toml").is_file())
-        if tasks:
-            read.append((name, root, tasks))
-    names = {n for _, root, tasks in read for t in tasks for n in (t, f"{root.name}-{t}") if TASK_NAME.fullmatch(n)}
-    digests = remote.digests("tasks", sorted(names)) if names else {}
-    if digests is None:
+def _runs(entry: Any) -> list[str] | None:
+    """The tasks a platform's dataset lists; `[]` when it lists none, which there means every task, and None when it runs no tasks."""
+    if not isinstance(entry, dict) or entry.get("type") != "harbor_tasks":
         return None
-    uses: dict[Path, set[str]] = {}  # the names the datasets over one folder have on the platform
-    for name, root, _ in read:
-        listed = (there.get(name) or {}).get("config")
-        uses.setdefault(root, set()).update((listed.get("tasks") if isinstance(listed, dict) else None) or [])
-    folders: dict[Path, Folder] = {}
-    taken: dict[str, str] = {}  # a name this push uses -> the digest it will have
+    config = entry.get("config")
+    return list((config.get("tasks") if isinstance(config, dict) else None) or [])
+
+
+def keep_tasks(datasets: dict[str, dict], there: dict[str, dict]) -> dict[str, dict]:
+    """`datasets` for a platform that gets no folder: a `harbor_tasks` entry it already has keeps the `config` it has there.
+    The file's names folders of this computer, and without a list it would run every task of the workspace."""
+    kept = {n for n, e in datasets.items() if isinstance(e, dict) and e.get("type") == "harbor_tasks" and _runs(there.get(n)) is not None}
+    return {n: {**e, "config": portable("datasets", n, there[n]).get("config")} if n in kept else e for n, e in datasets.items()}
+
+
+def plan_tasks(
+    datasets: dict[str, dict], there: dict[str, dict], base: Path, remote, secrets: dict[str, str], environ: dict[str, str]
+) -> tuple[Plan, dict[str, dict], dict[str, str]] | None:
+    """What sends the task folders of the `harbor_tasks` entries of `datasets` (their paths from `base`, `${NAME}`s read from
+    `environ`), `datasets` with those entries as the platform runs them (`path: tasks`, and its own name for each task), and
+    for each it already has the tasks it gains and loses. None on a platform that takes no folder.
+
+    A task is `<its folder>` there, or `<folder of the dataset>-<its folder>`: first the one its dataset already lists there
+    (`there`, the platform's entries), then the first that is free or holds the same content. A task there is updated only
+    when its dataset lists it and no other dataset that lists it wants another content."""
+    out, sent, moves = Plan("tasks"), dict(datasets), {}
 
     def refuse(task: str, *why: str) -> None:
         said = [out.refused[task]] if task in out.refused else []  # one name may be refused in two folders
         out.refused[task] = "; ".join(said + [w for w in why if w not in "".join(said)])
 
-    for name, root, tasks in read:
-        mine = []
-        for task in tasks:
-            source = root / task
-            if not TASK_NAME.fullmatch(task):
-                refuse(task, f"{source} cannot be a task's name on the platform: it is at most 64 letters, digits, `-`, `_` and `.`, and starts with a letter or a digit")
-                continue
-            if not (source / "task.toml").is_file():
-                if task in digests:  # only there, as after a `pull`
-                    taken.setdefault(task, digests[task])
-                    mine.append(task)
-                else:
-                    refuse(task, f"datasets.{name} lists it, and it is neither a task folder at {source} nor a task of the platform")
-                continue
-            if bad := bad_links(source):
-                refuse(task, *bad)
-                continue
-            folder = folders.get(source) or folders.setdefault(source, _folder(source, task))
-            for to in (task, f"{root.name}-{task}"):
-                if to in taken:
-                    if taken[to] == folder.digest:
-                        break
-                elif TASK_NAME.fullmatch(to) and (to not in digests or digests[to] == folder.digest or to in uses[root]):
-                    break
-            else:
-                refuse(
-                    task,
-                    f"the platform has another task of this name and `{root.name}-{task}` cannot be used either (taken by other content, "
-                    f"or not a name of at most 64 letters, digits, `-`, `_` and `.`): rename the folder {source}",
-                )
-                continue
-            mine.append(to)
+    read: dict[str, tuple[Path, list[str]]] = {}
+    for name, entry in datasets.items():
+        config = entry.get("config") if isinstance(entry, dict) and entry.get("type") == "harbor_tasks" else None
+        config = expand(config, environ, keep_unset=True) if isinstance(config, dict) else {}
+        path, tasks = config.get("path"), config.get("tasks") or []
+        if not isinstance(path, str) or not isinstance(tasks, list) or not all(isinstance(t, str) for t in tasks):
+            continue  # none, or one `check` refuses
+        root = (base / path).resolve()
+        here = sorted(p.name for p in root.iterdir() if (p / "task.toml").is_file()) if root.is_dir() else []
+        if not {*here}.intersection(tasks or here) and name in there:
+            if canonical("datasets", entry).get("config") == portable("datasets", name, there[name]).get("config"):
+                continue  # as pulled, its folders not here: nothing of it is to send
+        if not tasks and not here:
+            refuse(name, f"`path: {path}` of datasets.{name} finds no task folder (one with a task.toml) at {root}")
+            continue
+        read[name] = root, list(dict.fromkeys(tasks or here))
+
+    def names_of(root: Path, task: str) -> list[str]:
+        """The names `task` may have there; the second is not for it when it is another task of the same folder."""
+        second = f"{root.name}-{task}"
+        return [n for n in (task, second) if TASK_NAME.fullmatch(n) and (n == task or not (root / n / "task.toml").is_file())]
+
+    names = {n for root, tasks in read.values() for t in tasks for n in names_of(root, t)}
+    digests = remote.digests("tasks", sorted(names)) if names else {}
+    if digests is None:
+        return None
+    listed = {name: runs for name, entry in there.items() if (runs := _runs(entry)) is not None}
+    uses: dict[Path, set[str]] = {}  # the names the datasets over one folder list on the platform
+    wants: dict[str, dict[str, Path]] = {}  # dataset -> name there -> the folder here it would come from
+    for name, (root, tasks) in read.items():
+        uses.setdefault(root, set()).update(listed.get(name, []))
+        wants[name] = {n: root / t for t in tasks for n in names_of(root, t)}
+
+    def others(to: str, source: Path) -> bool:
+        """Whether a dataset that lists `to` there would not have it from `source`: one outside this push, or over another folder."""
+        return any(to in runs and (n not in wants or wants[n].get(to, source) != source) for n, runs in listed.items())
+
+    folders: dict[Path, Folder] = {}
+    taken: dict[str, str] = {}  # a name this push uses -> the digest it will have
+    chosen: dict[tuple[str, str], str] = {}  # (dataset, task) -> its name there
+    todo = [(name, root, task) for name, (root, tasks) in read.items() for task in tasks]
+    # Those with a name there first, then by dataset: the order of the file decides nothing.
+    todo.sort(key=lambda t: (uses[t[1]].isdisjoint(names_of(t[1], t[2])), t[0]))
+    for name, root, task in todo:
+        source = root / task
+        if not TASK_NAME.fullmatch(task):
+            refuse(task, f"{source} cannot be a task's name on the platform: it is at most 64 letters, digits, `-`, `_` and `.`, and starts with a letter or a digit")
+            continue
+        if not (source / "task.toml").is_file():
+            continue  # below, once every folder here has its name
+        if bad := bad_links(source):
+            refuse(task, *bad)
+            continue
+        folder = folders.get(source) or folders.setdefault(source, _folder(source, task))
+        for to in sorted(names_of(root, task), key=lambda n: n not in uses[root]):
             if to in taken:
-                continue
-            taken[to] = folder.digest
-            if digests.get(to) == folder.digest:
-                out.same.append(to)
-            elif why := refusals(folder.files, TASK_LIMITS, secrets):
-                refuse(to, *why)
-            elif to in digests:
-                out.change[to] = _replacing(replace(folder, under=to, expected=digests[to]), remote.folder_files("tasks", to))
-            else:
-                out.add[to] = replace(folder, under=to)
+                if taken[to] == folder.digest:
+                    break
+            elif to not in digests or digests[to] == folder.digest or (to in uses[root] and not others(to, source)):
+                break
+        else:
+            refuse(
+                task,
+                f"the platform has another task named `{task}`, and `{root.name}-{task}` cannot be used either: it is taken by other content "
+                "or run by another dataset, or is another task of the same folder, or no name of at most 64 letters, digits, `-`, `_` and `.`. "
+                f"Rename the folder {source}, or, if one of the two is left from an earlier push, delete it on the platform",
+            )
+            continue
+        chosen[name, task] = to
+        if to in taken:
+            continue
+        taken[to] = folder.digest
+        if digests.get(to) == folder.digest:
+            out.same.append(to)
+        elif why := refusals(folder.files, TASK_LIMITS, secrets):
+            refuse(to, *why)
+        elif to in digests:
+            out.change[to] = _replacing(replace(folder, under=to, expected=digests[to]), remote.folder_files("tasks", to))
+            out.change[to].run_by = sorted(n for n, runs in listed.items() if to in runs or not runs)
+        else:
+            out.add[to] = replace(folder, under=to)
+    for name, root, task in todo:
+        if not TASK_NAME.fullmatch(task) or (root / task / "task.toml").is_file():
+            continue
+        # Only there, as after a `pull`: under the name its dataset lists, else its own.
+        to = next((n for n in names_of(root, task) if n in uses[root]), task)
+        if to in digests or to in taken:
+            chosen[name, task] = to
+        else:
+            refuse(task, f"datasets.{name} lists it, and it is neither a task folder at {root / task} nor a task of the platform")
+    every = remote.task_names() if any(listed.get(name) == [] for name in read) else []
+    for name, (_, tasks) in read.items():
+        mine = [chosen[name, task] for task in tasks if (name, task) in chosen]
         sent[name] = {**datasets[name], "config": {**datasets[name]["config"], "path": "tasks", "tasks": mine}}
-    return out, sent
+        if name in listed:
+            had = listed[name] or every
+            gains, loses = [t for t in mine if t not in had], [t for t in had if t not in mine]
+            said = [f"{verb} {', '.join(which)}" for verb, which in (("gains", gains), ("no longer runs", loses)) if which]
+            if not listed[name]:
+                said.insert(0, "ran every task of the workspace, now only those it lists")
+            if said:
+                moves[name] = "; ".join(said)
+    return out, sent, moves
 
 
 def plan_environments(entries: dict[str, dict], base: Path, remote, secrets: dict[str, str]) -> Plan | None:

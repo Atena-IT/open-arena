@@ -55,13 +55,18 @@ def walk_files(folder, *, skip=None, follow_links=False):
                 yield Path(entry.path)
 
 
+def _is_text(head: bytes) -> bool:
+    """What git takes for text: no NUL byte in the first 8000."""
+    return b"\0" not in head[:8000]
+
+
 def file_digest(path) -> str:
     """SHA-256 of a file's content, a text file's CRLF read as LF: a checkout with other line endings is the same file.
-    Text is what git takes for it, no NUL byte in the first 8000."""
+    Text is what `_is_text` says."""
     digest = hashlib.sha256()
     with open(path, "rb") as file:
         chunk = file.read(1 << 20)
-        text, held = b"\0" not in chunk[:8000], b""
+        text, held = _is_text(chunk), b""
         while chunk:
             if text:
                 chunk = held + chunk
@@ -91,7 +96,9 @@ def folder_digest(folder, *, without: Collection[str] = ()) -> str:
     - The files that count are those of `walk_files(folder)`, at any depth: all of them, less the names in `_LEFT_BEHIND`
       (a file, or a folder with all it holds) and names that start with `._`. No linked folder is entered, and a linked
       file counts, as the file it leads to, only when that is inside `folder`. A folder with no file does not count,
-      nor does a file's mode or date.
+      nor does a file's mode or date: a script made executable, and not otherwise changed, is the same folder.
+    - The folder is a task's own (the one with its `task.toml`), or for an environment `environments/<name>/environment/`,
+      the build context and not the folder above it, `without` its `Dockerfile`.
     - `without` names paths to leave out, written as below.
     - A path is relative to `folder`, its parts joined with `/`, in the case and the Unicode form the disk has it.
     - Paths are sorted as Python sorts text (by code point, `B` before `a`), the whole path at once.
@@ -117,9 +124,9 @@ class Limits:
 TASK_LIMITS = Limits(file_mb=20, total_mb=200, depth=12)
 # The platform counts 8 with the `environment/` these files are under.
 ENVIRONMENT_LIMITS = Limits(file_mb=5, total_mb=50, depth=7)
-# The largest request the platform's web app lets through is 128 MB, the form around the zip included.
+# The most one request to a platform holds, less the form around the zip.
 MAX_ZIP_MB = 127
-_ENV_FILE = re.compile(r"\.env(\..+)?", re.I)
+_ENV_FILE = re.compile(r"\.env(\..+)?|.+\.env|\.envrc|\.netrc|\.npmrc|\.pypirc", re.I)  # where tools read keys from
 _ENV_TEMPLATE = re.compile(r"\.env\.(example|template|sample|dist)", re.I)
 # A backslash the platform reads as `/`; a control character, or a byte that is no text, a zip or a page cannot hold.
 _BAD_NAME = re.compile(r"[\\\x00-\x1f\x7f\ud800-\udfff]")
@@ -147,7 +154,7 @@ def refusals(files: Mapping[str, Path], limits: Limits, secrets: Mapping[str, st
         name, size = file.name, file.stat().st_size
         total += size
         if (_ENV_FILE.fullmatch(name) and not _ENV_TEMPLATE.fullmatch(name)) or _KEY_FILE.fullmatch(name):
-            kind = "a `.env` file" if _ENV_FILE.fullmatch(name) else "a private key"
+            kind = "a file that keys are kept in (`.env` and the like)" if _ENV_FILE.fullmatch(name) else "a private key"
             out.append(f"{file} is {kind}, which does not leave this computer: move it out of the folder")
         elif len(path.split("/")) > limits.depth:
             out.append(f"{file} is over the {limits.depth} levels the platform takes")
@@ -165,10 +172,14 @@ def refusals(files: Mapping[str, Path], limits: Limits, secrets: Mapping[str, st
 
 
 def zipped(files: Mapping[str, Path], under: str) -> bytes:
-    """`files` (`folder_files`) as a zip, each at `<under>/<path>`, with its mode."""
+    """`files` (`folder_files`) as a zip, each at `<under>/<path>`, with its mode.
+
+    A text file goes with LF line endings, as `file_digest` reads it: Linux cannot run a script checked out with CRLF."""
     buffer = io.BytesIO()
     # A date before 1980, which a zip cannot write, becomes 1980.
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as out:
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as out:
         for path, file in files.items():
-            out.write(file, f"{under}/{path}")
+            data = file.read_bytes()
+            info = zipfile.ZipInfo.from_file(file, f"{under}/{path}", strict_timestamps=False)
+            out.writestr(info, data.replace(b"\r\n", b"\n") if _is_text(data) else data, zipfile.ZIP_DEFLATED)
     return buffer.getvalue()

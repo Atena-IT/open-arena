@@ -527,6 +527,13 @@ class RemoteExecutor:
             raise Refused(f"{self.credentials.url} sent something that is not a list of files: is it an Open Arena platform's web app?")
         return [f["path"] for f in listed if f.get("kind", "file") == "file"]
 
+    def task_names(self) -> list[str]:
+        """The name of each task of the workspace."""
+        listed = self._call("GET", "/tasks", "a list of tasks")
+        if not isinstance(listed, list) or not all(isinstance(t, dict) and isinstance(t.get("name"), str) for t in listed):
+            raise Refused(f"{self.credentials.url} sent something that is not a list of tasks: is it an Open Arena platform's web app?")
+        return [t["name"] for t in listed]
+
     def create_task(self, folder: bytes) -> None:
         """Add the task whose folder is in the zip `folder`, under its name there (the platform refuses a name already taken)."""
         self._call("POST", "/tasks/import", "a task", ok=(200, 201), attempts=1, lost=CHANGE_LOST, upload=folder, timeout=FOLDER_TIMEOUT)
