@@ -6,6 +6,47 @@ command, newest first. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0.0, a minor version may
 change the configuration or the API.
 
+## [1.5.1] - 2026-12-31
+
+The cost of a Harbor cell answered by Terminus 2 counts the replies that were cut, which are paid, and an agent's right
+answer written as a number no longer scores 0.
+
+**Costs and scores can go up on this version.** The upgrade runs no finished cell again: those cells, and the finished
+trials of a Harbor cell stopped halfway, keep their figures. Before you compare them with new ones, or add a model to
+them, run the evaluation again with `--no-cache`, which pays for every cell again. That matters for Harbor cells
+answered by Terminus 2, the default agent, or by an agent class of your own that calls `litellm.acompletion` (`cost`,
+tokens, latency), and for A2A agents and agent servers on a dataset whose `output_schema` asks for text (scores).
+
+### Added
+
+- A run on this computer says which Harbor cells cost at least what it shows, because a paid model call may be missing.
+  The trial's line in `harbor/trials.jsonl` has `usage_source: partial`.
+  ([#309](https://github.com/Atena-IT/open-arena/pull/309))
+- `agent_usage` on a Harbor trial's line: the agent's own count, when its recorded calls say another.
+  ([#309](https://github.com/Atena-IT/open-arena/pull/309))
+- A warning when the reply of an A2A agent or an agent server lacks a field the dataset's `output_schema` requires, or
+  holds another kind of value there. It names the field and what was found, once per field in a cell, and the row is
+  scored as before. A number given for a text is only warned about when it is in doubt which text it stands for.
+  ([#310](https://github.com/Atena-IT/open-arena/pull/310))
+
+### Changed
+
+- The `cost` and tokens of a Harbor cell answered by Terminus 2 come from the recorded model calls, no longer from the
+  agent's own count: at what the provider says it charged, else at the list price. They can go up, and the latency per
+  call can go down. ([#309](https://github.com/Atena-IT/open-arena/pull/309))
+
+### Fixed
+
+- A reply cut by `max_tokens`, which is paid, is no longer left out of a Terminus 2 trial's tokens and cost.
+  ([#309](https://github.com/Atena-IT/open-arena/pull/309))
+- A task of several steps shows what its Terminus 2 model calls cost.
+  ([#309](https://github.com/Atena-IT/open-arena/pull/309))
+- On resume, a stopped `opencode` or `mini-swe-agent` trial no longer lowers the latency of its cell.
+  ([#309](https://github.com/Atena-IT/open-arena/pull/309))
+- A number, `true` or `false` that an agent gives where the dataset's `output_schema` asks for text matches the same
+  number in the expected answer, so a right answer without quotes no longer scores 0. This holds for A2A agents and for
+  agents behind an agent server. ([#310](https://github.com/Atena-IT/open-arena/pull/310))
+
 ## [1.5.0] - 2026-12-31
 
 A Harbor task's changed tests score its finished trials again without running the agent, a metric can say what its number
@@ -667,6 +708,7 @@ The first tagged version.
   ([#19](https://github.com/Atena-IT/open-arena/pull/19)).
 - The `forge_gpt54` verifier reproduction benchmark ([#14](https://github.com/Atena-IT/open-arena/pull/14)).
 
+[1.5.1]: https://github.com/Atena-IT/open-arena/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/Atena-IT/open-arena/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Atena-IT/open-arena/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Atena-IT/open-arena/compare/v1.2.0...v1.3.0
