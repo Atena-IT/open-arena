@@ -29,6 +29,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
       - name: Install
+        id: install
         run: uv sync --frozen
       # A sandbox-holding judge (tests/test_sweep_resources.py) mounts a FUSE filesystem and
       # confines its code in a user namespace, as synalinks' own CI sets up: install libfuse, and
@@ -44,4 +45,6 @@ jobs:
         # AGENTS.md and CONTRIBUTING.md give the same pin: raise it there too.
         run: uvx ruff@0.15.18 check .
       - name: Test
-        run: uv run --frozen pytest -q
+        # Also after a red Lint, so one run shows every problem. One process per core, each test file in one process.
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: uv run --frozen --with pytest-xdist==3.9.0 pytest -q -n auto --dist loadfile
