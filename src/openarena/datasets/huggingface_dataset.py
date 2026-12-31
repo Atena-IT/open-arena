@@ -88,7 +88,7 @@ def _in_repository(data_files) -> bool:
     a relative path at the commit, and an absolute path or a URL where it is, whatever the commit."""
     if isinstance(data_files, dict):
         data_files = list(data_files.values())
-    if isinstance(data_files, list):
+    if isinstance(data_files, (list, tuple)):
         return all(map(_in_repository, data_files))
     return data_files is None or not (os.path.isabs(data_files) or urlparse(data_files).scheme)
 
