@@ -766,10 +766,12 @@ its build folder. `push` sends both, read from the same places a run reads them:
 | the tasks of each `harbor_tasks` dataset in `datasets.yaml` | the folders `config.tasks` names, or every task under `config.path` | before the registries |
 | the build files of each environment in `environments.yaml` | `environments/<name>/environment/`, beside `configs/` | after the registries |
 
-Each folder is compared by its content and sent whole, in one request, only when it differs. Text files go with Unix
-line endings, and are compared so. A change of a file's mode alone (`chmod +x`) is not seen. The plan shows each with its number of files and its size, and **names every file an
-update removes** from the platform, and the datasets that run the task it replaces. A folder somebody changed on the platform after the plan was made is left as it is,
-and `push` says so. No task is ever deleted, `--prune` or not.
+Each folder is compared by its content and sent whole, in one request, only when it differs. A change of line endings
+alone (CRLF for LF), or of a file's mode (`chmod +x`), is not seen. Scripts (`.sh`, or a first line that starts with `#!`)
+and Dockerfiles go with Unix line endings, any other file as it is. The plan shows each folder with its number of files
+and its size, and **names every file an update removes** from the platform and the datasets that run the task it
+replaces. A folder somebody changed on the platform after the plan was made is left as it is, and `push` says so. No
+task is ever deleted, `--prune` or not.
 
 **Names.** On the platform the tasks of a workspace are in one folder, so the dataset is sent with `path: tasks` and an
 explicit `tasks:` list; your files do not change. A task has its folder's name there, or `<folder>-<task>`, `<folder>`
@@ -800,7 +802,8 @@ environment's `task.toml` and `environment/Dockerfile`: the platform writes them
 file here is left as it is there, since `pull` does not bring its files.
 
 A platform older than these requests, or an API key that may not see tasks, still gets the registries, with a line
-saying why the folders stayed here. A `harbor_tasks` dataset it already has keeps its `config`, so the tasks it runs.
+saying why the folders stayed here. A `harbor_tasks` dataset it already has keeps its `path` and `tasks`, and `push` names
+it; its other settings are sent. On an older platform, a `tasks:` list over the same `path` is sent too.
 
 ### Secrets never travel
 

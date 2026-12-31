@@ -1523,6 +1523,7 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
     local = {s: _local_registry(p, s) for s, p in files.items()}
     base = (path if path.is_dir() else path.parent).absolute().parent
 
+    too_old = "this platform does not take whole folders yet (it is older than this openarena)."
     stays: dict[str, list[str]] = {}  # why folders stay on this computer -> which
 
     def folders(what, plan, *args):
@@ -1531,7 +1532,7 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
         except Denied as e:  # a member who may not see them still pushes the registries
             found, why = None, str(e)
         else:
-            why = "this platform does not take whole folders yet (it is older than this openarena)."
+            why = too_old
         if found is None:
             stays.setdefault(why, []).append(what)
         return found
@@ -1547,10 +1548,11 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
         remote, (there, tasks, environments) = _on_platform(read, workspace)
     except OSError as e:
         raise click.ClickException(f"nothing was pushed: cannot read a folder to send: {signin.plain(e)}") from None
-    task_plan, moves = None, {}
+    task_plan, moves, kept_there = None, {}, []
     if "datasets" in local:
         if tasks is None:
-            local["datasets"] = sync.keep_tasks(local["datasets"], there["datasets"])
+            older = "Harbor task folders" in stays.get(too_old, [])
+            local["datasets"], kept_there = sync.keep_tasks(local["datasets"], there["datasets"], older=older)
         else:
             task_plan, local["datasets"], moves = tasks
     plans = [sync.plan(s, local[s], there[s], prune=prune) for s in sync.ORDER if s in files]
@@ -1577,18 +1579,17 @@ def push_command(path: Path, prune: bool, dry_run: bool, yes: bool, workspace: s
     console.print(f"Pushing {len(files)} registr{'y' if len(files) == 1 else 'ies'} of {escape(str(path))} to workspace [bold]{escape(remote.workspace)}[/] of {_safe(remote.credentials.url)}.", soft_wrap=True)
     folder_plans = [p for p in (task_plan, environments) if p is not None and (p.work or p.same or p.refused)]
     _plan_table([*plans, *folder_plans], prune)
-    if tasks is None:
-        stays_as = " A dataset of tasks that is already there keeps its `config`, the tasks it runs."
-        stays = {why + (stays_as if "Harbor task folders" in kept else ""): kept for why, kept in stays.items()}
     for why, kept in stays.items():
         console.print(f"[yellow]The {' and '.join(kept)} stay here: {escape(_printable(why))}[/]", soft_wrap=True)
+    if kept_there:
+        console.print(f"[yellow]Not sent, the `path` and `tasks` of {_safe(', '.join(f'datasets.{n}' for n in kept_there))}: the tasks run there stay as they are.[/]", soft_wrap=True)
     if any(p.refused for p in folder_plans):
         raise click.ClickException("nothing was pushed: a folder cannot be sent as it is (see the entries marked !)")
     if any(p.refused for p in plans):
         raise click.ClickException("nothing was pushed: a secret does not travel through the CLI (see the entries marked !)")
     work = sum(p.work for p in (*plans, *folder_plans))
     if not work:
-        console.print("Nothing to push: the platform already has what the files have.")
+        console.print("Nothing else to push: what stays here is said above." if stays else "Nothing to push: the platform already has what the files have.")
         return
     if dry_run:
         console.print(f"Dry run: {work} change(s) would be made, and none was.")

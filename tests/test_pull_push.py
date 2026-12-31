@@ -775,11 +775,14 @@ def test_a_second_name_that_is_another_task_of_the_folder_is_not_used(platform, 
     assert "another task of the same folder" in push(bench, code=1) and not platform.writes()
 
 
-def test_a_script_checked_out_with_crlf_goes_with_lf(platform, bench):
-    write(bench / "tasks/bench/a", {"tests/test.sh": "#!/bin/bash\r\nexit 0\r\n", "x.bin": b"\0\r\n"})
+def test_only_what_linux_runs_goes_with_lf(platform, bench):
+    crlf, lf = b"#!/bin/bash\r\nexit 0\r\n", b"#!/bin/bash\nexit 0\n"
+    files = {"tests/test.sh": crlf, "run": crlf, "environment/Dockerfile": b"FROM x\r\n", "data.csv": b"a\r\nb\n", "x.bin": b"\0\r\n", "odd.sh": b"a\r\r\n"}
+    write(bench / "tasks/bench/a", files)
     push(bench)
-    assert platform.folders["tasks"]["a"]["tests/test.sh"] == b"#!/bin/bash\nexit 0\n"
-    assert platform.folders["tasks"]["a"]["x.bin"] == b"\0\r\n"
+    held = platform.folders["tasks"]["a"]
+    assert {p: held[p] for p in files} == {**files, "tests/test.sh": lf, "run": lf, "environment/Dockerfile": b"FROM x\n"}
+    assert "Nothing to push" in push(bench)
 
 
 @pytest.mark.parametrize("why", ["older", "denied"])
@@ -791,7 +794,42 @@ def test_when_the_folders_stay_a_dataset_there_keeps_its_tasks(platform, bench, 
         platform.deny[("POST", "/tasks")] = (403, "You need tasks.view in default.")
     edit(bench / "configs", "datasets", lambda d: d["bench"].update(description="new words"))
     text = push(bench)
-    assert platform.writes()[-1][3] == {"description": "new words"} and "keeps its `config`" in text
+    assert platform.writes()[-1][3] == {"description": "new words"} and "Not sent, the `path` and `tasks` of datasets.bench" in text
+
+
+@pytest.mark.parametrize("why", ["older", "denied"])
+def test_when_the_folders_stay_the_other_settings_still_go(platform, bench, why):
+    push(bench)
+    if why == "older":
+        platform.takes_folders = False
+    else:
+        platform.deny[("POST", "/tasks")] = (403, "You need tasks.view in default.")
+    edit(bench / "configs", "datasets", lambda d: d["bench"]["config"].update(limit=5))
+    push(bench)
+    assert platform.entries("datasets")["bench"]["config"] == {"path": "tasks", "tasks": ["a", "b"], "limit": 5}
+    text = push(bench)
+    assert "Nothing else to push" in text and "already has" not in text and "datasets.bench" in text
+    edit(bench / "configs", "datasets", lambda d: d["bench"]["config"].update(path="tasks", tasks=["a", "b", "c"]))
+    text = push(bench)
+    assert lists(platform) == (["a", "b", "c"] if why == "older" else ["a", "b"]) and ("Not sent" in text) == (why == "denied")
+
+
+def test_an_older_platform_gets_the_rest_when_a_path_has_no_task_here(platform, bench):
+    platform.takes_folders = False
+    (bench / "tasks").rename(bench / "elsewhere")
+    edit(bench / "configs", "models", lambda m: m.update(fresh={"model": "openai/fresh"}))
+    push(bench)
+    assert calls(platform) == [("POST", "/models"), ("POST", "/datasets")]
+
+
+def test_a_task_only_there_is_not_replaced_by_another_of_its_dataset(platform, bench):
+    platform.folders["tasks"].update({"a": {"task.toml": b"x"}, "bench-a": {"task.toml": b"only there"}})
+    theirs(platform, "bench-a", name="bench")
+    edit(bench / "configs", "datasets", lambda d: d["bench"]["config"].update(tasks=["bench-a", "a"]))
+    assert "another task of the same folder" in push(bench, code=1) and not platform.writes()
+    del platform.folders["tasks"]["a"]
+    push(bench)
+    assert lists(platform) == ["bench-a", "a"] and platform.folders["tasks"]["bench-a"] == {"task.toml": b"only there"}
 
 
 def test_a_path_with_no_task_stops_the_push_unless_the_platform_has_it_so(platform, bench):

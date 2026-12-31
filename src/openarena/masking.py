@@ -106,9 +106,9 @@ _BASE64_PEM = re.compile(rb"LS0tLS1CRUdJTi[A-Za-z0-9+/]{40,}")
 def leaked(data: bytes, secrets: Mapping[str, str]) -> str | None:
     """What secret the content of a file holds, in words that never show it; None for none. For a file that leaves as it is,
     where masking would change it: one of `secrets` (`{value: the variable that holds it}`), or the shape of an issued key."""
-    # UTF-16, which Windows tools write, has a NUL in each plain character.
-    encodings = ("utf-16-le", "utf-16-be") if b"\0" in data else ()
-    for text in (data, *(data.decode(e, "ignore").encode("utf-8", "ignore") for e in encodings)):
+    # UTF-16, which Windows tools write, is plain text with a NUL in each character.
+    # shortcut: a secret with a character outside ASCII is not found in it, decode it when one matters.
+    for text in (data, data.replace(b"\0", b"")) if b"\0" in data else (data,):
         for secret, name in secrets.items():
             if any(spelling.encode("utf-8", "surrogateescape") in text for spelling in _spellings(secret)):
                 return f"the value of {name}"

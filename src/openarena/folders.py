@@ -130,6 +130,7 @@ _ENV_FILE = re.compile(r"\.env(\..+)?|.+\.env|\.envrc|\.netrc|\.npmrc|\.pypirc",
 _ENV_TEMPLATE = re.compile(r"\.env\.(example|template|sample|dist)", re.I)
 # A backslash the platform reads as `/`; a control character, or a byte that is no text, a zip or a page cannot hold.
 _BAD_NAME = re.compile(r"[\\\x00-\x1f\x7f\ud800-\udfff]")
+_SCRIPT = re.compile(r".+\.sh|Dockerfile(\..+)?|.+\.Dockerfile", re.I)
 _KEY_FILE = re.compile(r"id_(rsa|dsa|ecdsa|ed25519)(_sk)?|.+\.(p12|pfx|ppk)", re.I)
 
 
@@ -174,12 +175,15 @@ def refusals(files: Mapping[str, Path], limits: Limits, secrets: Mapping[str, st
 def zipped(files: Mapping[str, Path], under: str) -> bytes:
     """`files` (`folder_files`) as a zip, each at `<under>/<path>`, with its mode.
 
-    A text file goes with LF line endings, as `file_digest` reads it: Linux cannot run a script checked out with CRLF."""
+    What Linux runs goes with LF line endings, since it cannot run a script checked out with CRLF; any other file as it is."""
     buffer = io.BytesIO()
     # A date before 1980, which a zip cannot write, becomes 1980.
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as out:
         for path, file in files.items():
             data = file.read_bytes()
             info = zipfile.ZipInfo.from_file(file, f"{under}/{path}", strict_timestamps=False)
-            out.writestr(info, data.replace(b"\r\n", b"\n") if _is_text(data) else data, zipfile.ZIP_DEFLATED)
+            if _is_text(data) and (_SCRIPT.fullmatch(file.name) or data.startswith(b"#!")):
+                lf = data.replace(b"\r\n", b"\n")
+                data = data if b"\r\n" in lf else lf  # `\r\r\n` would have another digest there, and go again at every push
+            out.writestr(info, data, zipfile.ZIP_DEFLATED)
     return buffer.getvalue()

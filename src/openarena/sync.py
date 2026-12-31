@@ -347,11 +347,22 @@ def _runs(entry: Any) -> list[str] | None:
     return list((config.get("tasks") if isinstance(config, dict) else None) or [])
 
 
-def keep_tasks(datasets: dict[str, dict], there: dict[str, dict]) -> dict[str, dict]:
-    """`datasets` for a platform that gets no folder: a `harbor_tasks` entry it already has keeps the `config` it has there.
-    The file's names folders of this computer, and without a list it would run every task of the workspace."""
-    kept = {n for n, e in datasets.items() if isinstance(e, dict) and e.get("type") == "harbor_tasks" and _runs(there.get(n)) is not None}
-    return {n: {**e, "config": portable("datasets", n, there[n]).get("config")} if n in kept else e for n, e in datasets.items()}
+def keep_tasks(datasets: dict[str, dict], there: dict[str, dict], *, older: bool) -> tuple[dict[str, dict], list[str]]:
+    """`datasets` for a platform that gets no folder, and those whose tasks in the file are not sent: a `harbor_tasks` entry it
+    already has keeps its `path` and `tasks` there. The file's name folders of this computer, and no list is every task of the
+    workspace. On an `older` platform, where no push renamed a task, a list over the same `path` is sent as written."""
+    out, kept = dict(datasets), []
+    for name, entry in datasets.items():
+        if not isinstance(entry, dict) or _runs(entry) is None or _runs(there.get(name)) is None or not isinstance(entry.get("config"), dict):
+            continue
+        mine, theirs = entry["config"], portable("datasets", name, there[name]).get("config") or {}
+        if older and mine.get("tasks") and mine.get("path") == theirs.get("path"):
+            continue
+        ours = {k: theirs[k] for k in ("path", "tasks") if k in theirs}
+        out[name] = {**entry, "config": {**{k: v for k, v in mine.items() if k not in ("path", "tasks")}, **ours}}
+        if any((mine.get(k) or None) != (theirs.get(k) or None) for k in ("path", "tasks")):
+            kept.append(name)
+    return out, kept
 
 
 def plan_tasks(
@@ -387,13 +398,18 @@ def plan_tasks(
             continue
         read[name] = root, list(dict.fromkeys(tasks or here))
 
+    tasks_of: dict[Path, set[str]] = {}
+    for root, tasks in read.values():
+        tasks_of.setdefault(root, set()).update(tasks)
+
     def names_of(root: Path, task: str) -> list[str]:
-        """The names `task` may have there; the second is not for it when it is another task of the same folder."""
+        """The names `task` may have there; the second is not for it when it is another task of the same folder, here or only there."""
         second = f"{root.name}-{task}"
-        return [n for n in (task, second) if TASK_NAME.fullmatch(n) and (n == task or not (root / n / "task.toml").is_file())]
+        return [n for n in (task, second) if TASK_NAME.fullmatch(n) and (n == task or not (n in tasks_of[root] or (root / n / "task.toml").is_file()))]
 
     names = {n for root, tasks in read.values() for t in tasks for n in names_of(root, t)}
-    digests = remote.digests("tasks", sorted(names)) if names else {}
+    # Asked with no name too: a platform that takes no folder is no reason to refuse one.
+    digests = remote.digests("tasks", sorted(names)) if read or out.refused else {}
     if digests is None:
         return None
     listed = {name: runs for name, entry in there.items() if (runs := _runs(entry)) is not None}
