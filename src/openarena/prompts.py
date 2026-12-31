@@ -9,12 +9,13 @@ import synalinks
 from synalinks.src import tree
 from synalinks.src.rewards.rubrics_as_judge import default_rubrics_prompt_template
 
-from openarena.rendering import render_prompt
+from openarena.rendering import RenderError, render_prompt
 
 
 def bound_prompts(program) -> None:
     """Have each `prompt_template` of a compiled program and of its judges rendered by `rendering.render_prompt`: once, here,
-    so that one past a limit fails before a call, and again only when its values change."""
+    so that one past a limit fails before a call, and again only when its values change. Any other error is left to that call:
+    it may bring what is missing here, as an agent's does the `messages` of its input."""
     defaults = (synalinks.default_prompt_template(), synalinks.default_agent_prompt_template(), default_rubrics_prompt_template())
     metrics = tree.flatten(getattr(getattr(program, "_compile_metrics", None), "_user_metrics", None) or [])
     scorers = [getattr(program, "reward", None), *(getattr(metric, "_fn", None) for metric in metrics)]
@@ -27,7 +28,12 @@ def bound_prompts(program) -> None:
         if module.use_inputs_schema:
             schema = getattr(module, "row_schema", None)  # a `tools:` dataset's row, before its tools joined it
             inputs = synalinks.SymbolicDataModel(schema=schema) if schema else program.inputs[0]
-        module._render_system_message(inputs)
+        try:
+            module._render_system_message(inputs)
+        except RenderError:
+            raise
+        except Exception:  # noqa: BLE001 - whatever a template raises
+            pass
 
 
 def _system_message(module):

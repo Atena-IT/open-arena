@@ -74,6 +74,7 @@ from synalinks.src.modules.module import release_resource  # noqa: E402
 from openarena.programs.agent_program import McpToolsUnavailable  # noqa: E402
 from openarena.programs.utils import answer_layout, template_keys, with_provider_routing  # noqa: E402
 from openarena.prompts import bound_prompts  # noqa: E402
+from openarena.rendering import RenderError  # noqa: E402
 from openarena.results import SweepResults  # noqa: E402
 from openarena.rewards import _REWARD_TYPES, ANSWER_FIELDS, SCALE_ADVICE, build_models, get as get_reward, states_scale  # noqa: E402
 from openarena.rewards.harbor_verifier import HarborVerifier, VerifierMetric  # noqa: E402
@@ -1674,7 +1675,7 @@ async def run_sweep(
                         )
                     try:
                         bound_prompts(programs[model_id])
-                    except Exception as e:  # noqa: BLE001 - a prompt that cannot be rendered fails its cell, as a row does
+                    except RenderError as e:
                         broken[model_id] = keras_tuner.errors.FailedTrialError(f"dataset '{ds_name}': {e}")
                         await programs.pop(model_id).close()
                         await _release(owned)

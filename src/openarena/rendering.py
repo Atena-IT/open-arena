@@ -365,12 +365,13 @@ def _read(name: str, answer: tuple) -> tuple:
 def _stopped(name: str, why: str | int) -> RenderError:
     """The error for a rendering that was stopped: the limit it passed, or the code its process ended with."""
     less = "make it do less (a smaller repeat, loop or filter)"
+    row = "" if name == "prompt_template" else " a row"
     if why in ("memory", _NO_MEMORY):
-        return RenderError(f"`{name}` needs more than {MEMORY_BYTES / (1 << 30):g} GB of memory to render a row: {less}")
+        return RenderError(f"`{name}` needs more than {MEMORY_BYTES / (1 << 30):g} GB of memory to render{row}: {less}")
     if why == "size":
-        return RenderError(f"`{name}` renders a row to more than {MAX_ROW_BYTES >> 20} MB: {less}")
+        return RenderError(f"`{name}` renders{row} to more than {MAX_ROW_BYTES >> 20} MB: {less}")
     if why == -signal.SIGPROF:
-        return RenderError(f"`{name}` takes more than {SECONDS} seconds of computing to render a row: {less}")
+        return RenderError(f"`{name}` takes more than {SECONDS} seconds of computing to render{row}: {less}")
     return RenderError(f"`{name}` could not be rendered: its process ended with code {why}")
 
 

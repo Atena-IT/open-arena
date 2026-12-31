@@ -140,8 +140,8 @@ scoring a whole run against blanks. When a column really is optional, say so
 with `| default(...)`.
 
 A template's rendering is bounded. One row may use 1 GB of memory and 30
-seconds of computing, and render to 200 MB; the rows of one batch, to 512 MB
-together. Past a limit the dataset's cell fails, naming the template and the
+seconds of computing, and render to 200 MB, counted as what the row holds in
+memory once read as JSON; the rows of one batch, to 512 MB together. Past a limit the dataset's cell fails, naming the template and the
 limit, and the other cells go on. An ordinary template is far below all of
 them. On native Windows the limits do not apply: run openarena inside WSL. Each
 template gets a copy of the row, so a change one makes to it does not reach the

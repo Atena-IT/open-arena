@@ -242,12 +242,10 @@ class Dataset(synalinks.datasets.Dataset):
                 for template in templates:
                     try:
                         template.check_media(row, self._listed)
-                    except (MediaError, OSError) as e:
+                    except (MediaError, RenderError, OSError) as e:
                         why = f"{e.filename} cannot be read: {e.strerror}" if isinstance(e, OSError) else str(e)
                         name = row.get("_path")
                         raise MediaError(f"row {number}{f' ({name})' if name else ''}: {why}") from None
-                    except RenderError as e:  # no row after it is sent either, and each could take as long
-                        raise MediaError(f"row {number}: {e}") from None
                     except Exception:  # noqa: BLE001 - a row no template can render fails in the run, which says why
                         pass
         except MediaError:

@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
+import jinja2
 import litellm
 import pytest
 import synalinks
@@ -664,6 +665,21 @@ def test_a_prompt_template_renders_what_the_framework_would_and_once(monkeypatch
     assert len(rendered) <= 2  # when it is built, and once more if the first row brings another schema
     module.prompt_variables["tone"] = "new"
     assert "new" in module._render_system_message(row).content
+
+
+def test_a_prompt_template_may_read_what_only_the_call_brings(monkeypatch):
+    from openarena import prompts
+
+    _mcp(monkeypatch)
+    block = {"use_inputs_schema": True, "prompt_template": "Fields: {{ inputs_schema.properties.messages.type }}"}
+    program = asyncio.run(build_agent("openai/gpt-4o-mini", _dataset(), {"mcp_servers": SERVERS, **block}, get("exact_match")))
+    [module] = [m for m in _modules(program, synalinks.Generator) if m.prompt_template == block["prompt_template"]]
+    prompts.bound_prompts(program)  # the row's schema alone has no `messages`: left to the call
+    row = synalinks.JsonDataModel(json={"question": "q"}, schema=Q_SCHEMA)
+    with pytest.raises(jinja2.UndefinedError, match="messages"):  # a real mistake still fails there
+        module._render_system_message(row)
+    trajectory = asyncio.run(synalinks.ops.concat(row, synalinks.ChatMessages(), name="trajectory"))
+    assert module._render_system_message(trajectory).content == "Fields: array"
 
 
 @pytest.mark.parametrize("fields", [None, ["answer"]])

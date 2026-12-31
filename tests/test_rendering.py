@@ -193,12 +193,12 @@ def test_a_renderer_that_answers_nonsense_is_ended_not_waited_for(monkeypatch, l
 
 
 def test_the_renderer_gets_one_thread_and_not_the_environment(monkeypatch, limits):
-    monkeypatch.setenv("SOME_API_KEY", "secret")
+    monkeypatch.setenv("SOME_SETTING", "value")
     RowTemplate("{{ q }}").render(q="4")
     [renderer] = rendering._idle
     if sys.platform == "linux":
         environment = pathlib.Path(f"/proc/{renderer.process.pid}/environ").read_text()
-        assert "OPENBLAS_NUM_THREADS=1" in environment and "SOME_API_KEY" not in environment
+        assert "OPENBLAS_NUM_THREADS=1" in environment and "SOME_SETTING" not in environment
 
 
 def test_the_watched_renderer_answers_past_1024_descriptors(limits):
@@ -238,12 +238,12 @@ def test_a_media_check_says_the_row_a_limit_stopped_it_at(tmp_path, limits):
     for number, n in enumerate((1, 10**10, 1), 1):
         (tmp_path / f"{number}.json").write_text(json.dumps({"n": n, "image": "gone.png" if number == 3 else "https://example.com/a.png"}))
     ds = FolderDataset(tmp_path, input_template='{"messages": [{"role": "user", "content": [{{ image | as_image | tojson }}, "{{ "a" * n }}"]}]}')
-    with pytest.raises(MediaError, match="row 2: `input_template` needs more than 1 GB of memory"):
+    with pytest.raises(MediaError, match=r"row 2 \(2\.json\): `input_template` needs more than 1 GB of memory"):
         ds.check_media()
 
 
 @pytest.mark.parametrize("template, says", [
-    ('{{ "a" * 10**10 }}', "`prompt_template` needs more than 1 GB of memory"),
+    ('{{ "a" * 10**10 }}', "`prompt_template` needs more than 1 GB of memory to render: "),
     ('{{ "a" * (11 * 2**20) }}', "`prompt_template` renders to more than 10 MB"),
 ])
 def test_a_prompt_template_past_a_limit_fails_its_dataset_before_a_call(tmp_path, monkeypatch, template, says):
