@@ -263,6 +263,8 @@ passes `check` and stops the run when the program is built.
     `models.yaml` ([Models](models.md#params)); set a param in one
     place, not both. A `reasoning_effort` set here wins over a model's own. Leave `autonomous` at its default: the run needs the
     agent to execute the tools itself.
+    A `prompt_template` is rendered once, and again only if its values change,
+    within the limits of a row's template, and to 10 MB at most.
 
 ### How a row runs
 

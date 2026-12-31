@@ -26,6 +26,7 @@ from openarena.datasets.dataset import MEDIA_DIR, Dataset, MediaError, _close_ob
 from openarena.datasets.folder_dataset import FolderDataset
 from openarena.datasets.huggingface_dataset import HuggingFaceDataset
 from openarena.datasets.local_dataset import LocalDataset
+from openarena import rendering
 
 ROWS = [{"q": "2+2", "a": "4"}, {"q": "3+3", "a": "6"}, {"q": "4+4", "a": "8"}]
 TEMPLATES = {"input_template": '{"q": {{ q | tojson }}}', "output_template": '{"a": {{ a | tojson }}}'}
@@ -45,6 +46,12 @@ class Rows(Dataset):
 
     def __len__(self):
         return self._total_batches(len(self.rows) if self.limit is None else min(self.limit, len(self.rows)))
+
+
+@pytest.fixture
+def rendered_here(monkeypatch):
+    """Rows rendered in this process, for a test that changes what the renderer process would not see: a limit, a function of `os`."""
+    monkeypatch.setattr(rendering, "_IN_PROCESS", True)
 
 
 def _json(batch):
@@ -296,7 +303,7 @@ def _folder_with_link(tmp_path):
     return media
 
 
-def test_a_link_repointed_after_the_check_does_not_read_what_was_not_checked(tmp_path, monkeypatch):
+def test_a_link_repointed_after_the_check_does_not_read_what_was_not_checked(tmp_path, monkeypatch, rendered_here):
     import base64
 
     media = _folder_with_link(tmp_path)
@@ -311,7 +318,7 @@ def test_a_link_repointed_after_the_check_does_not_read_what_was_not_checked(tmp
 
 
 @pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="Windows has no O_NOFOLLOW: a file swapped for a link after the check is read")
-def test_a_file_swapped_for_a_link_after_the_check_is_not_followed(tmp_path, monkeypatch):
+def test_a_file_swapped_for_a_link_after_the_check_is_not_followed(tmp_path, monkeypatch, rendered_here):
     media = _folder_with_link(tmp_path)
 
     def swap():
@@ -323,7 +330,7 @@ def test_a_file_swapped_for_a_link_after_the_check_is_not_followed(tmp_path, mon
         _folder_part(tmp_path, "media/ok.png")
 
 
-def test_a_directory_named_as_media_is_refused_by_name_and_its_descriptor_is_closed(tmp_path, monkeypatch):
+def test_a_directory_named_as_media_is_refused_by_name_and_its_descriptor_is_closed(tmp_path, monkeypatch, rendered_here):
     (tmp_path / "ds" / "media" / "dir.png").mkdir(parents=True)
     opened = []
     open_ = os.open
@@ -336,7 +343,7 @@ def test_a_directory_named_as_media_is_refused_by_name_and_its_descriptor_is_clo
 
 
 def test_a_media_file_over_the_size_limit_is_refused_before_it_is_read(tmp_path):
-    from openarena.datasets.dataset import MAX_MEDIA_BYTES
+    from openarena.rendering import MAX_MEDIA_BYTES
 
     (tmp_path / "ds" / "media").mkdir(parents=True)
     with open(tmp_path / "ds" / "media" / "big.png", "wb") as big:
@@ -345,8 +352,8 @@ def test_a_media_file_over_the_size_limit_is_refused_before_it_is_read(tmp_path)
         _folder_part(tmp_path, "media/big.png")
 
 
-def test_a_media_file_exactly_at_the_size_limit_is_read(tmp_path, monkeypatch):
-    monkeypatch.setattr("openarena.datasets.dataset.MAX_MEDIA_BYTES", len(PNG))
+def test_a_media_file_exactly_at_the_size_limit_is_read(tmp_path, monkeypatch, rendered_here):
+    monkeypatch.setattr("openarena.rendering.MAX_MEDIA_BYTES", len(PNG))
     (tmp_path / "ds" / "media").mkdir(parents=True)
     (tmp_path / "ds" / "media" / "1.png").write_bytes(PNG)
     assert _folder_part(tmp_path, "media/1.png")["image_url"]["url"].startswith("data:image/png;base64,")
@@ -932,8 +939,8 @@ def _photos(tmp_path, *images, **kwargs):
     ],
 )
 @pytest.mark.parametrize("hashed", [False, True])
-def test_a_folders_media_is_checked_before_a_row_is_sent_naming_the_row_and_the_file(tmp_path, monkeypatch, image, says, hashed):
-    monkeypatch.setattr("openarena.datasets.dataset.MAX_MEDIA_BYTES", len(PNG))
+def test_a_folders_media_is_checked_before_a_row_is_sent_naming_the_row_and_the_file(tmp_path, monkeypatch, rendered_here, image, says, hashed):
+    monkeypatch.setattr("openarena.rendering.MAX_MEDIA_BYTES", len(PNG))
     ds = _photos(tmp_path, "images/1.png", image)
     if hashed:  # as a run does: the walk that hashed the folder listed its files
         ds.files_hash({})
@@ -954,7 +961,7 @@ def test_the_media_check_refuses_a_link_that_leads_out_of_the_folder(tmp_path):
         ds.check_media()
 
 
-def test_the_media_check_does_not_resolve_or_open_again_what_the_hashs_walk_listed(tmp_path, monkeypatch):
+def test_the_media_check_does_not_resolve_or_open_again_what_the_hashs_walk_listed(tmp_path, monkeypatch, rendered_here):
     """One pass over the folder: on a network disk, resolving each file again cost more than hashing all of them."""
     ds = _photos(tmp_path, "images/1.png", "images/1.png")
     ds.files_hash({})
@@ -979,7 +986,7 @@ def test_a_listed_file_the_hash_could_not_read_is_still_refused_by_the_media_che
         ds.check_media()
 
 
-def test_the_media_check_reads_no_bytes_and_stops_at_the_limit(tmp_path, monkeypatch):
+def test_the_media_check_reads_no_bytes_and_stops_at_the_limit(tmp_path, monkeypatch, rendered_here):
     opened = os.fdopen
 
     def unread(fd, *args, **kwargs):
