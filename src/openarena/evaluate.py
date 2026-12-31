@@ -59,7 +59,7 @@ from openarena.leaderboard import LATENCY, measured_value  # noqa: E402
 from openarena.config import Config, MetricEntry  # noqa: E402
 from openarena.config.model_types import MODEL_TYPES  # noqa: E402
 from openarena.datasets import load_dataset_from_config  # noqa: E402
-from openarena.datasets.dataset import MediaError  # noqa: E402
+from openarena.datasets.dataset import MediaError, content_hash  # noqa: E402
 from openarena.harbor import Slots  # noqa: E402
 from openarena.lookups.prices import ensure_priced  # noqa: E402
 from openarena import list_price  # noqa: E402, F401 (a call billed at $0 costs its tokens, ABC-264)
@@ -67,7 +67,7 @@ from openarena import masking, telemetry  # noqa: E402
 from openarena.run_prices import RunPrices, judge_keys  # noqa: E402
 from openarena.programs import build_a2a, build_agent, build_agent_server, build_embedding, build_harbor, build_program, build_tools  # noqa: E402
 from openarena.programs.utils import OLLAMA_DEFAULT_BASE, ollama_base  # noqa: E402
-from openarena.programs.harbor_program import COST_METRICS, TRIALS_LOG, SandboxCost, harbor_tasks, no_answer_guard  # noqa: E402
+from openarena.programs.harbor_program import COST_METRICS, TRIALS_LOG, UNSCORED, SandboxCost, harbor_tasks, no_answer_guard  # noqa: E402
 from openarena.programs.a2a_program import CHAT_MESSAGE_SCHEMA, A2aAgent  # noqa: E402
 from openarena.programs.agent_server_program import AgentServerAgent, AgentServerUnavailable, answer_schema  # noqa: E402
 from synalinks.src.modules.module import release_resource  # noqa: E402
@@ -1151,12 +1151,13 @@ def _written(config_path: str) -> dict:
 
 
 def _fingerprints(
-    raw: dict, ds_name: str, model_ids: list[str], files: str | None = None, agent_server: str | None = None, bare=None
-) -> dict[str, dict[str, str]]:
+    raw: dict, ds_name: str, model_ids: list[str], files: dict | None = None, agent_server: str | None = None, bare=None
+) -> dict[str, dict]:
     """Per model of the axis, a hash of each part its cell on `ds_name` is scored from: its `model`, the `dataset`, the `reward`,
-    and `files`, the content of the local files the dataset reads, when it reads any (`Dataset.files_hash`), and
-    the `agent server` that answers it, when one does. A Harbor dataset also has `answers`: its entry less its `reward`
-    and `metrics`, so that a change to those alone can be told from one to what the agent was given.
+    and `files`, the content of the local files the dataset reads, when it reads any (`Dataset.files_parts`: task folders
+    also have `task` and `tests`, so that a change to their tests alone can be told), and the `agent server` that answers it,
+    when one does. A Harbor dataset also has `answers`: its entry less its `reward` and `metrics`, so that a change to those
+    alone can be told from one to what the agent was given.
 
     The model's entry, the dataset's entry with the metrics every dataset gets, the reward's entry with the default models it falls back to,
     each with the registry entries they name, all less what no score depends on (`_NOT_SCORED`). An evaluation's default model is
@@ -1181,8 +1182,8 @@ def _fingerprints(
         # What a Harbor agent's answers depend on: the entry less the reward and the metrics, which only read them.
         asked = {k: v for k, v in _scoring(dataset, dataset=True).items() if k not in ("reward", "metrics")}
         shared["answers"] = digest(asked, _declared(raw, asked))
-    if files is not None:
-        shared["files"] = files  # apart from `dataset`: a cell stored before files were hashed keeps the hash it has (ABC-361)
+    if files:
+        shared.update(files)  # apart from `dataset`: a cell stored before files were hashed keeps the hash it has (ABC-361)
     entry = lambda m: _scoring((raw.get("models") or {}).get(m) or (raw.get("a2a_agents") or {}).get(m))  # noqa: E731
     parts = {m: {"model": digest(entry(m), _declared(raw, m)), **shared} for m in model_ids}
     if agent_server is not None:
@@ -1201,16 +1202,55 @@ def _reward_version(raw: dict, ds_name: str, model_id: str) -> str:
     return _fingerprints(raw, ds_name, [model_id])[model_id]["reward"]
 
 
+# The hashes that only tell how a cell changed: `dataset` covers all that `answers` does, `files` all that `task` and `tests` do.
+_TELLING = ("answers", "task", "tests")
+# Beside a cell's hashes: the tests that scored it were not recorded, so its rows say no `verifier_version`.
+_UNRECORDED = "tests unrecorded"
+
+
+def _rescoring(stored: dict, now: dict, parts: list[str], tasks: Path | None) -> tuple[set[str] | None, str | None]:
+    """Whether a cell whose `parts` changed can keep its Harbor trials: the tasks whose `tests/` changed, for which they are
+    scored again (none when only the reward or the metrics changed), or None when its agents run again, with why when their
+    tests alone changed or could have.
+
+    Harbor scores a finished trial again from the files it collected from the agent's sandbox, so only for a task whose
+    tests run in a sandbox of their own (`environment_mode = "separate"`).
+    """
+    if "answers" not in stored or "answers" not in now or not set(parts) <= {"dataset", "reward", "files", "tests"}:
+        return None, None
+    if "files" not in parts:
+        return set(), None
+    if tasks is None or "tests" not in now:
+        return None, None
+    if "task" not in stored or not isinstance(stored.get("tests"), dict):
+        return None, "its state is from an earlier version, which does not say whether only the tasks' tests changed"
+    changed = {task for task in {*stored["tests"], *now["tests"]} if stored["tests"].get(task) != now["tests"].get(task)}
+    from harbor.trial.regrade import check_task_regradable
+
+    for name in sorted(changed):
+        try:
+            shared = check_task_regradable(tasks / name) is not None
+        except (OSError, ValueError):
+            continue  # a task.toml that cannot be read fails its trial, which says why
+        if shared:
+            return None, f"the tests of task {name!r} run in the agent's own sandbox, which is gone"
+    return changed or None, None
+
+
 def _follow_config(
-    tuner, fingerprints: dict[str, dict[str, str]], state_dir: Path, ds_name: str, same_dataset: set[str] = frozenset()
-) -> tuple[dict[str, list[str]], set[str]]:
+    tuner, fingerprints: dict[str, dict], state_dir: Path, ds_name: str, tasks: Path | None = None,
+    same_dataset: set[str] = frozenset(),
+) -> tuple[dict[str, list[str]], set[str], dict[str, str], set[str]]:
     """Make a dataset's cached cells follow their config: a cell whose stored hash differs is taken back to run again.
 
-    A Harbor cell whose `answers` hash is stored and unchanged differs in its reward or metrics alone: it keeps its
-    Harbor trials, so running it again reads them back and scores them, and no agent runs (ABC-433).
+    A Harbor cell whose `answers` hash is stored and unchanged differs in its reward or metrics alone, or in the tests of
+    its task folders (in `tasks`) when `task` is too: it keeps its Harbor trials, so running it again reads them back and
+    scores them, and no agent runs (ABC-433). The trials of a task whose tests changed are marked for them (`_unscore_harbor_trials`).
+    So is a finished cell that still has trials so marked: its new tests gave them no score (a sandbox that would not start).
     `same_dataset`: the other hashes of today's `dataset` part, as 1.4.0 stored it (`_BARE_IN_1_4`); a cell with one is kept, and takes today's.
 
-    Returns `({model: parts that changed}, the models that keep their trials)`. A cell with no stored hash (state from before this existed, or a file of
+    Returns `({model: parts that changed}, the models that keep their trials, {model: what else to say of why}, the models
+    whose cell was scored by tests nobody recorded)`. A cell with no stored hash (state from before this existed, or a file of
     another `CELLS_VERSION`) is kept as it is and takes today's. The order is what a crash can survive: the trial is wiped and saved, its Harbor trials set aside,
     and only then is the new hash stored; at any point before that the next run finds the old hash and does it again.
     """
@@ -1225,12 +1265,19 @@ def _follow_config(
     # A part the stored cell has none of is taken as it is today, as a cell with no hash at all is.
     was = lambda m, k, v: v if k == "dataset" and stored[m].get(k) in same_dataset else stored[m].get(k, v)  # noqa: E731
     changed = {m: [k for k, v in found.items() if was(m, k, v) != v] for m, found in fingerprints.items() if isinstance(stored.get(m), dict)}
-    changed = {m: parts for m, parts in changed.items() if parts}
-    kept = {m for m, parts in changed.items() if set(parts) <= {"dataset", "reward"} and "answers" in stored[m] and "answers" in fingerprints[m]}
-    # `answers` alone is no change: `dataset` covers all it hashes, so only the way it is computed differs.
-    changed = {m: parts for m, found in changed.items() if (parts := [k for k in found if k != "answers"])}
+    # A telling part alone is no change: only the way it is computed differs.
+    changed = {m: parts for m, parts in changed.items() if set(parts) - {*_TELLING}}
+    found = {m: _rescoring(stored[m], fingerprints[m], parts, tasks) for m, parts in changed.items()}
+    kept, cannot = {m for m, (tests, _) in found.items() if tests is not None}, {m: why for m, (_, why) in found.items() if why}
+    # Said as `tests` when no other file of the tasks changed.
+    changed = {m: ["tests" if k == "files" and "tests" in parts and "task" not in parts else k for k in parts if k not in _TELLING] for m, parts in changed.items()}
+    unscored = _unscored_harbor_cells(state_dir, ds_name) if any("tests" in parts for parts in fingerprints.values()) else set()
     for trial in tuner.oracle.trials.values():
-        if (model := trial.hyperparameters.values.get("language_model")) in changed:
+        model = trial.hyperparameters.values.get("language_model")
+        if model in unscored and model in fingerprints and model not in changed and trial.status == trial_module.TrialStatus.COMPLETED:
+            changed[model], cannot[model] = ["tests"], "its changed tests have not scored all its trials"
+            kept.add(model)
+        if model in changed:
             # The score it holds is not this config's: no metrics to average into, so the rerun is a first run.
             trial.metrics, trial.score, trial.best_step = metrics_tracking.MetricsTracker(), None, 0
             trial.status, trial.message = trial_module.TrialStatus.INVALID, f"its {' and '.join(changed[model])} changed since it last ran"
@@ -1238,15 +1285,49 @@ def _follow_config(
     rerun = [m for m in changed if m not in kept]
     for model in rerun:
         _set_aside_harbor_trials(state_dir, ds_name, model)
+    for model in kept:
+        if tests := found.get(model, (None, None))[0]:
+            _unscore_harbor_trials(state_dir, ds_name, model, tests)
     # `files` this run could not read stays as stored, so that the next run still compares it; a cell that runs again drops it.
-    held = {m: {"files": p["files"]} for m, p in stored.items() if m not in rerun and isinstance(p, dict) and "files" in p}
+    held = {m: {k: p[k] for k in ("files", "task", "tests", _UNRECORDED) if k in p} for m, p in stored.items() if m not in rerun and isinstance(p, dict)}
+    # State from before files were hashed takes today's, but does not say which tests scored it.
+    for trial in tuner.oracle.trials.values():
+        model = trial.hyperparameters.values.get("language_model")
+        if model in fingerprints and model not in rerun and "tests" in fingerprints[model] and "files" not in (stored.get(model) or {}):
+            held.setdefault(model, {})[_UNRECORDED] = True
     stamped = {m: {**held.get(m, {}), **parts} for m, parts in fingerprints.items()}
     if {**stored, **stamped} != stored:
         # Written whole and put in place, so a crash leaves the file as it was or as it is now, never half.
         new = cells.with_suffix(".json.new")
         new.write_text(json.dumps({"version": CELLS_VERSION, "cells": {**stored, **stamped}}, indent=1))
         new.replace(cells)
-    return changed, kept
+    return changed, kept, cannot, {m for m, parts in stamped.items() if _UNRECORDED in parts}
+
+
+def _unscored_harbor_cells(state_dir: Path, ds_name: str) -> set[str]:
+    """The models with a trial on `ds_name` that its task's changed tests have not scored (`UNSCORED`), as the log last says."""
+    log, last = Path(state_dir) / "harbor" / TRIALS_LOG, {}
+    for text in log.read_bytes().splitlines() if log.is_file() else []:
+        with contextlib.suppress(ValueError):  # a line a crash cut short
+            if isinstance(line := json.loads(text), dict) and line.get("dataset") == ds_name and line.get("row"):
+                last[line.get("trial")] = line
+    return {line.get("model") for line in last.values() if line.get("status") == UNSCORED}
+
+
+def _unscore_harbor_trials(state_dir: Path, ds_name: str, model: str, tasks: set[str]) -> None:
+    """Mark in `harbor/trials.jsonl` the answered trials a cell has of `tasks`, whose tests changed: the cell scores each again
+    before it reads it back (`HarborTask._rescore`). The mark outlives a crash, and an older engine takes no such trial for an answer."""
+    log, lines = Path(state_dir) / "harbor" / TRIALS_LOG, []
+    for text in log.read_bytes().splitlines(keepends=True) if log.is_file() else []:
+        with contextlib.suppress(ValueError):  # a line a crash cut short stays as it is
+            line = json.loads(text)
+            if isinstance(line, dict) and (line.get("dataset"), line.get("model"), line.get("status")) == (ds_name, model, "answered") and line.get("task") in tasks:
+                text = (json.dumps({**line, "status": UNSCORED}) + "\n").encode()
+        lines.append(text)
+    if lines:
+        new = log.with_suffix(".jsonl.new")
+        new.write_bytes(b"".join(lines))
+        new.replace(log)
 
 
 def _set_aside_harbor_trials(state_dir: Path, ds_name: str, model: str) -> None:
@@ -1353,7 +1434,8 @@ async def run_sweep(
     they name, as written: `_fingerprints`, in `<dataset>/cells.json`). A
     cell whose hash differs runs again, and `cell_stale` / a warning say why (a
     Harbor cell whose reward or metrics alone differ is scored again from its
-    trials, with no agent run);
+    trials, with no agent run; so is one whose tasks' tests alone differ, when they
+    run in a sandbox of their own);
     state with no hash is reused as it is. So does a cell whose dataset's local
     files (`local`, `folder`, Harbor task folders) hold something else now: their
     content, not their path, time or line endings.
@@ -1476,7 +1558,7 @@ async def run_sweep(
     results = SweepResults(model_ids, [name for name, _, _ in variants], origin)
     digests: dict[str, str] = {}  # each local file's content, read once however many datasets read it
     # What is a dataset's alone, found once however many agent servers answer it: its files' hash, and a bad media file.
-    hashed: dict[str, str | None] = {}
+    hashed: dict[str, dict] = {}
     checked: dict[str, MediaError | None] = {}
 
     # Every dataset is prepared — tuner, programs, callbacks — before any
@@ -1589,16 +1671,21 @@ async def run_sweep(
             # A cell cached under another config (its model, dataset or reward changed) runs again: said, a line each.
             if ds_name not in hashed:
                 try:
-                    hashed[ds_name] = ds.files_hash(digests, skip=state_dir)
+                    hashed[ds_name] = ds.files_parts(digests, skip=state_dir)
                 except OSError as e:
-                    hashed[ds_name] = None  # `_follow_config` keeps what each cell was stored with
+                    hashed[ds_name] = {}  # `_follow_config` keeps what each cell was stored with
                     warnings.warn(f"{ds_name}: {e}, so a change to its files is not noticed by this run")
             fingerprints = _fingerprints(written, ds_name, model_ids, hashed[ds_name], server)
             same = {_fingerprints(written, ds_name, model_ids[:1], bare=bare)[model_ids[0]]["dataset"] for bare in _BARE_IN_1_4}
-            changed, kept = _follow_config(tuner, fingerprints, Path(state_dir), name, same)
+            changed, kept, notes, unrecorded = _follow_config(tuner, fingerprints, Path(state_dir), name, getattr(ds, "path", None), same)
             for model, parts in changed.items():
-                then = "it is scored again from its Harbor trials (a row with no answer there runs)" if model in kept else "it runs again (not served from the cache)"
-                why = f"{name} · {model}: its {' and '.join(parts)} changed since it last ran, so {then}"
+                since = f"its {' and '.join(parts)} changed since it last ran"
+                if model in kept:
+                    since = notes.get(model, since)
+                    then = "it is scored again from its Harbor trials, with no agent run" + ("" if model in notes else " (a row with no answer there runs)")
+                else:
+                    then = "it runs again (not served from the cache)" + (f": {notes[model]}" if model in notes else "")
+                why = f"{name} · {model}: {since}, so {then}"
                 warnings.warn(why)
                 emit({"event": "cell_stale", "dataset": name, "model": model, "changed": parts, "why": why})
             scored, retrying = _resume_grid(tuner.oracle, model_ids)
@@ -1779,6 +1866,8 @@ async def run_sweep(
                     "ds_metrics": ds_metrics,
                     "reward_direction": reward_direction,
                     "reward_version": _reward_version(written, ds_name, model_ids[0]),
+                    "only_kept": kept & {*notes},  # finished cells, taken back for their unscored trials alone
+                    "verifier_versions": {m: content_hash(sorted(tests.items())) for m in model_ids if m not in unrecorded} if (tests := hashed[ds_name].get("tests")) else {},
                     "objectives": objective_axes,
                     "programs": programs,
                     "broken": broken,
@@ -1838,6 +1927,7 @@ async def run_sweep(
                     callbacks.insert(0, no_answer_guard(program) or _NoAnswerGuard(program))
                     for task in harbor_tasks(program):
                         task.slots, task.on_trial = slots, _trial_events(task, emit, item["name"], model_id, total, slots)
+                        task.only_kept = model_id in item["only_kept"]
                 # The billed calls of the cell's model and of its judges, for what each paid per token.
                 if (watch := prices.callback(model_id, item["kind"])) is not None:
                     callbacks.append(watch)
@@ -1933,6 +2023,7 @@ async def run_sweep(
             item["reward_direction"],
             item["objectives"],
             item["reward_version"],
+            item["verifier_versions"],
         )
         emit(
             {

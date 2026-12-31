@@ -700,7 +700,8 @@ as current as your runs. Keeping it honest means keeping the runs current:
   name instead.
 - **A changed dataset or reward.** Rerun the evaluations: every model's cells
   on that dataset run again (a [Harbor](harbor-tasks.md) cell whose reward or `metrics` alone changed is
-  scored from its trials). Old cells from the previous version aren't comparable with new ones.
+  scored from its trials, and so is one whose tests alone changed, when they
+  [run in a sandbox of their own](harbor-tasks.md#tests-that-score-finished-trials-again)). Old cells from the previous version aren't comparable with new ones.
 - **End of life.** `eol_days` is shown, in the table and in `--json`, only
   when it has a share. Give it a small share on a board you depend on and run
   the board from time to time without `--no-eol`. A negative value means the

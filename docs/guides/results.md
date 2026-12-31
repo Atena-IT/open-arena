@@ -130,7 +130,8 @@ needs to be read alone.
 | `direction` | `max` or `min`: which way is better |
 | `unit`, `range` | only on a metric whose entry says them for this dataset: what the value counts (`"turns"`), and the lowest and the highest it can be (`[0, 100]`) |
 | `on_frontier` | whether the model is on the dataset's Pareto frontier |
-| `reward_version` | a hash of the dataset's reward entry, with the models it names: rows with the same one were scored by the same reward. The code of a Harbor task's own verifier is not part of it |
+| `reward_version` | a hash of the dataset's reward entry, with the models it names: rows with the same one were scored by the same reward. The code of a Harbor task's own verifier is not part of it: see `verifier_version` |
+| `verifier_version` | only on a dataset of [Harbor task folders](harbor-tasks.md): a hash of its tasks' `tests/`. Rows with the same one were scored by the same tests. Absent for a cell saved by openarena 1.2 or earlier, which did not record them |
 | `source_dataset`, `agent_server`, `answered_by` | only on a dataset an [agent server](agent-servers.md) answered: the dataset it came from, who answered it, and the model names the agent's replies gave |
 
 `status` tells "did not run" apart from "ran and scored 0":
@@ -364,7 +365,7 @@ Each row's trial writes one line to `harbor/trials.jsonl`:
 | `trial`, `dir` | the trial's name, and where its logs are |
 | `dataset`, `model`, `agent` | the cell, and the Harbor agent that ran |
 | `task`, `question` | the task folder (task datasets), the instruction asked |
-| `status` | `answered`, or `failed` when the trial left no trajectory or failed before any model call went through |
+| `status` | `answered`, or `failed` when the trial left no trajectory or failed before any model call went through. `unscored`: the task's [changed tests](harbor-tasks.md#tests-that-score-finished-trials-again) have not given it a score, and `error` says why when they tried |
 | `answer`, `steps` | what the agent answered, and how many steps it took |
 | `rewards` | what the verifier, or the task's `rewards.yaml`, scored |
 | `error` | why it failed, or why an answered trial stopped short |

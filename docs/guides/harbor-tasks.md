@@ -66,7 +66,8 @@ For each row (one task), openarena:
 2. Starts one Harbor trial with the dataset's agent and the model on the
    evaluation's axis.
 3. Lets Harbor build the sandbox, run the agent, then run the verifier
-   (`tests/test.sh`) in the same sandbox.
+   (`tests/test.sh`) in the same sandbox, or in
+   [one of its own](#tests-that-score-finished-trials-again).
 4. Reads back the agent's trajectory and what the verifier wrote. The
    `harbor_verifier` reward turns that into the row's score.
 
@@ -281,6 +282,44 @@ A verifier with partial credit:
 A `pytest` file works the same way: `test.sh` runs it, then writes the score
 from its result.
 
+#### Tests that score finished trials again
+
+By default the tests run in the agent's sandbox, which is gone when the trial
+ends. So when you change them, the agent has to run again. If the tests only
+need some files the agent leaves, give them a sandbox of their own:
+
+```toml
+# task.toml, above the first [section]
+artifacts = ["/app/report.json"]     # what the tests read, copied out when the agent stops
+
+[verifier]
+environment_mode = "separate"
+```
+
+The tests' sandbox starts from the same image as the agent's, and holds only the
+`artifacts`, at the same paths. After a change under `tests/`, the next run
+scores the finished trials with the new tests: no agent runs, and the model
+under test is not called.
+
+- Only the tasks whose `tests/` changed are scored again.
+- Tokens, cost, latency and `sandbox_cost` stay those of the first run. The
+  time of the new tests' sandbox is not added.
+- A trial the new tests give no score counts 0 (broken tests, a sandbox that
+  would not start), and its line in `harbor/trials.jsonl` stays `unscored` and
+  says why. When no row of the cell gets a score, the cell fails. Either way the
+  next run tries those trials again. In a finished cell it runs no agent, not
+  even for a row whose agent gave no answer.
+- A file of `artifacts` that the agent never wrote is missing for the new tests
+  too: write them to score its absence. A trial that Harbor ran no tests on, for
+  how its agent failed, still gets no score.
+- A change to any other file of a task runs the agents again, `task.toml`
+  included. So does adding the lines above to a task that already ran, once,
+  and any change to a multi-step task (`steps/<name>/tests/`).
+- When one of the changed tests runs in the agent's sandbox, or the state was
+  saved by openarena 1.4.0 or earlier and not run since, the whole cell runs
+  again, and the run says which. A trial whose collected files are gone runs
+  its agent again too, and counts what both runs spent.
+
 ### solution/
 
 `solution/solve.sh` is what a correct agent would do. Harbor's `oracle` agent
@@ -427,7 +466,9 @@ After editing a task, run again: the dataset's finished cells notice that a
 file of a task they run changed, and run again. Changing only the dataset's
 `reward` or `metrics`, or the reward's entry in the workspace, runs no agent:
 the cells are scored again from their trials
-([Resuming](evaluations.md#resuming-and-starting-over)).
+([Resuming](evaluations.md#resuming-and-starting-over)). Nor does changing only
+a task's `tests/`, when they
+[run in a sandbox of their own](#tests-that-score-finished-trials-again).
 
 ## Agents and models
 
@@ -595,8 +636,8 @@ the task, the model and a short id. One line per trial goes to
 | `trial`, `dir` | the trial's name and its logs folder |
 | `dataset`, `task`, `model`, `agent` | what ran |
 | `question` | the instruction |
-| `status` | `started` as the trial begins, then `answered` or `failed`: read each trial's last line |
-| `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial. Its usage is Harbor's count when Harbor stopped it; for a trial the backend was killed under, the calls of an agent that runs in the arena (Terminus 2: every call, written down as it returns), else its trajectory so far. An agent in a cloud sandbox leaves no usage then, its logs never downloaded: its cost is unknown, and its `sandbox` runs only to the last write in its folder |
+| `status` | `started` as the trial begins, then `answered` or `failed`: read each trial's last line. `unscored` is an answered trial whose task's `tests/` changed: [the new tests score it](#tests-that-score-finished-trials-again) before the cell uses it, and one that stays so says why in `error` |
+| `cut` | `true` on a trial stopped before its end (the sweep cancelled, or the backend killed under it): its spend is recorded, and a resume runs its row again while keeping every answered trial. A new scoring stopped after its judge was called leaves such a line too, with that `reward_usage` alone: no agent runs for it. Its usage is Harbor's count when Harbor stopped it; for a trial the backend was killed under, the calls of an agent that runs in the arena (Terminus 2: every call, written down as it returns), else its trajectory so far. An agent in a cloud sandbox leaves no usage then, its logs never downloaded: its cost is unknown, and its `sandbox` runs only to the last write in its folder |
 | `answer`, `steps`, `rewards` | for an answered trial |
 | `error` | why it failed, or why an answered trial stopped early |
 | `seconds`, `input_tokens`, `cached_tokens`, `output_tokens` | time and tokens; `input_tokens` includes the cached ones |
@@ -668,9 +709,11 @@ A judge costs a model call per trial, on top of the agent's. That spend is the
 cell's `reward_cost` (`reward_embedding_cost` for `cosine_similarity`), not its
 `cost`: list the metric to see it. A call billed nothing is priced at the
 arena's price; with no price, the metric has no value. A resumed or rescored
-cell books what its trial lines say and calls no judge again. An older
-engine's lines do not say what their judge spent, so there too the metric has no
-value.
+cell books what its trial lines say and calls no judge again, unless the task's
+`tests/` changed: a trial they score again calls the judge, and that new call
+counts in place of the old one. A judge call that a stopped run cut short counts
+too, in every later scoring. An older engine's lines do not say what their judge
+spent, so there too the metric has no value.
 
 ## Timeouts and attempts
 

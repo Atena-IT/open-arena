@@ -395,7 +395,9 @@ So after a crash or a `Ctrl-C`, run the same command and only what is
 missing runs. The same goes for a missing key or a model server that was
 down: no row of those cells got an answer, so they failed rather than scoring
 0, and a plain rerun runs them once the cause is fixed. Only a cell where some
-rows answered is kept with 0 for the others; rerun it with `--no-cache`.
+rows answered is kept with 0 for the others; rerun it with `--no-cache`. A
+Harbor trial that [a task's changed tests](harbor-tasks.md#tests-that-score-finished-trials-again)
+gave no score is the exception: a plain rerun tries it again.
 
 Each finished cell is saved with a hash of the config it was computed from,
 beside its state (`<state-dir>/NAME/<dataset>/cells.json`): its model's entry,
@@ -438,8 +440,11 @@ not run its agent again: it is scored again from the trials it kept, and the run
 says so. So a `harbor_verifier` metric over another value the verifier already
 wrote costs no sandbox and no call to the model under test. A judge is called
 again, and may score a little differently. Tokens, cost and latency stay those
-of the trials; a row that had no answer runs. A change to a task's files (its
-`tests/` too) or to what the agent is given runs the cell again. A cell saved by
+of the trials; a row that had no answer runs. A change to a task's `tests/`
+alone is scored the same way when the task runs them
+[in a sandbox of their own](harbor-tasks.md#tests-that-score-finished-trials-again).
+A change to its other files, to tests that run in the agent's sandbox, or to
+what the agent is given runs the cell again. A cell saved by
 an earlier version of the engine runs again when it changes: run the evaluation
 once with nothing changed after upgrading, and it is scored again from then on.
 
@@ -456,7 +461,7 @@ dataset, or rows that change behind a platform's or the Hub's name, so use
 | the `language_models` list | those still listed are right; a new model runs | run again |
 | a dataset's `config` (templates, `limit`, `repeat`, ...), a model's `params` or `model` id | stale: they run again, and say why | run again |
 | a reward, anything else in `metrics` | stale: they run again, and say why. A Harbor cell is scored from its trials, with no agent run | run again |
-| the local files a dataset reads: rows, records, images, Harbor task folders | stale: they run again, and say why | run again |
+| the local files a dataset reads: rows, records, images, Harbor task folders | stale: they run again, and say why. Harbor `tests/` with [a sandbox of their own](harbor-tasks.md#tests-that-score-finished-trials-again) score the trials again, with no agent run | run again |
 | an environment's build folder, a `huggingface` dataset's `data_files`, or rows behind a platform's or the Hub's name | stale, and not noticed | `--no-cache` |
 | rate limits made rows score 0 | finished, but scored too low | `--no-cache` |
 

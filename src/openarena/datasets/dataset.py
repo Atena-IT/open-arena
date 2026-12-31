@@ -14,6 +14,11 @@ from openarena.folders import file_digest, walk_files  # noqa: F401 — `walk_fi
 from openarena.rendering import JINJA, MEDIA_DIR, MediaError, RenderError, RowTemplate, next_batch  # noqa: F401 — `JINJA` for who parses a template
 
 
+def content_hash(parts) -> str:
+    """The hash a cell is stored with of `parts`, `[name, digest]` pairs in order."""
+    return hashlib.sha256(_json.dumps(parts).encode()).hexdigest()[:16]
+
+
 class ToolsTemplate(RowTemplate):
     """The row's tools template, what it renders handed on in the wire shape (`tool_declarations`)."""
 
@@ -148,9 +153,14 @@ class Dataset(synalinks.datasets.Dataset):
         `digests` keeps each file's by its path, so datasets sharing a file read it once; `skip` is the run's state.
         Raises OSError when a file or folder cannot be read: what the files hold is then unknown, not changed.
         """
+        return self.files_parts(digests, skip).get("files")
+
+    def files_parts(self, digests: dict, skip=None) -> dict:
+        """What a cell is stored with of those files: `files` (`files_hash`), and what the dataset tells apart in them
+        (`_told_apart`); nothing for a dataset that reads none."""
         files = self._read_files(skip)
         if files is None:
-            return None
+            return {}
         parts = []
         for name in sorted(files):
             path = os.path.abspath(files[name])  # no `realpath`: a round trip per part of the path on a network disk
@@ -161,7 +171,11 @@ class Dataset(synalinks.datasets.Dataset):
                     self._listed = frozenset()  # listed is not readable: `check_media` opens each again, to say which is not
                     raise
             parts.append([name, digests[path]])
-        return hashlib.sha256(_json.dumps(parts).encode()).hexdigest()[:16]
+        return {"files": content_hash(parts), **self._told_apart(parts)}
+
+    def _told_apart(self, parts: list) -> dict:
+        """Hashes of some of the files alone, beside `files`, which covers them all; `parts` are their `[name, digest]`."""
+        return {}
 
     _media_folder = None
     _listed: frozenset = frozenset()  # the files inside that folder, when `files_hash` has walked and read them
