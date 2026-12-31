@@ -744,9 +744,10 @@ entries run on: [the Harbor tasks and the environments' build files](#task-folde
   deletions, listed. Without it they stay, and the plan says how many.
 - **`--dry-run`** prints the plan and stops. **`--yes`** applies it without asking; without it, it asks, a no (or no
   terminal) changes nothing.
-- A change sends only the **fields that differ** (a `PATCH`), a field taken out of the file goes back to its default,
-  and a new entry is sent whole (a `POST`). It applies in the order the registries refer to each other (models, rewards,
-  MCP servers, A2A agents, environments, datasets, evaluations, leaderboards); deletions go the other way round.
+- A change sends only the **fields that differ** (a `PATCH`), a block such as `harbor:` being one field, sent whole. A
+  field taken out of the file, or out of a block, goes back to its default. A new entry is sent whole (a `POST`). It
+  applies in the order the registries refer to each other (models, rewards, MCP servers, A2A agents, environments,
+  datasets, evaluations, leaderboards); deletions go the other way round.
 - The engine's `check` is a pre-flight **only for the entries the push would send**: an error in one is printed and
   nothing is pushed, while an entry the platform already holds as it is, even one `check` dislikes, does not block the
   rest. The pre-flight does not load the engine's framework (it would take a minute, and it cannot load on Windows), so
@@ -833,8 +834,11 @@ platform it came from, never to a file or the screen. To set or rotate a key, us
 ### How the platform's entries map to the YAML
 
 An entry the platform serves is the engine's entry under its `name`, plus what the platform computes. `pull` keeps the
-engine's fields and drops the rest, and `push` compares in the same form, so an entry you pulled and did not edit is
-*unchanged* however the platform words its defaults (an empty `tags`, a `None`, a field at its default are left out of both).
+engine's fields and drops the rest, and `push` compares in the same form, so an entry you did not edit since a `pull` or a
+`push` is *unchanged* however the platform words its defaults: an empty `tags`, a `None`, a field at its default are left
+out of both, inside a block such as `harbor:` or `healthcheck:` too. Only the `agent` of a `harbor:` block is always named,
+default or not, so the file says what is measured. Values are compared as the engine reads them, a tag in lower case and a
+Dockerfile without the blank lines around it, and what is under `config:` as it is written.
 
 | registry (file) | endpoint | write permission | left out of the file (the platform's own) |
 |---|---|---|---|
