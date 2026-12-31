@@ -508,6 +508,26 @@ def test_a_secret_written_out_is_refused_and_nothing_is_sent(platform, pulled):
     assert not platform.writes()
 
 
+def test_the_tag_the_platform_keeps_for_a_reasoning_model_is_no_change(platform, pulled):
+    # As the platform keeps them: `reasoning` last on a model that declares it, and never on another.
+    platform.entries("models").update(
+        thinks={"model": "openai/o", "tags": ["openai", "reasoning"], "params": {"supports_reasoning": True}, **EXTRAS},
+        plain={"model": "openai/p", "tags": ["openai"], **EXTRAS},
+    )
+    mine = dict(
+        thinks={"model": "openai/o", "tags": ["openai"], "params": {"supports_reasoning": True}},
+        plain={"model": "openai/p", "tags": ["reasoning", "openai"]},
+    )
+    edit(pulled, "models", lambda m: m.update(mine))
+    out = invoke("push", str(pulled), "--yes")
+    assert out.exit_code == 0 and "Nothing to push" in said(out), out.output
+    assert invoke("pull", str(pulled)).exit_code == 0  # nor does the file differ
+    # Another tag is still a change, sent with the one the platform would add.
+    edit(pulled, "models", lambda m: m["thinks"].update(tags=["fast"]))
+    assert invoke("push", str(pulled), "--yes").exit_code == 0
+    assert platform.writes()[-1][3] == {"tags": ["fast", "reasoning"]}
+
+
 def test_an_evaluation_with_agent_servers_stays_in_the_folder_and_the_rest_is_sent(platform, pulled):
     edit(pulled, "models", lambda m: m.update(fresh={"model": "openai/fresh"}))
     edit(pulled, "evaluations", lambda e: e.update(helpers={**e["smoke"], "agent_servers": ["helper"]}))
